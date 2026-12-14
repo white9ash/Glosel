@@ -34,18 +34,18 @@ impl<'a> TranslationService<'a> {
 #[serde(deny_unknown_fields)]
 pub struct OpenAiService {
     #[serde(default)]
-    id: String,
+    pub(super) id: String,
     #[serde(default)]
-    base_url: String,
+    pub(super) base_url: String,
     #[serde(default)]
-    model: String,
+    pub(super) model: String,
     #[serde(default = "default_prompt")]
-    system_prompt: String,
+    pub(super) system_prompt: String,
     #[serde(default)]
-    stream: bool,
+    pub(super) stream: bool,
 }
 
-fn default_prompt() -> String {
+pub(super) fn default_prompt() -> String {
     "请将用户提供的原文翻译为简体中文，只输出译文。".into()
 }
 
@@ -79,15 +79,15 @@ impl OpenAiService {
 #[derive(Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields, default)]
 pub(super) struct Translation {
-    provider: Option<Provider>,
-    order: Option<Vec<String>>,
+    pub(super) provider: Option<Provider>,
+    pub(super) order: Option<Vec<String>>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub(super) allow_fallback: bool,
     pub(super) collins_loopback_port: Option<NonZeroU16>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    openai: Vec<OpenAiService>,
+    pub(super) openai: Vec<OpenAiService>,
     #[serde(skip)]
-    index: HashMap<String, usize>,
+    pub(super) index: HashMap<String, usize>,
 }
 
 impl Translation {

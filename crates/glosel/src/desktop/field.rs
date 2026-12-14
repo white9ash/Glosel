@@ -1,10 +1,9 @@
-//! 单行原文与释义检索。GPUI/Windows 的输入法坐标用 UTF-16，内部选区用 UTF-8 字节。
-use super::Notebook;
+//! 生词本与设置共用的输入框。输入法坐标用 UTF-16，内部选区用 UTF-8 字节。
 use gpui::{prelude::*, *};
 use std::ops::Range;
 
 #[derive(Default)]
-pub(super) struct Search {
+struct Search {
     pub(super) text: String,
     pub(super) marked: Option<Range<usize>>,
     selection: Range<usize>,
@@ -98,19 +97,49 @@ impl Search {
     }
 }
 
-impl Notebook {
+pub(super) struct Field {
+    pub(super) focus: FocusHandle,
+    search: Search,
+    placeholder: &'static str,
+    is_search: bool,
+}
+
+pub(super) struct Submitted;
+
+impl EventEmitter<Submitted> for Field {}
+
+impl Field {
+    pub(super) fn new(value: String, placeholder: &'static str, cx: &mut App) -> Entity<Self> {
+        cx.new(|cx| Self {
+            focus: cx.focus_handle(),
+            search: Search {
+                text: value,
+                ..Default::default()
+            },
+            placeholder,
+            is_search: false,
+        })
+    }
+
+    pub(super) fn search(cx: &mut App) -> Entity<Self> {
+        let input = Self::new(String::new(), "搜索原文或中文释义", cx);
+        input.update(cx, |this, _| this.is_search = true);
+        input
+    }
+
+    pub(super) fn value(&self) -> Option<&str> {
+        self.search.marked.is_none().then_some(&self.search.text)
+    }
+
     fn changed(&self, window: &mut Window, cx: &mut Context<Self>) {
         window.notify_text_input_changed(&self.focus);
         cx.notify();
     }
 
     pub(super) fn clear(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.busy() {
-            return;
-        }
         self.search = Search::default();
         self.changed(window, cx);
-        self.submit(cx);
+        cx.emit(Submitted);
     }
 
     fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -130,8 +159,8 @@ impl Notebook {
             }
         } else {
             match key {
-                "enter" => self.submit(cx),
-                "escape" => self.clear(window, cx),
+                "enter" if self.is_search => cx.emit(Submitted),
+                "escape" if self.is_search => self.clear(window, cx),
                 _ => {
                     if !self.search.navigate(key) {
                         return;
@@ -143,14 +172,15 @@ impl Notebook {
         window.prevent_default();
         self.changed(window, cx);
     }
-
-    pub(super) fn search_field(&mut self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+}
+impl Render for Field {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let focus = self.focus.clone();
         let entity = cx.entity();
         let field = &mut self.search;
         let empty = field.text.is_empty();
         let content = if empty {
-            "搜索原文或中文释义".to_owned()
+            self.placeholder.to_owned()
         } else {
             field.text.clone()
         };
@@ -203,7 +233,7 @@ impl Notebook {
                 div()
                     .relative()
                     .overflow_hidden()
-                    .whitespace_nowrap()
+                    .when(self.is_search, |field| field.whitespace_nowrap())
                     .text_color(rgb(if empty { 0x708583 } else { 0x192f35 }))
                     .child(styled)
                     .child(
@@ -232,7 +262,7 @@ impl Notebook {
     }
 }
 
-impl EntityInputHandler for Notebook {
+impl EntityInputHandler for Field {
     fn text_for_range(
         &mut self,
         range: Range<usize>,

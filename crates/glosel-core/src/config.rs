@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use thiserror::Error;
 
+pub mod draft;
 mod translation;
 use translation::Translation;
 pub use translation::{OpenAiService, TranslationService};

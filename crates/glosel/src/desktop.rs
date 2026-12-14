@@ -6,6 +6,7 @@ use crate::{
 use anyhow::{Context as _, Result, bail};
 mod dictionary_update;
 mod exchange;
+mod field;
 mod icon;
 #[cfg(test)]
 mod loopback;
@@ -13,6 +14,7 @@ mod notebook;
 mod perf;
 #[cfg(test)]
 mod popup_check;
+mod preferences;
 mod query;
 mod services;
 mod updates;
@@ -137,6 +139,7 @@ pub fn run() -> Result<()> {
     match mode {
         RunMode::InitConfig => return Settings::standard()?.initialize(),
         RunMode::CheckConfig => return Settings::standard()?.check(),
+        RunMode::Preferences => return preferences::run(),
         RunMode::CredentialTarget(_) | RunMode::CheckCredentials | RunMode::CheckService(_) => {
             return services::run(&mode);
         }

@@ -10,6 +10,8 @@ P1-1 的 [startup.rs](../crates/glosel/src/startup.rs) 解析互斥参数和启�
 
 无参启动时先校验配置，只有文件确实缺失才显示[首次引导](../crates/glosel/src/desktop/welcome.rs)。引导和托盘共用一个 GPUI 事件循环。完成前没有全局监听。保存时先检查所选 Cloud 凭据和可选词库包，再独占创建配置。已安装的词库独立于配置，后续保存失败时不删除词库。仅当用户在首次引导保留勾选并保存成功时，平台层通过 Windows 专用的 `windows-registry` 写入当前用户的登录启动项。同名不同值不覆盖，注册失败保留已保存的配置。
 
+[设置窗口](../crates/glosel/src/desktop/preferences.rs)通过[独立草稿](../crates/glosel-core/src/config/draft.rs)编辑权限与服务。预览复用启动校验，连接测试与保存固定到同一份快照。保存时核对新增凭据地址，串行获取配置写锁并比较窗口打开时的原始文件，磁盘已变更则拒绝覆盖。配置重启生效，词库更新独立提交。
+
 以 Rust 为主，采用 GPUI 和四个 Crate 的 Cargo Workspace。首期面向 Windows x86_64，隔离系统调用，为 ARM64 和未来的其他平台预留边界。
 
 | 目录 | 职责 | 依赖约束建议 |

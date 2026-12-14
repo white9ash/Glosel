@@ -29,6 +29,14 @@ impl Settings {
     }
 
     pub fn load(&self) -> Result<Option<Config>> {
+        self.source()?
+            .as_deref()
+            .map(Config::parse)
+            .transpose()
+            .context("config.toml 校验失败，未启动取词")
+    }
+
+    pub(crate) fn source(&self) -> Result<Option<String>> {
         let path = self.file();
         let file = match fs::File::open(&path) {
             Ok(file) => file,
@@ -48,9 +56,49 @@ impl Settings {
         if input.len() as u64 > MAX_BYTES {
             bail!("config.toml 超过 1 MiB");
         }
-        Config::parse(&input)
-            .map(Some)
-            .context("config.toml 校验失败，未启动取词")
+        Ok(Some(input))
+    }
+
+    /// 跨设置窗口串行保存。外部编辑或另一个窗口已经保存时，保留磁盘版本。
+    pub(crate) fn apply(
+        &self,
+        expected: Option<&str>,
+        next: &Config,
+        mut check: impl FnMut(&glosel_platform::CredentialTarget) -> Result<()>,
+    ) -> Result<String> {
+        let previous = expected.map(Config::parse).transpose()?;
+        let targets = previous
+            .iter()
+            .flat_map(Config::services)
+            .filter_map(glosel_platform::CredentialTarget::for_service)
+            .collect::<Vec<_>>();
+        for target in next
+            .services()
+            .filter_map(glosel_platform::CredentialTarget::for_service)
+        {
+            if !targets.contains(&target) {
+                check(&target)?;
+            }
+        }
+        let text = next.encode()?;
+        fs::create_dir_all(&self.0).context("无法创建配置目录")?;
+        let lock = fs::File::options()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(self.0.join("config.lock"))
+            .context("无法打开配置写锁")?;
+        lock.try_lock().context("其他窗口正在保存，请稍后重试")?;
+        if self.source()?.as_deref() != expected {
+            bail!("配置已被其他窗口修改，请重新打开设置");
+        }
+        if let Some(original) = expected
+            && previous.as_ref() == Some(next)
+        {
+            return Ok(original.to_owned());
+        }
+        self.save(&text, expected.is_some())?;
+        Ok(text)
     }
 
     pub fn initialize(&self) -> Result<()> {
@@ -164,6 +212,71 @@ mod tests {
         let dir = Sandbox::new();
         let settings = Settings(dir.path().join("配置"));
         (dir, settings)
+    }
+
+    #[test]
+    fn b18_failed_credential_check_and_stale_editor_preserve_disk() {
+        let (_dir, store) = sandbox();
+        store.initialize().unwrap();
+        let baseline = store.source().unwrap().unwrap();
+        let next = Config::parse("version=1\ntranslation.provider='google-cloud'").unwrap();
+        assert!(
+            store
+                .apply(Some(&baseline), &next, |_| bail!("缺少凭据"))
+                .is_err()
+        );
+        assert_eq!(store.source().unwrap().unwrap(), baseline);
+        let saved = store
+            .apply(Some(&baseline), &next, |target| {
+                assert_eq!(target.name(), "Glosel/GoogleTranslation/v2");
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(
+            store.load().unwrap().unwrap().provider(),
+            Provider::GoogleCloud
+        );
+        assert_eq!(
+            store.apply(Some(&saved), &next, |_| panic!()).unwrap(),
+            saved
+        );
+        let offline = Config::parse("version=1").unwrap();
+        assert!(
+            store
+                .apply(Some(&baseline), &offline, |_| panic!())
+                .is_err()
+        );
+        assert_eq!(store.source().unwrap().unwrap(), saved);
+        let lock = fs::File::options()
+            .write(true)
+            .open(store.0.join("config.lock"))
+            .unwrap();
+        lock.try_lock().unwrap();
+        assert!(store.apply(Some(&saved), &offline, |_| panic!()).is_err());
+        assert_eq!(store.source().unwrap().unwrap(), saved);
+    }
+
+    #[test]
+    fn b18_read_only_config_and_changed_ai_address_do_not_replace_the_original() {
+        let (_dir, store) = sandbox();
+        let text = "version=1\n[translation]\norder=['ai']\nallow_fallback=true\n[[translation.openai]]\nid='ai'\nbase_url='http://127.0.0.1:8080/v1'\nmodel='fixture'";
+        let old = Config::parse(text).unwrap();
+        let saved = store.apply(None, &old, |_| Ok(())).unwrap();
+        let new = Config::parse(&text.replace("8080", "8081")).unwrap();
+        assert!(
+            store
+                .apply(Some(&saved), &new, |_| bail!("地址已变化"))
+                .is_err()
+        );
+        let permissions = fs::metadata(store.file()).unwrap().permissions();
+        let mut ro = permissions.clone();
+        ro.set_readonly(true);
+        fs::set_permissions(store.file(), ro).unwrap();
+        let result = store.apply(Some(&saved), &new, |_| Ok(()));
+        fs::set_permissions(store.file(), permissions).unwrap();
+        assert!(result.is_err());
+        assert_eq!(store.source().unwrap().unwrap(), saved);
+        assert!(store.load().unwrap().unwrap() == old);
     }
 
     #[test]

@@ -92,6 +92,9 @@ $required = [ordered]@{
     '首次引导跳过安装与重启' = 'desktop::welcome::tests::b17_first_run_skip_and_restart_without_registration'
     '升级与损坏配置保护' = 'desktop::welcome::tests::b17_upgrade_and_invalid_profiles_never_trigger_setup'
     '引导安装本地词库' = 'desktop::welcome::tests::b17_install_local_package_and_handle_registration_failure'
+    '设置权限边界' = 'b18_exclusion_and_deny_are_distinct_and_invalid_copy_is_never_applied'
+    '设置服务顺序授权' = 'b18_engine_order_never_implies_permission_to_forward'
+    '设置保存失败保护' = 'settings::tests::b18_failed_credential_check_and_stale_editor_preserve_disk'
 }
 
 $offline = $env:CARGO_NET_OFFLINE

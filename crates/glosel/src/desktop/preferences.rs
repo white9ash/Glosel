@@ -1,0 +1,407 @@
+//! 设置草稿与正在运行的服务隔离。预览后冻结表单，保存和连接测试使用同一配置快照。
+mod form;
+use super::{dictionary_update, field::Field, services};
+use crate::settings::Settings;
+use anyhow::{Context as _, Result, bail};
+use glosel_core::config::{Config, TranslationService, draft::Draft};
+use glosel_engine::Google;
+use glosel_platform::CredentialTarget;
+use gpui::{prelude::*, *};
+use std::sync::Arc;
+use tokio::runtime::Builder;
+
+pub(super) fn run() -> Result<()> {
+    let settings = Settings::standard()?;
+    let baseline = settings.source()?;
+    let config = Config::parse(baseline.as_deref().unwrap_or("version=1"))?;
+    gpui_platform::application()
+        .with_quit_mode(QuitMode::LastWindowClosed)
+        .run(move |cx| {
+            let bounds = Bounds::centered(None, size(px(810.), px(640.)), cx);
+            let opening = cx.open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(bounds)),
+                    window_min_size: Some(size(px(630.), px(410.))),
+                    ..Default::default()
+                },
+                move |window, cx| {
+                    window.set_window_title("设置 · Glosel");
+                    window.on_window_should_close(cx, |window, cx| {
+                        !window
+                            .root::<Preferences>()
+                            .flatten()
+                            .is_some_and(|entity| entity.read(cx).busy)
+                    });
+                    cx.new(|cx| Preferences {
+                        settings: Arc::new(settings),
+                        baseline,
+                        draft: config.draft().map(|s| Field::new(s.clone(), "请输入", cx)),
+                        tab: Tab::Selection,
+                        preview: None,
+                        busy: false,
+                        message: None,
+                    })
+                },
+            );
+            cx.spawn(async move |cx| {
+                if opening.await.is_err() {
+                    tracing::error!("无法打开设置窗口");
+                    cx.update(|cx| cx.quit());
+                }
+            })
+            .detach();
+            cx.activate(true);
+        });
+    Ok(())
+}
+
+#[derive(Copy, Clone, PartialEq, Eq)]
+enum Tab {
+    Selection,
+    Translation,
+    Dictionary,
+}
+
+struct Preferences {
+    settings: Arc<Settings>,
+    baseline: Option<String>,
+    draft: Draft<Entity<Field>>,
+    tab: Tab,
+    preview: Option<Arc<Config>>,
+    busy: bool,
+    message: Option<String>,
+}
+
+impl Preferences {
+    fn validate(&self, cx: &App) -> Result<Config> {
+        let mut composing = false;
+        let draft = self.draft.map(|field| {
+            field
+                .read(cx)
+                .value()
+                .unwrap_or_else(|| {
+                    composing = true;
+                    ""
+                })
+                .to_owned()
+        });
+        if composing {
+            bail!("请先完成输入法选字");
+        }
+        Ok(draft.validate()?)
+    }
+
+    fn review(&mut self, cx: &mut Context<Self>) {
+        if self.busy {
+            return;
+        }
+        match self.validate(cx) {
+            Ok(config) => {
+                self.message = None;
+                self.preview = Some(Arc::new(config));
+            }
+            Err(error) => self.message = Some(error.to_string()),
+        }
+        cx.notify();
+    }
+
+    fn save(&mut self, cx: &mut Context<Self>) {
+        let Some(config) = self.preview.clone().filter(|_| !self.busy) else {
+            return;
+        };
+        let settings = self.settings.clone();
+        let expected = self.baseline.clone();
+        self.busy = true;
+        self.message = Some("正在保存…".into());
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_spawn(async move {
+                    settings.apply(expected.as_deref(), &config, |target| {
+                        target.read().context(
+                            "请在 Windows 凭据管理器中配置新增服务的普通凭据，原配置未修改",
+                        )?;
+                        Ok(())
+                    })
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.busy = false;
+                this.message = Some(match result {
+                    Ok(text) => {
+                        this.baseline = Some(text);
+                        this.preview = None;
+                        "已保存。请退出并重新启动 Glosel，使配置生效。".to_owned()
+                    }
+                    Err(error) => error.to_string(),
+                });
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn probe(&mut self, id: String, cx: &mut Context<Self>) {
+        let Some(config) = self.preview.clone().filter(|_| !self.busy) else {
+            return;
+        };
+        self.busy = true;
+        self.message = Some(format!("正在测试 {id}…"));
+        cx.spawn(async move |this, cx| {
+            let msg = cx
+                .background_spawn(async move {
+                    let result = Builder::new_current_thread()
+                        .enable_all()
+                        .build()
+                        .map_err(anyhow::Error::from)
+                        .and_then(|rt| {
+                            rt.block_on(services::connect(
+                                &config,
+                                &id,
+                                CredentialTarget::read,
+                                Google::web,
+                                Google::new,
+                            ))
+                        });
+                    match result {
+                        Ok(()) => format!("{id} 连接测试通过"),
+                        Err(error) => format!("{id} 测试失败，{error}"),
+                    }
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.busy = false;
+                this.message = Some(msg);
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn install(&mut self, cx: &mut Context<Self>) {
+        if self.busy || self.preview.is_some() {
+            return;
+        }
+        let dialog = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some("选择本机 ECDICT 包目录".into()),
+        });
+        self.busy = true;
+        self.message = Some("等待选择本机词库包…".into());
+        cx.spawn(async move |this, cx| {
+            let msg = match dialog.await {
+                Ok(Ok(Some(paths))) => {
+                    cx.background_spawn(async move {
+                        let install = || -> Result<()> {
+                            let location = paths
+                                .first()
+                                .and_then(|p| p.to_str())
+                                .context("词库目录无效")?;
+                            Builder::new_current_thread()
+                                .enable_all()
+                                .build()?
+                                .block_on(dictionary_update::run(location, false))
+                        };
+                        if install().is_ok() {
+                            "词库校验完成，已使用相同或更新版本。新查询可用。"
+                        } else {
+                            "词库安装失败，请检查清单和目录权限。已有词库保留。"
+                        }
+                    })
+                    .await
+                }
+                Ok(Ok(None)) => "已取消安装",
+                _ => "无法打开目录选择器",
+            };
+            let _ = this.update(cx, |this, cx| {
+                this.busy = false;
+                this.message = Some(msg.into());
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn summary(&self, config: &Config, cx: &mut Context<Self>) -> Div {
+        let order = config.services().map(|s| s.id()).collect::<Vec<_>>();
+        let route = if order.is_empty() {
+            "仅查本地词典"
+        } else if config.allows_fallback() {
+            "允许把同一份原文依次交给以下服务，可能产生多次费用。"
+        } else if config.provider() == glosel_core::config::Provider::Offline {
+            "首位为 AI 但未授权顺序调用，常驻查询只查本地词典。"
+        } else {
+            "只调用首位 Google 服务，不转交其他服务。网页请求 URL 包含原文，Cloud 可能计费。"
+        };
+        let draft = config.draft();
+        section().child(title("核对设置"))
+            .child(format!("自动图标{}　排除 {} 个程序　应用规则 {} 条　模拟复制{}　允许复制外发 {} 条",
+                yes(draft.icon),draft.excluded.len(),draft.apps.len(),yes(draft.copy),config.upload_rule_count()))
+            .children(draft.apps.iter().map(|app|div().text_xs().child(format!("{}　{}　复制 {:?}　外发{}",app.path,if app.deny {"禁止取词"}else{"UIA"},app.copy,yes(app.upload)))))
+            .child(div().text_color(rgb(0x8a5419)).child(route))
+            .child("测试只向所选服务发送一次公开样例，不使用选区，不回退。请先核对地址，个人密钥服务可能计费。")
+            .children(config.services().enumerate().map(|(index,service)|{
+                let id=service.id().to_owned();
+                let address=match service {
+                    TranslationService::GoogleWeb=>"Google 网页翻译".to_owned(),
+                    TranslationService::GoogleCloud=>"Google Cloud".to_owned(),
+                    TranslationService::OpenAi(ai)=>format!("{}　{}",ai.base_url(),ai.model()),
+                };
+                let target=CredentialTarget::for_service(service);
+                section().bg(rgb(0xf5f8f7))
+                    .child(row().child(format!("{}. {id}",index+1))
+                    .child(button(("test",index),"测试连接",false).on_click(cx.listener(move |this,_,_,cx|this.probe(id.clone(),cx)))))
+                    .child(address)
+                    .when_some(target, |card,target| {
+                        let name=target.name().to_owned();
+                        card.child(div().text_xs().child(format!("Windows 普通凭据地址　{name}")))
+                            .child(button(("target",index),"复制凭据地址",false)
+                                .on_click(cx.listener(move |this,_,_,cx| {
+                                    cx.write_to_clipboard(ClipboardItem::new_string(name.clone()));
+                                    this.message=Some("已复制凭据地址，未读取密码".into());
+                                    cx.notify();
+                                })))
+                    })
+            }))
+            .child("保存仅写配置，不写入凭据。配置将按统一格式保存，原文件注释可能丢失。")
+    }
+}
+
+fn yes(active: bool) -> &'static str {
+    if active { "开启" } else { "关闭" }
+}
+fn row() -> Div {
+    div().flex().items_center().gap_2().flex_wrap()
+}
+fn section() -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .gap_3()
+        .p_4()
+        .bg(rgb(0xffffff))
+        .rounded_lg()
+}
+fn title(label: &'static str) -> Div {
+    div()
+        .text_base()
+        .font_weight(FontWeight::SEMIBOLD)
+        .child(label)
+}
+fn button(id: impl Into<ElementId>, label: &'static str, active: bool) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex_none()
+        .px_3()
+        .py_1()
+        .cursor_pointer()
+        .rounded_md()
+        .bg(rgb(if active { 0x116b5b } else { 0xe3f0ec }))
+        .text_color(rgb(if active { 0xffffff } else { 0x155549 }))
+        .hover(|s| s.opacity(0.85))
+        .child(label)
+}
+
+impl Render for Preferences {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let editing = self.preview.is_none();
+        let content=match &self.preview {
+            Some(config)=>self.summary(config,cx),
+            None=>match self.tab {
+                Tab::Selection=>self.selection(cx),
+                Tab::Translation=>self.translation(cx),
+                Tab::Dictionary=>section().child(title("本机 ECDICT"))
+                    .child("选择包含 manifest.json 与 ecdict-p03.sqlite 的目录。校验通过后启用新词库，不会改写收藏。此操作独立于配置保存。")
+                    .child(row().child(button("install","选择目录并更新",true).on_click(cx.listener(|this,_,_,cx|this.install(cx))))),
+            },
+        };
+        let tabs = row().children(
+            [
+                (Tab::Selection, "selection", "取词与权限"),
+                (Tab::Translation, "translation", "翻译服务"),
+                (Tab::Dictionary, "dictionary", "词库"),
+            ]
+            .into_iter()
+            .map(|(tab, id, label)| {
+                button(id, label, self.tab == tab).on_click(cx.listener(move |this, _, _, cx| {
+                    if !this.busy {
+                        this.tab = tab;
+                        this.message = None;
+                        cx.notify();
+                    }
+                }))
+            }),
+        );
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .p_5()
+            .font_family("Microsoft YaHei UI")
+            .bg(rgb(0xf3f7f6))
+            .text_color(rgb(0x19342f))
+            .text_sm()
+            .line_height(px(23.))
+            .child(
+                row()
+                    .justify_between()
+                    .child(
+                        div()
+                            .text_xl()
+                            .font_weight(FontWeight::BOLD)
+                            .child("Glosel 设置"),
+                    )
+                    .when(editing, |bar| bar.child(tabs)),
+            )
+            .child(
+                div()
+                    .id(if editing {
+                        match self.tab {
+                            Tab::Selection => "selection-body",
+                            Tab::Translation => "translation-body",
+                            Tab::Dictionary => "package-body",
+                        }
+                    } else {
+                        "review-body"
+                    })
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .child(content),
+            )
+            .when_some(self.message.clone(), |body, msg| {
+                body.child(div().text_color(rgb(0x835125)).child(msg))
+            })
+            .child(
+                row()
+                    .justify_end()
+                    .child("配置保存后重启生效")
+                    .when(editing, |bar| {
+                        bar.child(
+                            button("review", "校验并预览", true)
+                                .on_click(cx.listener(|this, _, _, cx| this.review(cx))),
+                        )
+                    })
+                    .when(!editing, |bar| {
+                        bar.child(button("return", "返回编辑", false).on_click(cx.listener(
+                            |this, _, _, cx| {
+                                if !this.busy {
+                                    this.preview = None;
+                                    this.message = None;
+                                    cx.notify();
+                                }
+                            },
+                        )))
+                        .child(
+                            button("save", "确认保存", true)
+                                .on_click(cx.listener(|this, _, _, cx| this.save(cx))),
+                        )
+                    }),
+            )
+    }
+}

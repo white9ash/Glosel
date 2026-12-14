@@ -1,5 +1,5 @@
 //! 可独立打开的生词本。检索和删除都经同一个 SQLite 工作线程执行。
-mod input;
+use super::field::{Field, Submitted};
 
 #[cfg(test)]
 mod tests {
@@ -32,7 +32,7 @@ use glosel_core::{
     vocabulary::{Item, Order, PAGE_SIZE, Page, Source, Vocabulary, VocabularyError},
 };
 use gpui::{prelude::*, *};
-use input::Search;
+
 use std::sync::Arc;
 
 pub(super) fn run() -> Result<()> {
@@ -53,7 +53,7 @@ pub(super) fn run() -> Result<()> {
                 move |window, cx| {
                     window.set_window_title("生词本 · Glosel");
                     let entity = cx.new(|cx| Notebook::new(book, cx));
-                    let focus = entity.read(cx).focus.clone();
+                    let focus = entity.read(cx).search.read(cx).focus.clone();
                     window.focus(&focus, cx);
                     window.on_window_should_close(cx, |window, cx| {
                         !window
@@ -140,8 +140,7 @@ impl Results {
 
 struct Notebook {
     book: Arc<Vocabulary>,
-    focus: FocusHandle,
-    search: Search,
+    search: Entity<Field>,
     results: Results,
     deleting: bool,
     exchanging: bool,
@@ -152,10 +151,12 @@ struct Notebook {
 
 impl Notebook {
     fn new(book: Vocabulary, cx: &mut Context<Self>) -> Self {
+        let search = Field::search(cx);
+        cx.subscribe(&search, |this, _, _: &Submitted, cx| this.submit(cx))
+            .detach();
         let mut this = Self {
             book: Arc::new(book),
-            focus: cx.focus_handle(),
-            search: Search::default(),
+            search,
             results: Results::default(),
             deleting: false,
             exchanging: false,
@@ -244,10 +245,13 @@ impl Notebook {
     }
 
     fn submit(&mut self, cx: &mut Context<Self>) {
-        if self.busy() || self.search.marked.is_some() {
+        if self.busy() {
             return;
         }
-        self.results.query = self.search.text.trim().to_owned();
+        let Some(query) = self.search.read(cx).value() else {
+            return;
+        };
+        self.results.query = query.trim().to_owned();
         self.load(0, cx);
     }
 
@@ -435,7 +439,7 @@ fn button(id: &'static str, label: &'static str) -> Stateful<Div> {
 
 impl Render for Notebook {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let field = self.search_field(cx);
+        let field = self.search.clone();
         let page = &self.results.page;
         let index = page.index;
         let pages = page.count.div_ceil(PAGE_SIZE);
@@ -494,10 +498,11 @@ impl Render for Notebook {
                         button("find", "搜索")
                             .on_click(cx.listener(|this, _, _, cx| this.submit(cx))),
                     )
-                    .child(
-                        button("clear", "清空搜索")
-                            .on_click(cx.listener(|this, _, window, cx| this.clear(window, cx))),
-                    )
+                    .child(button("clear", "清空搜索").on_click(cx.listener(
+                        |this, _, window, cx| {
+                            this.search.update(cx, |field, cx| field.clear(window, cx))
+                        },
+                    )))
                     .child(
                         button(
                             "order",

@@ -33,6 +33,7 @@ pub enum RunMode {
     WebWindow,
     InitConfig,
     CheckConfig,
+    Preferences,
     CredentialTarget(String),
     CheckCredentials,
     CheckService(String),
@@ -76,6 +77,7 @@ impl RunMode {
             ["--check-google-web-en"] => CheckEnglish,
             ["--check-google-web-window"] => WebWindow,
             ["--init-config"] => InitConfig,
+            ["--settings"] => Preferences,
             ["--check-config"] => CheckConfig,
             ["--credential-target", id] if !id.is_empty() && !id.starts_with("--") => {
                 CredentialTarget((*id).into())
@@ -99,7 +101,7 @@ impl RunMode {
                 Copy(CopyMode::Edit((*exe).into()), !tail.is_empty())
             }
             _ => bail!(
-                "用法 glosel [--init-config | --check-config | --credential-target 服务ID | --check-credentials | --check-service 服务ID | --dictionary | --check-dictionary | --vocabulary | --import-vocabulary 文件 | --export-vocabulary 文件 | --check-vocabulary | --check-dictionary-update 来源 | --update-dictionary 来源 | --google-web | --check-google-web | --check-google-web-en | --check-google-web-window | --google | --check-google | --demo | --measure | --measure-long | --check-uia | --check-window | --copy-edge-pdf [--check] | --copy-vscode [--check] | --copy-edit 应用.exe [--check]]"
+                "用法 glosel [--init-config | --check-config | --settings | --credential-target 服务ID | --check-credentials | --check-service 服务ID | --dictionary | --check-dictionary | --vocabulary | --import-vocabulary 文件 | --export-vocabulary 文件 | --check-vocabulary | --check-dictionary-update 来源 | --update-dictionary 来源 | --google-web | --check-google-web | --check-google-web-en | --check-google-web-window | --google | --check-google | --demo | --measure | --measure-long | --check-uia | --check-window | --copy-edge-pdf [--check] | --copy-vscode [--check] | --copy-edit 应用.exe [--check]]"
             ),
         })
     }
@@ -109,6 +111,7 @@ impl RunMode {
             self,
             Self::InitConfig
                 | Self::CheckConfig
+                | Self::Preferences
                 | Self::CredentialTarget(_)
                 | Self::CheckCredentials
                 | Self::CheckService(_)
@@ -576,6 +579,7 @@ selection='deny'
         for cmd in [
             "--init-config",
             "--check-config",
+            "--settings",
             "--vocabulary",
             "--check-vocabulary",
         ] {
