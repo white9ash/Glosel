@@ -42,6 +42,59 @@ async fn finish(q: &mut Queries<'_>, mut updates: Updates, source: Source, body:
     q.popup.assert_result(source, body);
 }
 
+// B22 只计模拟触发到事件消费的时间。先消费首片段才允许服务发送结束帧。
+// 不以机器性能作为通过条件，也不把此处的事件耗时作为可见首帧。
+#[tokio::test]
+async fn b22_loopback_first_chunk_precedes_completion() {
+    timeout(Duration::from_secs(30), async {
+        let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let google = Endpoints::bind().await;
+        let plan = plan_for(&server);
+        let resolve = query::resolver(&plan, || Ok(None));
+        let mut q = Queries::new(&plan, &google, &resolve);
+        let mut first = Vec::new();
+        let mut complete = Vec::new();
+        for index in 0..=40 {
+            // 每次使用不同的公开样例，避免应用层译文缓存命中。首轮仅用于预热。
+            let input = format!("Read sample number {index}.");
+            let started = Instant::now();
+            q.read_hotkey(&input);
+            let (mut updates, mut socket) = start(&mut q, &server, &input).await;
+            part(&mut socket, "阅读").await;
+            q.consume(
+                updates.recv().await.unwrap(),
+                Some(Update::Chunk("阅读".into())),
+            );
+            let first_ns = started.elapsed().as_nanos();
+            q.popup.assert_streaming(Source::OpenAi(1), "阅读");
+            part(&mut socket, "样例。").await;
+            socket.write_all(b"data: [DONE]\n\n").await.unwrap();
+            q.consume(
+                updates.recv().await.unwrap(),
+                Some(Update::Chunk("样例。".into())),
+            );
+            q.consume(updates.recv().await.unwrap(), Some(Update::End(Ok(()))));
+            let end_ns = started.elapsed().as_nanos();
+            assert!(updates.recv().await.is_none());
+            q.popup.assert_result(Source::OpenAi(1), "阅读样例。");
+            if index > 0 {
+                first.push(first_ns);
+                complete.push(end_ns);
+            }
+        }
+        google.assert_idle().await;
+        for (stage, mut samples) in [("first_chunk", first), ("complete", complete)] {
+            samples.sort_unstable();
+            let n = samples.len();
+            let median = (samples[n / 2 - 1] + samples[n / 2]) as f64 / 2e6;
+            let p95 = samples[(n * 95).div_ceil(100) - 1] as f64 / 1e6;
+            println!("B22 {stage} n={n} median_ms={median:.6} p95_ms={p95:.6}");
+        }
+    })
+    .await
+    .unwrap();
+}
+
 #[tokio::test]
 async fn b12_ai_to_google_switch_preserves_only_current_reading_offer() {
     timeout(DEADLINE, async {
