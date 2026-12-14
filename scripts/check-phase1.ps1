@@ -81,6 +81,8 @@ $required = [ordered]@{
     '生词本重启与词库隔离' = 'b14_snapshots_survive_dictionary_replacement_and_restart'
     '生词本只读保护' = 'b14_read_only_allows_lookup_but_rejects_writes_and_migration'
     '生词本按需自检' = 'b14_check_command_reports_counts_without_reading_settings_or_printing_content'
+    '收藏快照与改选隔离' = 'popup::favorite::tests::b14_reselection_keeps_writes_but_discards_old_feedback'
+    '收藏来源与结果限制' = 'popup::favorite::tests::b14_only_complete_local_entries_can_be_saved'
 }
 
 $offline = $env:CARGO_NET_OFFLINE

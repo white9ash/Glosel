@@ -216,6 +216,11 @@ impl Vocabulary {
         self.run(move |db| store::add(db, &record)).await
     }
 
+    /// 在同一事务内收藏并返回记录编号和是否新增，便于弹窗精确撤销收藏。
+    pub async fn save(&self, record: Record) -> Result<(i64, bool), VocabularyError> {
+        self.run(move |db| store::save(db, &record)).await
+    }
+
     /// 在同一事务内导入已解码的记录。跳过无效项，数据库错误回滚全部新增项。
     pub async fn import(&self, records: Vec<Record>) -> Result<ImportSummary, VocabularyError> {
         self.run(move |db| store::import(db, records)).await

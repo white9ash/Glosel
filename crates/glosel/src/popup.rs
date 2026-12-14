@@ -1,3 +1,4 @@
+pub(crate) mod favorite;
 mod speech;
 use crate::startup::Service;
 use anyhow::{Result, bail};
@@ -128,6 +129,7 @@ pub struct Popup {
     player: Option<speech::Player>,
     pending: Option<speech::Pending>,
     speech_error: Option<glosel_platform::speech::SpeechError>,
+    favorite: favorite::State,
     scroll: ScrollHandle,
     anchor: Option<usize>,
     selection: Range<usize>,
@@ -435,6 +437,7 @@ impl Render for Popup {
             .when(self.streaming(), |header| {
                 header.child(div().text_xs().text_color(rgb(0x096a58)).child("翻译中…"))
             })
+            .children(self.favorite_button(cx))
             .when(self.can_copy(), |header| {
                 header.child(
                     div()
@@ -532,6 +535,7 @@ impl Render for Popup {
             .text_base()
             .line_height(px(25.))
             .child(header)
+            .children(self.favorite.feedback())
             .children(self.speech_bar(cx))
             .child(body)
             .on_children_prepainted(move |_, window, _| {

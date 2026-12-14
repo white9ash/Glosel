@@ -154,6 +154,22 @@ pub(super) fn add(db: &Connection, record: &Record) -> Result<bool, Error> {
     ])? == 1)
 }
 
+pub(super) fn save(db: &mut Connection, record: &Record) -> Result<(i64, bool), Error> {
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let inserted = add(&tx, record)?;
+    let id = if inserted {
+        tx.last_insert_rowid()
+    } else {
+        tx.query_row(
+            "SELECT id FROM favorites WHERE kind=? AND normalized=?",
+            params![kind_name(record.kind), normalize(&record.original)],
+            |row| row.get(0),
+        )?
+    };
+    tx.commit()?;
+    Ok((id, inserted))
+}
+
 pub(super) fn import(db: &mut Connection, records: Vec<Record>) -> Result<ImportSummary, Error> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let mut report = ImportSummary::default();

@@ -250,7 +250,8 @@ pub fn run() -> Result<()> {
     // 工作线程不延长托盘和全局监听的寿命。退出后仍完成条件恢复并记录无正文警告。
     let notifier = Arc::downgrade(&tray);
     let handle = runtime.handle().clone();
-    let (stop, stopped) = tokio::sync::oneshot::channel();
+    let (favorites, writes) = crate::popup::favorite::queue();
+    let stop = favorites.clone();
     let (jobs, incoming) = async_channel::bounded(1);
     let (results, selections) = async_channel::unbounded();
     let worker = thread::Builder::new().name("uia".into()).spawn(move || {
@@ -263,7 +264,11 @@ pub fn run() -> Result<()> {
     let network = match thread::Builder::new()
         .name("translations".into())
         .spawn(move || {
-            let _ = runtime.block_on(stopped);
+            // 即使关闭弹窗或退出应用，也要完成已点击的收藏，不再接收新操作。
+            runtime.block_on(crate::popup::favorite::serve(
+                writes,
+                glosel_platform::config_dir,
+            ));
         }) {
         Ok(worker) => worker,
         Err(err) => {
@@ -274,6 +279,7 @@ pub fn run() -> Result<()> {
     };
     let app = gpui_platform::application().with_quit_mode(QuitMode::Explicit);
     app.run(move |cx| {
+        cx.set_global(favorites);
         let close_tx = tx.clone();
         let interactive = matches!(mode, RunMode::CheckWindow);
         let demo = interactive || matches!(mode, RunMode::Demo);
@@ -542,7 +548,7 @@ pub fn run() -> Result<()> {
             cx.update(|cx| cx.quit());
         }).detach();
     });
-    let _ = stop.send(());
+    stop.close();
     let _ = network.join();
     // 复制发出后即使退出也应给工作线程机会完成条件恢复。
     let _ = worker.join();

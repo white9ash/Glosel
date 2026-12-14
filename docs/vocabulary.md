@@ -1,6 +1,6 @@
 # 生词本数据约定
 
-P2-4.1 已实现[收藏快照与后台队列](../crates/glosel-core/src/vocabulary.rs)、[SQLite 存储与迁移](../crates/glosel-core/src/vocabulary/store.rs)和建库检查。弹窗收藏、列表和文件交换分别由 P2-4.2、P2-4.3 和 P2-4.4 接入。
+P2-4.1 已实现[收藏快照与后台队列](../crates/glosel-core/src/vocabulary.rs)、[SQLite 存储与迁移](../crates/glosel-core/src/vocabulary/store.rs)和建库检查。P2-4.2 已接入[弹窗收藏和移除](../crates/glosel/src/popup/favorite.rs)。列表和文件交换分别由 P2-4.3 和 P2-4.4 接入。
 
 ## 保存范围
 
@@ -17,6 +17,8 @@ P2-4.1 已实现[收藏快照与后台队列](../crates/glosel-core/src/vocabula
 原文与释义不能仅由空白组成，也不能含 NUL。以类型和规范化原文的组合作为唯一键。规范化只去除首尾空白、把连续 Unicode 空白折叠为一个空格、把 ASCII 大写字母转成小写。保留标点，不合并不同词形。比如 `Take  into account` 和 `take into account` 同为短语时只保留第一条。已有记录的原文、释义、来源和时间均不变，即使后来导入的时间更早。同批内先出现的有效记录优先。
 
 ## 存储与恢复
+
+每次查词先显示「收藏」，不自动读取生词本。点击后在同一个事务中写入或找回已有记录编号。写入期间禁用重复操作，完成后显示新增或重复提示和「取消收藏」。移除只使用该编号，失败后保留重试入口。弹窗改选或关闭时丢弃旧回复，正常退出时等待已提交的操作结束。
 
 - Windows 标准目录使用 `%APPDATA%\Glosel\vocabulary.sqlite`。运行 `glosel.exe --check-vocabulary` 会按需创建目录和数据库，或迁移已有生词本。成功只显示版本、条数和连接只读状态。普通查词和翻译不会打开生词本。
 - 独立线程按队列顺序处理请求。SQLite 用 `application_id` 标识 Glosel 生词本，`user_version` 记录结构版本。只初始化空库。结构更改和版本更新在同一个事务内完成，失败时保留原版本和记录。遇到其他数据库、结构不兼容或版本过高时停止，不覆盖文件。
