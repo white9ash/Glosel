@@ -2,6 +2,32 @@
 #[cfg(windows)]
 fn main() -> windows::core::Result<()> {
     use windows::Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize, RoUninitialize};
+    if std::env::args().nth(1).as_deref() == Some("--runtime") {
+        use glosel_core::speech::Language;
+        use glosel_platform::speech::{SpeechError, check_synthesis};
+        for (tag, sample) in [
+            ("en-GB", "bilingual"),
+            ("en-US", "bilingual"),
+            ("zh-CN", "按自己的节奏阅读。"),
+        ] {
+            let Some(language) = Language::parse(tag) else {
+                return Err(windows::core::Error::from(
+                    windows::Win32::Foundation::E_INVALIDARG,
+                ));
+            };
+            match check_synthesis(&language, sample) {
+                Ok(bytes) => println!("locale={tag} bytes={bytes}"),
+                Err(SpeechError::MissingVoice) => println!("locale={tag} unavailable"),
+                Err(reason) => {
+                    return Err(windows::core::Error::new(
+                        windows::Win32::Foundation::E_FAIL,
+                        reason.to_string(),
+                    ));
+                }
+            }
+        }
+        return Ok(());
+    }
     // SAFETY: 独立命令行进程的主线程，成功初始化后在同一线程配对反初始化。
     unsafe { RoInitialize(RO_INIT_MULTITHREADED)? };
     let result = check_voices();

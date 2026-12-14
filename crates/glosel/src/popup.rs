@@ -1,3 +1,4 @@
+mod speech;
 use crate::startup::Service;
 use anyhow::{Result, bail};
 use glosel_core::dictionary::{DictionaryEntry, DictionarySource, EntryKind};
@@ -106,6 +107,9 @@ pub struct Popup {
     access: Access,
     language: Option<Language>,
     speech: Option<Offer>,
+    player: Option<speech::Player>,
+    pending: Option<speech::Pending>,
+    speech_error: Option<glosel_platform::speech::SpeechError>,
     scroll: ScrollHandle,
     anchor: Option<usize>,
     selection: Range<usize>,
@@ -181,6 +185,7 @@ impl Popup {
         *self = Self {
             id: self.id,
             measurements: self.measurements.take(),
+            player: self.player.take(),
             revision: self.revision,
             source,
             ..Default::default()
@@ -480,6 +485,7 @@ impl Render for Popup {
             .text_base()
             .line_height(px(25.))
             .child(header)
+            .children(self.speech_bar(cx))
             .child(body)
             .on_children_prepainted(move |_, window, _| {
                 // 滚动容器把子项布局保存在 ScrollHandle 中，滚动偏移不改变其高度。

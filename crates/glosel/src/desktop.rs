@@ -490,7 +490,10 @@ pub fn run() -> Result<()> {
             icon.destroy(cx);
             if let Some(PopupWindow { window, .. }) = popup {
                 tray.set_visible(None);
-                let _ = window.update(cx, |_, w, _| w.remove_window());
+                let _ = window.update(cx, |view, w, _| {
+                    view.reset(None, Source::Echo);
+                    w.remove_window();
+                });
             }
             if measuring { tracing::info!(created, "弹窗创建次数"); }
             tracing::info!(completed = count, "退出原型");

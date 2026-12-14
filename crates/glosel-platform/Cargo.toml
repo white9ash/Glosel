@@ -15,7 +15,12 @@ async-channel.workspace = true
 tracing.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.62", features = ["Win32_System_Com", "Win32_UI_Accessibility", "Win32_UI_WindowsAndMessaging", "Security_EnterpriseData"] }
+windows = { version = "0.62", features = [
+    "Win32_System_Com", "Win32_UI_Accessibility", "Win32_UI_WindowsAndMessaging", "Security_EnterpriseData",
+    "Media_SpeechSynthesis", "Media_Core", "Media_Playback", "Storage_Streams", "Win32_System_WinRT",
+] }
+# 与 windows 0.62 共用已锁定的 WinRT 异步状态类型，用于中止过期的系统合成。
+windows-future = "0.3"
 windows-sys = { version = "0.61", features = [
     "Win32_Security_Credentials",
     "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_LibraryLoader",
@@ -26,9 +31,6 @@ windows-sys = { version = "0.61", features = [
 ] }
 
 [target.'cfg(windows)'.dev-dependencies]
-windows = { version = "0.62", features = [
-    "Media_SpeechSynthesis", "Media_Core", "Storage_Streams", "Win32_System_WinRT",
-] }
 windows-sys = { version = "0.61", features = [
     "Win32_System_StationsAndDesktops", "Win32_Security",
 ] }
