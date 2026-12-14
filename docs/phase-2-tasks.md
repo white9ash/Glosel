@@ -139,6 +139,8 @@ It works.
 
 本轮格式、Clippy、197 项工作区测试、21 组代表用例及历史归档复核通过，16 项专项默认跳过。常规测试不调用真实播放设备。
 
+**联测构建**　2026-12-14，Windows x86_64 构建 26300，Rust 1.100.1。在 `007f63d` 执行 `cargo build -p glosel --release --locked --offline`。主程序 20,244,992 字节，SHA-256 为 `CE8A056E57D7D40FBD2FCE6C259A719475135A03E12A73235559BBCBC4C67F65`，不含词库。用临时 APPDATA 复测 B04，通过检查、从 0 安装到 1、同版本重试和重新启动自检。该构建可用 `.\target\release\glosel.exe --dictionary` 在本机精简库上手测单词与短语，按 Alt + Q 触发。此入口不显示自动图标，图标需无参数常驻并启用配置。
+
 2026-12-14，Windows x86_64。已接入[系统合成与播放](../crates/glosel-platform/src/speech.rs)和[弹窗操作](../crates/glosel/src/popup/speech.rs)。Windows 构建启用已有 `windows` 的 WinRT 语音、媒体播放和流功能，直接使用锁文件已有的 `windows-future` 检查合成状态及取消。合成超时 15 秒，播放最长 10 分钟，后台每 15 ms 检查取消。一次只播放一条，队列仅保留最新请求。关闭、改选及停止会关闭当前回复通道。来源固定标为「系统合成」。
 
 - B07、B08 部分通过。[无声探针](../README.md#windows-系统朗读)枚举到 3 个 `zh-CN` 音色，未发现 `en-US` 和 `en-GB`。新系统路径使用「按自己的节奏阅读。」合成 81,326 字节，英美样例均返回缺少音色。未播放、未保存音频、未安装音色。
