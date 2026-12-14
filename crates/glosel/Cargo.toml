@@ -1,0 +1,26 @@
+[package]
+name = "glosel"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow = "1"
+glosel-core.workspace = true
+glosel-engine.workspace = true
+glosel-platform.workspace = true
+tokio.workspace = true
+async-channel.workspace = true
+tracing.workspace = true
+tracing-subscriber = "0.3"
+
+[target.'cfg(windows)'.dependencies]
+gpui = { version = "=0.3.0", default-features = false, features = ["windows-manifest"] }
+gpui_platform = { version = "=0.3.0", default-features = false }
+raw-window-handle = "0.6"
+
+[target.'cfg(windows)'.dev-dependencies]
+glosel-engine = { workspace = true, features = ["loopback-tests"] }
+# 仅在 Windows 联测中创建隔离的精简词库，复用引擎使用的 SQLite。
+rusqlite = { version = "0.44", features = ["bundled"] }
+tokio = { workspace = true, features = ["net", "io-util", "test-util"] }

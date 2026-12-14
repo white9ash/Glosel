@@ -1,0 +1,20 @@
+bilingual
+actioned
+GloselAlpha
+GloselBravo
+
+中文，标点。
+１２３.４５
+!@#$%^&*()
+📖🙂
+https://example.org/docs
+reader@example.org
+C:\Example Folder\book.txt
+../src/main.rs
+
+A
+foo_bar()
+これはペンです。
+中文里有 Rust
+Read https://example.org/docs today.
+The quick brown fox jumps over the lazy dog.

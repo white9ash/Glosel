@@ -1,0 +1,6 @@
+# 保持公开样例和内嵌模板的行尾稳定，二进制夹具不得转换换行。
+* text=auto eol=lf
+fixtures/Glosel-P02.txt -text whitespace=cr-at-eol
+fixtures/Glosel-P02.html -text whitespace=cr-at-eol
+*.pdf binary
+*.png binary

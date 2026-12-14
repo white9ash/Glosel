@@ -1,0 +1,730 @@
+use crate::copy::{self, CopyError, CopyMode};
+use crate::timing::{self, Profile, SelectionTimings, Stage};
+use thiserror::Error;
+use windows::Win32::{
+    System::Com::{
+        CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
+        CoUninitialize,
+    },
+    UI::{
+        Accessibility::{
+            CUIAutomation, IUIAutomation, IUIAutomationElement, IUIAutomationTextPattern,
+            IUIAutomationTextRange, IUIAutomationTextRangeArray, UIA_DocumentControlTypeId,
+            UIA_GroupControlTypeId, UIA_PaneControlTypeId, UIA_TextPatternId,
+        },
+        WindowsAndMessaging::{GUITHREADINFO, GetGUIThreadInfo},
+    },
+};
+
+/// 不携带原文或系统控件信息的取词错误。
+#[derive(Debug, Error)]
+pub enum SelectionError {
+    /// 应用被拒绝或无法确认其身份。
+    #[error("应用已禁用取词或无法确认应用身份")]
+    Denied,
+    /// 取词过程中窗口、焦点或选区已经切换。
+    #[error("焦点或选区已改变")]
+    Changed,
+    /// 密码框或无法确认控件属性。
+    #[error("受保护的输入框或权限未知")]
+    Protected,
+    /// 未提供 UIA 文本选区。
+    #[error("该控件不支持 UIA 取词")]
+    Unsupported,
+    /// 没有选中有效字符。
+    #[error("未选中文字")]
+    Empty,
+    /// 阅读器没有提供范围或跨行边界不可靠。
+    #[error("无法确认 PDF 选区，请重新选取或换用 Chrome")]
+    PdfUnavailable,
+    /// COM 初始化或读取失败。
+    #[error("无法读取 UIA 选区")]
+    Automation(#[from] windows::core::Error),
+    /// 受限复制失败，不返回剪贴板内容。
+    #[error(transparent)]
+    Copy(#[from] CopyError),
+}
+
+/// 取词诊断仅标注提供选区的节点类型。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SelectionSource {
+    /// 焦点控件自身。
+    Focused,
+    /// 焦点分组的直接上级文档。
+    ParentDocument,
+    /// VS Code 仅在有选区时生效的编辑器快捷键。
+    VsCodeCopy,
+    /// 经典 Edit 控件的 WM_COPY。
+    EditCopy,
+    /// 已识别的 Edge PDF，复制前后有可复核的选区范围。
+    EdgePdfCopy,
+    /// 已识别的 Edge PDF 只返回零个范围，复制结果限本地使用。
+    EdgePdfNoRangeCopy,
+}
+
+impl SelectionSource {
+    fn with_pdf_range(self, has_range: bool) -> Self {
+        if self == Self::EdgePdfCopy && !has_range {
+            Self::EdgePdfNoRangeCopy
+        } else {
+            self
+        }
+    }
+}
+
+/// 取词与后续查询传递的选区和来源，UIA 接口始终留在 MTA 工作线程。
+#[derive(PartialEq)]
+pub struct SelectionSnapshot {
+    /// 保留原始标点、换行和前后空白。
+    pub text: String,
+    /// 提供选区的控件类型。
+    pub source: SelectionSource,
+    /// 每个范围的首尾矩形。提供方不支持可见矩形时仍保留范围数量。
+    pub bounds: Vec<Option<[f64; 8]>>,
+}
+
+/// 手势结束或快捷键触发时的前台窗口和焦点控件标识，不持有句柄。
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Foreground {
+    pub(crate) active: isize,
+    pub(crate) focus: isize,
+    pub(crate) process: u32,
+}
+
+struct Apartment;
+impl Drop for Apartment {
+    fn drop(&mut self) {
+        // SAFETY: 仅在当前线程成功初始化 COM 后创建，在所有接口释放后配对调用。
+        unsafe { CoUninitialize() }
+    }
+}
+
+fn check_access(element: &IUIAutomationElement) -> Result<(), SelectionError> {
+    // SAFETY: 接口在当前 MTA 内创建并持有引用，属性查询失败按受保护处理。
+    if matches!(unsafe { element.CurrentIsPassword() }, Ok(v) if !v.as_bool()) {
+        Ok(())
+    } else {
+        Err(SelectionError::Protected)
+    }
+}
+
+fn pattern(element: &IUIAutomationElement) -> Result<IUIAutomationTextPattern, SelectionError> {
+    check_access(element)?;
+    // SAFETY: 接口来自当前 MTA，模式标识和返回接口类型匹配。
+    unsafe { element.GetCurrentPatternAs(UIA_TextPatternId) }.map_err(|error| {
+        // windows-rs 将成功返回的空接口包装成 HRESULT(0) 错误。真正的 COM 失败不允许回退。
+        if error.code().is_err() {
+            SelectionError::Automation(error)
+        } else {
+            SelectionError::Unsupported
+        }
+    })
+}
+
+fn text_provider(
+    uia: &IUIAutomation,
+    focused: &IUIAutomationElement,
+) -> Result<(IUIAutomationTextPattern, SelectionSource), SelectionError> {
+    match pattern(focused) {
+        Ok(provider) => return Ok((provider, SelectionSource::Focused)),
+        Err(SelectionError::Unsupported) => {}
+        Err(error) => return Err(error),
+    }
+    // SAFETY: 两个接口来自同一 MTA。访问上级前检查焦点类型，上级同样检查密码属性。
+    unsafe {
+        // Edge PDF 的焦点可能停在文档内的分组。禁止从输入框或空选区扩大查找范围。
+        if !focused.CurrentHasKeyboardFocus()?.as_bool() {
+            return Err(SelectionError::Changed);
+        }
+        if focused.CurrentControlType()? != UIA_GroupControlTypeId {
+            return Err(SelectionError::Unsupported);
+        }
+        let parent = uia.ControlViewWalker()?.GetParentElement(focused)?;
+        if parent.CurrentControlType()? != UIA_DocumentControlTypeId {
+            return Err(SelectionError::Unsupported);
+        }
+        Ok((pattern(&parent)?, SelectionSource::ParentDocument))
+    }
+}
+
+// Chrome 内置阅读器的原始树中，PDF 文档经嵌入对象、网页根节点连接到插件。
+// 只在发现特定混合换行时检查，不读文件名、标题或相邻文本。
+fn chrome_pdf(uia: &IUIAutomation, focused: &IUIAutomationElement) -> windows::core::Result<bool> {
+    // SAFETY: 同一 MTA 中只查询焦点文档及其固定三级祖先的结构属性。
+    unsafe {
+        if focused.CurrentControlType()? != UIA_DocumentControlTypeId
+            || focused.CurrentFrameworkId()? != "Chrome"
+            || !focused.CurrentAutomationId()?.is_empty()
+        {
+            return Ok(false);
+        }
+        let walker = uia.RawViewWalker()?;
+        let object = walker.GetParentElement(focused)?;
+        let root = walker.GetParentElement(&object)?;
+        let plugin = walker.GetParentElement(&root)?;
+        Ok(object.CurrentControlType()? == UIA_PaneControlTypeId
+            && root.CurrentControlType()? == UIA_DocumentControlTypeId
+            && root.CurrentAutomationId()? == "RootWebArea"
+            && plugin.CurrentControlType()? == UIA_PaneControlTypeId
+            && plugin.CurrentAutomationId()? == "plugin")
+    }
+}
+
+fn pdf_breaks(text: String, is_pdf: impl FnOnce() -> bool) -> String {
+    if !text.contains("\r\n\n") || !is_pdf() {
+        return text;
+    }
+    // 只移除两段非空文本之间独立 CRLF+LF 的最后一个 LF。原样保留边界和更长的空行。
+    let mut output = String::with_capacity(text.len());
+    let mut start = 0;
+    for (pos, separator) in text.match_indices("\r\n\n") {
+        let end = pos + separator.len();
+        if pos != 0
+            && end != text.len()
+            && !text[..pos].ends_with(['\r', '\n'])
+            && !text[end..].starts_with(['\r', '\n'])
+        {
+            output.push_str(&text[start..end - 1]);
+            start = end;
+        }
+    }
+    output.push_str(&text[start..]);
+    output
+}
+
+fn edge_pdf(uia: &IUIAutomation, focused: &IUIAutomationElement) -> Result<bool, SelectionError> {
+    // SAFETY: 仅核对当前 MTA 内焦点分组的直接文档和嵌入对象属性。
+    unsafe {
+        if focused.CurrentControlType()? != UIA_GroupControlTypeId
+            || focused.CurrentFrameworkId()? != "Chrome"
+            || focused.CurrentAriaRole()? != "region"
+            || !focused.CurrentHasKeyboardFocus()?.as_bool()
+        {
+            return Ok(false);
+        }
+        let walker = uia.RawViewWalker()?;
+        let document = walker.GetParentElement(focused)?;
+        check_access(&document)?;
+        let embed = walker.GetParentElement(&document)?;
+        Ok(document.CurrentControlType()? == UIA_DocumentControlTypeId
+            && uia
+                .CompareElements(
+                    &document,
+                    &uia.ControlViewWalker()?.GetParentElement(focused)?,
+                )?
+                .as_bool()
+            && embed.CurrentControlType()? == UIA_PaneControlTypeId
+            && embed.CurrentAutomationId()? == "pdf-embed"
+            && embed.CurrentClassName()? == "absolute-embed")
+    }
+}
+
+fn same_ranges(
+    original: &IUIAutomationTextRangeArray,
+    pattern: &IUIAutomationTextPattern,
+) -> windows::core::Result<bool> {
+    // SAFETY: 同一 MTA 中持有两组选区引用，长度一致后逐一比较端点。
+    unsafe {
+        let current = pattern.GetSelection()?;
+        let count = original.Length()?;
+        if current.Length()? != count {
+            return Ok(false);
+        }
+        for index in 0..count {
+            if !original
+                .GetElement(index)?
+                .Compare(&current.GetElement(index)?)?
+                .as_bool()
+            {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+}
+
+fn unreliable_pdf_range(count: i32, text: &str) -> bool {
+    count == 0
+        || (!text.trim().is_empty() && text.trim_end_matches(['\r', '\n']).contains(['\r', '\n']))
+}
+
+fn separate_rows(top: f64, height: f64, next: f64) -> bool {
+    top.is_finite() && height.is_finite() && next.is_finite() && height > 0. && top + height <= next
+}
+
+// UIA 明确返回空白时直接结束。仅在没有可用范围等特定失败时允许进入一次平台复核。
+fn resolve_uia(
+    mode: &CopyMode,
+    result: Result<(String, SelectionSource), SelectionError>,
+    fallback: impl FnOnce(SelectionError) -> Result<(String, SelectionSource), SelectionError>,
+) -> Result<(String, SelectionSource), SelectionError> {
+    match result {
+        Ok((text, _)) if text.trim().is_empty() => Err(SelectionError::Empty),
+        Err(error) if mode.can_retry(&error) => fallback(error),
+        other => other,
+    }
+}
+
+fn range_bounds(range: &IUIAutomationTextRange) -> Option<[f64; 8]> {
+    use windows_sys::Win32::System::Ole::{
+        SafeArrayDestroy, SafeArrayGetElement, SafeArrayGetLBound,
+    };
+    // SAFETY: UIA 返回调用方所有的一维 double 数组。核对维数、元素宽度及上下界，
+    // 只取首尾两个完整矩形，在所有非空路径上销毁数组，不跨线程保留指针。
+    unsafe {
+        let array = range.GetBoundingRectangles().ok()?;
+        if array.is_null() {
+            return None;
+        }
+        let count = (*array).rgsabound[0].cElements;
+        let mut base = 0;
+        let mut values = [0f64; 8];
+        let ok = (*array).cDims == 1
+            && (*array).cbElements as usize == size_of::<f64>()
+            && count >= 4
+            && count.is_multiple_of(4)
+            && SafeArrayGetLBound(array.cast(), 1, &mut base) >= 0
+            && (0..4)
+                .chain(count - 4..count)
+                .zip(&mut values)
+                .all(|(offset, value)| {
+                    base.checked_add_unsigned(offset).is_some_and(|index| {
+                        SafeArrayGetElement(array.cast(), &index, std::ptr::from_mut(value).cast())
+                            >= 0
+                            && value.is_finite()
+                    })
+                });
+        SafeArrayDestroy(array.cast());
+        ok.then_some(values)
+    }
+}
+
+fn spans_rows(ranges: &IUIAutomationTextRangeArray) -> windows::core::Result<bool> {
+    use windows_sys::Win32::System::Ole::{
+        SafeArrayDestroy, SafeArrayGetElement, SafeArrayGetLBound,
+    };
+    // SAFETY: 调用者已确认有且仅有一个选区。系统返回一维矩形数组，四个 double 为一组。
+    // 检查维数、元素宽度和数量后按下界取前两组坐标。无有效坐标时不据此触发复制。
+    unsafe {
+        let array = ranges.GetElement(0)?.GetBoundingRectangles()?;
+        if array.is_null() {
+            return Ok(false);
+        }
+        let mut base = 0i32;
+        let mut values = [0f64; 3];
+        let ok = (*array).cDims == 1
+            && (*array).cbElements as usize == size_of::<f64>()
+            && (*array).rgsabound[0].cElements >= 8
+            && (*array).rgsabound[0].cElements.is_multiple_of(4)
+            && SafeArrayGetLBound(array.cast(), 1, &mut base) >= 0
+            && [1, 3, 5]
+                .into_iter()
+                .zip(&mut values)
+                .all(|(offset, value)| {
+                    base.checked_add(offset).is_some_and(|index| {
+                        SafeArrayGetElement(array.cast(), &index, std::ptr::from_mut(value).cast())
+                            >= 0
+                    })
+                });
+        SafeArrayDestroy(array.cast());
+        Ok(ok && separate_rows(values[0], values[1], values[2]))
+    }
+}
+
+impl Foreground {
+    /// 同时记录前台和焦点窗口，附上进程编号以识别窗口句柄复用。
+    pub fn capture() -> Self {
+        let mut info = GUITHREADINFO {
+            cbSize: size_of::<GUITHREADINFO>() as u32,
+            ..Default::default()
+        };
+        // SAFETY: 使用完整的输出结构，零线程 ID 表示当前前台线程。不解引用系统句柄。
+        if unsafe { GetGUIThreadInfo(0, &mut info) }.is_err() {
+            return Self {
+                active: 0,
+                focus: 0,
+                process: 0,
+            };
+        }
+        let mut process = 0;
+        // SAFETY: 只借用前台句柄。目标已销毁时进程编号保持为零。
+        unsafe {
+            windows_sys::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId(
+                info.hwndActive.0,
+                &mut process,
+            );
+        }
+        Self {
+            active: info.hwndActive.0 as isize,
+            focus: info.hwndFocus.0 as isize,
+            process,
+        }
+    }
+
+    /// 判断前台窗口和子窗口焦点是否仍与触发时一致。
+    pub fn is_current(self) -> bool {
+        self.active != 0 && self.process != 0 && self == Self::capture()
+    }
+
+    /// 从后台 MTA 线程读取选区。失败时不读取剪贴板。
+    pub fn read(self) -> Result<String, SelectionError> {
+        self.read_with_source().map(|(text, _)| text)
+    }
+
+    /// 使用与正常取词相同的路径，额外返回选择来源，便于兼容性测试。
+    pub fn read_with_source(self) -> Result<(String, SelectionSource), SelectionError> {
+        self.read_for_hotkey(&CopyMode::Off, || true)
+    }
+
+    /// 图标两次读取固定关闭复制。尽量记录范围，使相同文字在不同位置也能区分。
+    pub fn read_preview(
+        self,
+        current: impl Fn() -> bool,
+    ) -> Result<SelectionSnapshot, SelectionError> {
+        let mut bounds = Vec::new();
+        let (text, source) = self.read_inner(
+            &CopyMode::Off,
+            current,
+            Profile::default(),
+            Some(&mut bounds),
+        )?;
+        Ok(SelectionSnapshot {
+            text,
+            source,
+            bounds,
+        })
+    }
+
+    /// 只在显式快捷键路径使用。过期请求不能继续触发复制。
+    pub fn read_for_hotkey(
+        self,
+        mode: &CopyMode,
+        current: impl Fn() -> bool,
+    ) -> Result<(String, SelectionSource), SelectionError> {
+        self.read_inner(mode, current, Profile::default(), None)
+    }
+
+    /// 使用与手动快捷键相同的权限和取消条件，成功与失败均返回分段耗时。
+    pub fn measure_hotkey(
+        self,
+        mode: &CopyMode,
+        current: impl Fn() -> bool,
+    ) -> (
+        Result<(String, SelectionSource), SelectionError>,
+        SelectionTimings,
+    ) {
+        timing::measure(|profile| self.read_inner(mode, current, profile, None))
+    }
+
+    fn read_inner(
+        self,
+        mode: &CopyMode,
+        current: impl Fn() -> bool,
+        profile: Profile<'_>,
+        bounds: Option<&mut Vec<Option<[f64; 8]>>>,
+    ) -> Result<(String, SelectionSource), SelectionError> {
+        if !current() || !self.is_current() {
+            return Err(SelectionError::Changed);
+        }
+        let (_apartment, uia) = profile.time(Stage::Com, || -> windows::core::Result<_> {
+            // SAFETY: 本线程初始化 MTA。初始化成功后创建守卫，自动化对象先于守卫释放。
+            unsafe {
+                CoInitializeEx(None, COINIT_MULTITHREADED).ok()?;
+                let apartment = Apartment;
+                let uia: IUIAutomation =
+                    CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER)?;
+                Ok((apartment, uia))
+            }
+        })?;
+        if matches!(mode, CopyMode::VsCode) {
+            profile.time(Stage::Prepare, || {
+                copy::prepare_editor(self, &current, || {
+                    // SAFETY: 首次访问让编辑器有机会初始化辅助功能树，只检查保护属性。
+                    check_access(&unsafe { uia.GetFocusedElement()? })
+                })
+            })?;
+        }
+        // SAFETY: 客户端引用在后续检查过程中始终有效。
+        let focused = profile.time(Stage::Focus, || unsafe { uia.GetFocusedElement() })?;
+        let mut pdf_ranges = None;
+        let result = profile.time(Stage::Uia, || {
+            self.read_uia(&uia, &focused, &mut pdf_ranges, &current, bounds)
+        });
+        if !current() || !self.is_current() {
+            return Err(SelectionError::Changed);
+        }
+        resolve_uia(mode, result, |error| {
+            let (text, source) = copy::copy_from(self, mode, error, profile, || {
+                if !current() || !self.is_current() || check_access(&focused).is_err() {
+                    return false;
+                }
+                // SAFETY: 原焦点接口仍由本线程持有。任何属性读取失败均拒绝复制。
+                unsafe {
+                    let Ok(now) = uia.GetFocusedElement() else {
+                        return false;
+                    };
+                    let same = uia
+                        .CompareElements(&focused, &now)
+                        .is_ok_and(|v| v.as_bool());
+                    let has_focus = now.CurrentHasKeyboardFocus().is_ok_and(|v| v.as_bool());
+                    let native_matches = !matches!(mode, CopyMode::Edit(_))
+                        || now
+                            .CurrentNativeWindowHandle()
+                            .is_ok_and(|h| h.0 as isize == self.focus);
+                    let accessible = check_access(&now).is_ok();
+                    let live = current();
+                    let valid = same
+                        && has_focus
+                        && native_matches
+                        && accessible
+                        && live
+                        && (!matches!(mode, CopyMode::EdgePdf { .. })
+                            || pdf_ranges.as_ref().is_some_and(|(provider, ranges, _)| {
+                                edge_pdf(&uia, &now).unwrap_or(false)
+                                    && same_ranges(ranges, provider).unwrap_or(false)
+                                    && self.is_current()
+                                    && current()
+                            }));
+                    if !valid {
+                        let old_focus =
+                            focused.CurrentHasKeyboardFocus().is_ok_and(|v| v.as_bool());
+                        let same_type = focused
+                            .CurrentControlType()
+                            .is_ok_and(|id| now.CurrentControlType().is_ok_and(|next| next == id));
+                        let same_bounds = focused.CurrentBoundingRectangle().is_ok_and(|rect| {
+                            now.CurrentBoundingRectangle()
+                                .is_ok_and(|next| next == rect)
+                        });
+                        tracing::info!(
+                            stage = "uia-focus",
+                            same,
+                            old_focus,
+                            same_type,
+                            same_bounds,
+                            has_focus,
+                            native_matches,
+                            accessible,
+                            live
+                        );
+                    }
+                    valid
+                }
+            })?;
+            // 空范围数组两次比较相等也不能证明选区没有变化，保留本地回退，禁止外发。
+            let has_range = pdf_ranges.is_some_and(|(_, _, count)| count > 0);
+            Ok((text, source.with_pdf_range(has_range)))
+        })
+    }
+
+    fn read_uia(
+        self,
+        uia: &IUIAutomation,
+        focused: &IUIAutomationElement,
+        pdf_ranges: &mut Option<(IUIAutomationTextPattern, IUIAutomationTextRangeArray, i32)>,
+        current: &impl Fn() -> bool,
+        mut bounds: Option<&mut Vec<Option<[f64; 8]>>>,
+    ) -> Result<(String, SelectionSource), SelectionError> {
+        // SAFETY: 使用当前 MTA 内的接口；按数组实际长度访问，读取前核对密码属性。
+        unsafe {
+            let (pattern, source) = text_provider(uia, focused)?;
+            if !self.is_current() {
+                return Err(SelectionError::Changed);
+            }
+            let ranges = pattern.GetSelection()?;
+            let count = ranges.Length()?;
+            let mut parts = vec![];
+            for index in 0..count {
+                let range = ranges.GetElement(index)?;
+                let part = range.GetText(-1)?.to_string();
+                if let Some(bounds) = &mut bounds {
+                    bounds.push(range_bounds(&range));
+                }
+                let part = pdf_breaks(part, || {
+                    source == SelectionSource::Focused && chrome_pdf(uia, focused).unwrap_or(false)
+                });
+                if !part.is_empty() {
+                    parts.push(part);
+                }
+            }
+            // 读取可能阻塞。复核范围前先丢弃已取消或已换窗的请求。
+            if !current()
+                || !self.is_current()
+                || !uia
+                    .CompareElements(focused, &uia.GetFocusedElement()?)?
+                    .as_bool()
+            {
+                return Err(SelectionError::Changed);
+            }
+            if !same_ranges(&ranges, &pattern)? {
+                return Err(SelectionError::Changed);
+            }
+            let text = parts.join("\n");
+            // Edge PDF 可能高亮末词却返回零个范围，也可能在跨行时多报末字符。
+            // 无法从 UIA 区分这两类边界是否可靠，不猜测正文，只有专用策略可回退。
+            let check_rows = count == 1 && text.contains(' ') && !text.trim().is_empty();
+            let uncertain = unreliable_pdf_range(count, &text);
+            if source == SelectionSource::ParentDocument
+                && (uncertain || check_rows)
+                && edge_pdf(uia, focused)?
+                && (uncertain || spans_rows(&ranges)?)
+            {
+                *pdf_ranges = Some((pattern, ranges, count));
+                return Err(SelectionError::PdfUnavailable);
+            }
+            if parts.is_empty() {
+                return Err(SelectionError::Empty);
+            }
+            Ok((text, source))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn zero_pdf_ranges_cannot_attest_to_the_copied_selection() {
+        use SelectionSource::*;
+        assert_eq!(EdgePdfCopy.with_pdf_range(false), EdgePdfNoRangeCopy);
+        assert_eq!(EdgePdfCopy.with_pdf_range(true), EdgePdfCopy);
+        for source in [Focused, ParentDocument, EditCopy, VsCodeCopy] {
+            assert_eq!(source.with_pdf_range(false), source);
+        }
+    }
+
+    #[test]
+    fn uia_text_blanks_and_hard_failures_never_enter_copy() {
+        for mode in [
+            CopyMode::Off,
+            CopyMode::VsCode,
+            CopyMode::Edit("app.exe".into()),
+            CopyMode::EdgePdf {
+                check_sample: false,
+            },
+        ] {
+            for source in [SelectionSource::Focused, SelectionSource::ParentDocument] {
+                let text = "  甲\r\nβ🙂  ";
+                let value = resolve_uia(&mode, Ok((text.into(), source)), |_| panic!("UIA 已命中"));
+                assert_eq!(value.unwrap(), (text.into(), source));
+                for blank in ["", " \r\n\t", "　\u{a0}"] {
+                    assert!(matches!(
+                        resolve_uia(&mode, Ok((blank.into(), source)), |_| panic!("明确空白")),
+                        Err(SelectionError::Empty)
+                    ));
+                }
+            }
+            for failure in [
+                SelectionError::Denied,
+                SelectionError::Protected,
+                SelectionError::Changed,
+                SelectionError::Automation(windows::core::Error::empty()),
+            ] {
+                let reason = std::mem::discriminant(&failure);
+                let error = resolve_uia(&mode, Err(failure), |_| panic!("禁止复制")).unwrap_err();
+                assert_eq!(std::mem::discriminant(&error), reason);
+            }
+        }
+    }
+
+    #[test]
+    fn only_adapter_specific_uia_failures_reach_preflight_once() {
+        use SelectionSource::*;
+        for (mode, expected) in [
+            (CopyMode::Off, [None, None, None]),
+            (CopyMode::VsCode, [Some(VsCodeCopy), Some(VsCodeCopy), None]),
+            (
+                CopyMode::Edit("app.exe".into()),
+                [Some(EditCopy), None, None],
+            ),
+            (
+                CopyMode::EdgePdf {
+                    check_sample: false,
+                },
+                [None, None, Some(EdgePdfCopy)],
+            ),
+        ] {
+            let failures = [
+                SelectionError::Unsupported,
+                SelectionError::Empty,
+                SelectionError::PdfUnavailable,
+            ];
+            for (failure, allowed) in failures.into_iter().zip(expected) {
+                let mut attempts = 0;
+                let result = resolve_uia(&mode, Err(failure), |_| {
+                    attempts += 1;
+                    Ok(("sample".into(), allowed.unwrap()))
+                });
+                assert_eq!(attempts, usize::from(allowed.is_some()));
+                assert_eq!(result.ok().map(|(_, source)| source), allowed);
+            }
+        }
+    }
+
+    #[test]
+    fn separate_pdf_rows_require_valid_non_overlapping_rectangles() {
+        assert!(separate_rows(442., 38., 495.));
+        assert!(separate_rows(-60., 30., -30.));
+        assert!(!separate_rows(442., 38., 442.));
+        assert!(!separate_rows(442., 38., 460.));
+        assert!(!separate_rows(442., 0., 495.));
+        assert!(!separate_rows(f64::NAN, 38., 495.));
+        assert!(!separate_rows(442., 38., f64::INFINITY));
+    }
+
+    #[test]
+    fn edge_pdf_ambiguous_ranges_exclude_carets_and_blank_selections() {
+        assert!(unreliable_pdf_range(0, ""));
+        assert!(unreliable_pdf_range(1, "甲\r\n乙"));
+        assert!(unreliable_pdf_range(2, "a\nb"));
+        for value in ["", " ", "\r\n \n", "word", "word\r\n"] {
+            assert!(!unreliable_pdf_range(1, value));
+        }
+    }
+
+    #[test]
+    fn only_chrome_pdf_internal_mixed_breaks_are_normalized() {
+        let mixed = "甲。\r\n\nβ\r\n\n🌍";
+        assert_eq!(pdf_breaks(mixed.into(), || true), "甲。\r\nβ\r\n🌍");
+        assert_eq!(pdf_breaks(mixed.into(), || false), mixed);
+        for text in [
+            "\r\n\n甲",
+            "甲\r\n\n",
+            "甲\r\n\n\n乙",
+            "甲\n\r\n\n乙",
+            "甲\r\n\r\n乙",
+            "甲\n\n乙",
+            "甲\r\n乙",
+        ] {
+            assert_eq!(pdf_breaks(text.into(), || true), text);
+        }
+        assert_eq!(
+            pdf_breaks("abc".into(), || panic!("普通文本无需查询 UIA")),
+            "abc"
+        );
+    }
+
+    #[test]
+    fn cancelled_request_stops_before_desktop_access() {
+        let target = Foreground {
+            active: 1,
+            focus: 2,
+            process: 3,
+        };
+        let result = target.read_for_hotkey(&CopyMode::VsCode, || false);
+        assert!(matches!(result, Err(SelectionError::Changed)));
+        let (result, timing) = target.measure_hotkey(&CopyMode::Edit("test.exe".into()), || false);
+        assert!(matches!(result, Err(SelectionError::Changed)));
+        let line = timing.to_string();
+        for field in [
+            "checks=0",
+            "com_us=0",
+            "focus_us=0",
+            "snapshot_us=0",
+            "dispatch_us=0",
+            "restore_us=0",
+        ] {
+            assert!(line.split_whitespace().any(|value| value == field));
+        }
+    }
+}

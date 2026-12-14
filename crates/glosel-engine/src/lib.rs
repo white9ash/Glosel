@@ -1,0 +1,50 @@
+//! 普通翻译适配器与离线模拟服务。
+mod dictionary;
+mod google;
+pub use dictionary::Dictionary;
+use glosel_core::{Failure, Translator};
+pub use google::{Google, WebCheck};
+use std::time::Duration;
+
+/// 可编排延迟、分段和中断的模拟服务。
+pub struct Mock {
+    /// 每个片段前的等待时间。
+    pub delay: Duration,
+    /// 依次发送的片段。
+    pub chunks: Vec<String>,
+    /// 发送结束后模拟断流。
+    pub interrupt: bool,
+}
+
+impl Mock {
+    /// 构造一个会原样返回选区的本地回显服务。
+    pub fn echo() -> Self {
+        Self {
+            delay: Duration::from_millis(120),
+            chunks: vec![],
+            interrupt: false,
+        }
+    }
+}
+
+impl Translator for Mock {
+    async fn translate(
+        &self,
+        text: &str,
+        mut emit: impl FnMut(&str) + Send,
+    ) -> Result<(), Failure> {
+        if self.chunks.is_empty() {
+            tokio::time::sleep(self.delay).await;
+            emit(text);
+        }
+        for chunk in &self.chunks {
+            tokio::time::sleep(self.delay).await;
+            emit(chunk);
+        }
+        if self.interrupt {
+            Err(Failure::Interrupted)
+        } else {
+            Ok(())
+        }
+    }
+}

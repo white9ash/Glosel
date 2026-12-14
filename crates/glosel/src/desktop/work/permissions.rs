@@ -1,0 +1,254 @@
+//! 通过实际的两次排队验证取词、查询间的权限边界，不触碰桌面和剪贴板。
+use super::*;
+use crate::startup::RunMode;
+use SelectionSource::*;
+use glosel_core::{Failure, config::Config};
+
+fn plan() -> LaunchPlan {
+    let config = Config::parse(
+        r#"
+version=1
+translation.provider='google-web'
+selection.copy_enabled=true
+icon.excluded_apps=['Code.exe']
+[[apps]]
+path='C:/Code.exe'
+copy='vscode'
+allow_copy_upload=false
+[[apps]]
+path='C:/classic.exe'
+copy='edit'
+[[apps]]
+path='D:/classic.exe'
+copy='edit'
+[[apps]]
+path='C:/msedge.exe'
+copy='edge-pdf'
+[[apps]]
+path='C:/private.exe'
+selection='deny'
+"#,
+    )
+    .unwrap();
+    RunMode::Resident.plan(Some(config)).unwrap()
+}
+
+fn selected(source: SelectionSource) -> SelectionSnapshot {
+    SelectionSnapshot {
+        text: " bilingual\r\n".into(),
+        source,
+        bounds: vec![],
+    }
+}
+
+#[test]
+fn resident_keeps_source_and_confines_only_copied_text_to_dictionary() {
+    let plan = plan();
+    for (path, copied) in [
+        ("C:/Code.exe", VsCodeCopy),
+        ("C:/classic.exe", EditCopy),
+        ("C:/msedge.exe", EdgePdfCopy),
+    ] {
+        for source in [Focused, ParentDocument, copied] {
+            let (tx, rx) = async_channel::bounded(1);
+            let mut flow = Coordinator::new(tx);
+            flow.apply(Input::Hotkey(1, Instant::now()));
+            let mut read = rx.try_recv().unwrap();
+            let result = execute(
+                &mut read,
+                &plan,
+                Some(path),
+                |mode| {
+                    assert!(mode.allows_source(copied));
+                    Ok(selected(source))
+                },
+                |_, _| panic!("取词时不能查库"),
+            );
+            assert!(matches!(
+                flow.deliver((read, result), |_| true),
+                Some(Delivery::Querying(_, None))
+            ));
+            let mut query = rx.try_recv().unwrap();
+            assert!(
+                matches!(&query.work, Work::Lookup { selection, .. } if selection.source == source)
+            );
+            let result = execute(
+                &mut query,
+                &plan,
+                Some(path),
+                |_| panic!("不能重复取词"),
+                |text, local| {
+                    assert_eq!(local, source == copied);
+                    assert_eq!(text, " bilingual\r\n");
+                    // 模拟未命中仍返回正文的引擎，检查能否进入在线提交分支。
+                    Lookup::Text(text)
+                },
+            );
+            let Some(Delivery::Finished(_, _, Ok(value))) = flow.deliver((query, result), |_| true)
+            else {
+                panic!("请求未完成")
+            };
+            if source == copied {
+                assert_eq!(value, Lookup::Failed(Failure::CopyLocalOnly));
+            } else {
+                assert_eq!(value, Lookup::Text(" bilingual\r\n".into()));
+            }
+            assert!(rx.is_empty());
+        }
+    }
+}
+
+#[test]
+fn deny_before_read_and_reject_mismatched_source_or_changed_identity() {
+    let plan = plan();
+    let (tx, rx) = async_channel::bounded(1);
+    let mut flow = Coordinator::new(tx);
+    for path in [None, Some("C:/private.exe")] {
+        flow.apply(Input::Hotkey(1, Instant::now()));
+        let mut job = rx.try_recv().unwrap();
+        let result = execute(
+            &mut job,
+            &plan,
+            path,
+            |_| panic!("无权取词"),
+            |_, _| panic!(),
+        );
+        assert!(matches!(result, Err(SelectionError::Denied)));
+    }
+    for (path, source) in [("D:/Code.exe", VsCodeCopy), ("C:/Code.exe", EdgePdfCopy)] {
+        flow.apply(Input::Hotkey(1, Instant::now()));
+        let mut job = rx.try_recv().unwrap();
+        let result = execute(
+            &mut job,
+            &plan,
+            Some(path),
+            |_| Ok(selected(source)),
+            |_, _| panic!(),
+        );
+        assert!(matches!(result, Err(SelectionError::Denied)));
+    }
+    flow.apply(Input::Hotkey(1, Instant::now()));
+    let mut job = rx.try_recv().unwrap();
+    let result = execute(
+        &mut job,
+        &plan,
+        Some("C:/classic.exe"),
+        |_| Ok(selected(EditCopy)),
+        |_, _| panic!(),
+    );
+    assert!(matches!(
+        flow.deliver((job, result), |_| true),
+        Some(Delivery::Querying(_, None))
+    ));
+    let mut query = rx.try_recv().unwrap();
+    let result = execute(
+        &mut query,
+        &plan,
+        Some("D:/classic.exe"),
+        |_| panic!(),
+        |_, _| panic!("同名换路径不能查库"),
+    );
+    assert!(matches!(result, Err(SelectionError::Changed)));
+}
+
+#[test]
+fn authorized_app_icon_is_read_only_and_hotkey_copy_can_hit_locally() {
+    let plan = plan();
+    let path = Some("C:/classic.exe");
+    let (tx, rx) = async_channel::bounded(1);
+    let mut flow = Coordinator::new(tx);
+    let at = Instant::now();
+    let point = Anchor { x: 12, y: 20 };
+    let Action::Preview(id, ..) = flow.apply(Input::Release(1, point, at)) else {
+        panic!()
+    };
+    let mut read = rx.try_recv().unwrap();
+    let output = execute(
+        &mut read,
+        &plan,
+        path,
+        |mode| {
+            assert!(matches!(mode, CopyMode::Off));
+            Ok(selected(Focused))
+        },
+        |_, _| panic!(),
+    );
+    assert!(flow.deliver((read, output), |_| true).is_none());
+    let when = flow.icon_deadline().unwrap().1;
+    assert_eq!(flow.icon_target(id, when), Some((1, point)));
+    flow.apply(Input::Click(id, Instant::now()));
+    let mut verify = rx.try_recv().unwrap();
+    let output = execute(
+        &mut verify,
+        &plan,
+        path,
+        |mode| {
+            assert!(matches!(mode, CopyMode::Off));
+            Ok(selected(EditCopy))
+        },
+        |_, _| panic!(),
+    );
+    assert!(matches!(output, Err(SelectionError::Denied)));
+    assert!(flow.deliver((verify, output), |_| true).is_none());
+    assert!(rx.is_empty());
+
+    flow.apply(Input::Hotkey(1, Instant::now()));
+    let mut manual = rx.try_recv().unwrap();
+    let result = execute(
+        &mut manual,
+        &plan,
+        path,
+        |mode| {
+            assert!(matches!(mode, CopyMode::Edit(exe) if exe == "classic.exe"));
+            Ok(selected(EditCopy))
+        },
+        |_, _| panic!(),
+    );
+    assert!(matches!(
+        flow.deliver((manual, result), |_| true),
+        Some(Delivery::Querying(_, None))
+    ));
+    let mut query = rx.try_recv().unwrap();
+    let output = execute(
+        &mut query,
+        &plan,
+        path,
+        |_| panic!(),
+        |_, local| {
+            assert!(local);
+            Lookup::Local("双语的".into())
+        },
+    );
+    assert!(matches!(flow.deliver((query, output), |_| true),
+        Some(Delivery::Finished(_, _, Ok(Lookup::Local(entry)))) if entry == "双语的"));
+}
+
+#[test]
+fn explicit_copy_still_echoes_locally_without_a_config() {
+    let plan = RunMode::Copy(CopyMode::VsCode, false).plan(None).unwrap();
+    assert!(plan.service.is_none());
+    let (tx, rx) = async_channel::bounded(1);
+    let mut flow = Coordinator::new(tx);
+    flow.apply(Input::Hotkey(1, Instant::now()));
+    let mut job = rx.try_recv().unwrap();
+    let result = execute(
+        &mut job,
+        &plan,
+        None,
+        |_| Ok(selected(VsCodeCopy)),
+        |_, _| panic!(),
+    );
+    assert!(matches!(
+        flow.deliver((job, result), |_| true),
+        Some(Delivery::Querying(_, None))
+    ));
+    let mut query = rx.try_recv().unwrap();
+    let output = execute(
+        &mut query,
+        &plan,
+        None,
+        |_| panic!(),
+        |text, _| Lookup::Text(text),
+    );
+    assert!(matches!(output, Ok(Output::Result(Lookup::Text(_)))));
+}

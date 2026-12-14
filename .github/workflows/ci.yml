@@ -1,0 +1,21 @@
+name: Windows
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: 使用 rust-toolchain.toml 指定的工具链
+        run: rustup show active-toolchain
+      - name: 按锁文件准备 Windows x64 依赖
+        run: cargo fetch --locked --target x86_64-pc-windows-msvc
+      - name: 离线检查格式、Clippy、Phase 1 工作区测试和 Phase 0 归档
+        run: ./scripts/check-phase1.ps1

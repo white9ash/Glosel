@@ -1,0 +1,80 @@
+#requires -Version 7.2
+# 与 Windows CI 共用。依赖须已按 Cargo.lock 准备好，本脚本不下载依赖或启动交互验收。
+[CmdletBinding()]
+param()
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if (-not $IsWindows) { throw '请在 Windows 上运行，其他平台会跳过桌面模块的离线测试。' }
+
+# 运行前先让 libtest 只列出默认跳过项。移除 #[ignore] 时必须先停下来，避免误启动实机操作。
+$manual = @(
+    'a01_desktop'
+    'desktop::popup_check::drag_before_async_resize'
+    'desktop::popup_check::copy_loopback_result_on_desktop'
+    'dictionary::tests::verify_local_p03_dictionary'
+    'desktop::tests::clipboard_warning_on_desktop'
+    'copy::snapshot::probe::guarded_desktop'
+    'copy::snapshot::probe::notepad_rewrite'
+    'copy::snapshot::station::isolated_clipboard'
+    'classic_edit_copy'
+    'classic_edit_hotkey'
+    'classic_edit_late'
+    'native_selection'
+    'perf::edit_performance'
+    'perf::rapid_selection'
+    'perf::uia_performance'
+    'uia_stability'
+)
+
+# 检查各组的代表用例实际通过。新增常规测试自动运行，不固定工作区总数。
+$required = [ordered]@{
+    '配置与子进程' = 'config_commands_are_isolated_and_redacted'
+    '预览时序' = 'release_deadline_and_read_completion_gate_exactly_one_icon'
+    '图标复核' = 'desktop::work::tests::recheck_rejects_changed_text_bounds_source_focus_policy_and_lost_selection'
+    '复制恢复' = 'newer_writes_survive_before_copy_and_before_restore'
+    '复制外发权限' = 'desktop::work::upload::blocked_unsafe_or_stale_selection_never_reaches_either_service'
+    '模拟调度与回退' = 'timeout_then_broken_stream_then_clean_fallback'
+    '凭据隔离' = 'desktop::loopback::cloud_credential_failure_prevents_both_clients_from_starting'
+    '回环与冷却' = 'desktop::work::queries::submission::both_entries_share_success_and_cooldown_without_cross_service_retries'
+    '取消与迟到结果' = 'desktop::work::queries::submission::switching_closing_or_replacing_aborts_http_and_rejects_late_updates'
+    '词典、缓存与弹窗' = 'desktop::work::queries::public_samples_reuse_one_popup_across_both_entries_dictionary_and_cache'
+    '选区与全文复制' = 'popup::tests::clipboard_receives_only_complete_bodies_or_selected_characters'
+}
+
+$offline = $env:CARGO_NET_OFFLINE
+Push-Location (Join-Path $PSScriptRoot '..')
+try {
+    $env:CARGO_NET_OFFLINE = 'true'
+    cargo fmt --all -- --check
+    if ($LASTEXITCODE -ne 0) { throw 'Rust 格式检查失败' }
+    cargo clippy --workspace --all-targets --locked --offline -- -D warnings
+    if ($LASTEXITCODE -ne 0) { throw 'Clippy 检查失败' }
+
+    $tests = @('test', '--workspace', '--locked', '--offline', '--')
+    $ignored = @(cargo @tests --list --ignored --format terse | ForEach-Object {
+        if ($_ -cmatch '^(.+): test$') { $Matches[1] }
+    })
+    if ($LASTEXITCODE -ne 0) { throw '无法列出默认跳过的测试' }
+    $changes = Compare-Object -ReferenceObject $manual -DifferenceObject $ignored -CaseSensitive
+    if ($changes) {
+        throw "默认跳过清单变化，已停止执行。请核对 #[ignore] 和脚本清单。$($changes.InputObject -join ', ')"
+    }
+    Write-Output "已确认 $($ignored.Count) 项专项测试默认跳过。"
+
+    $passed = @(cargo @tests --format pretty --color never | ForEach-Object {
+        Write-Host $_
+        if ($_ -cmatch '^test (.+) \.\.\. ok$') { $Matches[1] }
+    })
+    if ($LASTEXITCODE -ne 0) { throw '工作区测试失败' }
+    foreach ($group in $required.Keys) {
+        if ($passed -cnotcontains $required[$group]) {
+            throw "缺少通过记录，$group 需核对 $($required[$group])"
+        }
+    }
+    Write-Output "工作区通过 $($passed.Count) 项，覆盖全部 $($required.Count) 组代表用例。"
+    & "$PSScriptRoot/check-phase0.ps1"
+} finally {
+    $env:CARGO_NET_OFFLINE = $offline
+    Pop-Location
+}

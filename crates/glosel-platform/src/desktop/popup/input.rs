@@ -1,0 +1,228 @@
+//! GPUI 默认在 WM_MOUSEACTIVATE 时激活窗口。结果窗需要接收鼠标，同时保留原应用焦点。
+use super::{Anchor, Frame, WindowCheck};
+use std::{cell::Cell, io, ptr::null_mut};
+use windows_sys::Win32::{
+    Foundation::{HWND, POINT},
+    UI::{
+        Input::KeyboardAndMouse::{
+            GetAsyncKeyState, GetCapture, ReleaseCapture, SetCapture, VK_LBUTTON, VK_RBUTTON,
+        },
+        Shell::{DefSubclassProc, SetWindowSubclass},
+        WindowsAndMessaging::*,
+    },
+};
+
+const DRAG_TIMER: usize = 0x474c;
+
+#[derive(Clone, Copy)]
+struct Drag {
+    hwnd: HWND,
+    offset: Anchor,
+    last: Anchor,
+}
+
+impl Drag {
+    fn new(hwnd: HWND, origin: Anchor, point: Anchor) -> Self {
+        Self {
+            hwnd,
+            offset: Anchor {
+                x: point.x - origin.x,
+                y: point.y - origin.y,
+            },
+            last: point,
+        }
+    }
+
+    fn move_to(&mut self, point: Anchor) -> Option<Anchor> {
+        if self.last == point {
+            return None;
+        }
+        self.last = point;
+        Some(Anchor {
+            x: point.x - self.offset.x,
+            y: point.y - self.offset.y,
+        })
+    }
+}
+
+// GPUI 线程只复用一个结果窗。按下时只记相对位置，不保存轨迹。
+thread_local! {
+    static DRAG: Cell<Option<Drag>> = const { Cell::new(None) };
+}
+
+fn cursor() -> Option<Anchor> {
+    let mut point = POINT::default();
+    // SAFETY: 系统同步写入本地坐标。
+    (unsafe { GetCursorPos(&mut point) } != 0).then_some(Anchor {
+        x: point.x,
+        y: point.y,
+    })
+}
+
+fn active(hwnd: HWND) -> Option<Drag> {
+    DRAG.get().filter(|drag| drag.hwnd == hwnd)
+}
+
+pub(in crate::desktop) fn finish(hwnd: HWND) {
+    if active(hwnd).is_some() {
+        DRAG.set(None);
+        // SAFETY: 只撤销本线程在此窗口设置的拖动定时器。
+        unsafe {
+            KillTimer(hwnd, DRAG_TIMER);
+        }
+    }
+    // SAFETY: 仅在本线程、当前窗口仍持有捕获时释放，不影响其他窗口。
+    unsafe {
+        if GetCapture() == hwnd {
+            ReleaseCapture();
+        }
+    }
+}
+
+fn start(hwnd: HWND) {
+    let (Some(point), Ok(frame)) = (cursor(), Frame::read(hwnd)) else {
+        return;
+    };
+    // SAFETY: 仅为本线程窗口启动无回调的消息定时器，捕获在松开、取消或隐藏时释放。
+    unsafe {
+        if SetTimer(hwnd, DRAG_TIMER, 16, None) == 0 {
+            return;
+        }
+        SetCapture(hwnd);
+    }
+    DRAG.set(Some(Drag::new(hwnd, frame.origin, point)));
+}
+
+fn move_title(mut drag: Drag) {
+    if !primary_down() {
+        finish(drag.hwnd);
+        return;
+    }
+    let Some(point) = cursor() else {
+        finish(drag.hwnd);
+        return;
+    };
+    let Some(origin) = drag.move_to(point) else {
+        return;
+    };
+    DRAG.set(Some(drag));
+    // SAFETY: 窗口由当前线程持有，只移动位置，保留大小、层级和前台焦点。
+    if unsafe {
+        SetWindowPos(
+            drag.hwnd,
+            null_mut(),
+            origin.x,
+            origin.y,
+            0,
+            0,
+            SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOZORDER,
+        )
+    } == 0
+    {
+        finish(drag.hwnd);
+    }
+}
+
+fn primary_down() -> bool {
+    // SAFETY: 仅在标题拖动中检查鼠标主键是否仍按住，兼容系统左右键互换。
+    unsafe {
+        let button = if GetSystemMetrics(SM_SWAPBUTTON) != 0 {
+            VK_RBUTTON
+        } else {
+            VK_LBUTTON
+        };
+        GetAsyncKeyState(button.into()) < 0
+    }
+}
+
+unsafe extern "system" fn popup_proc(
+    hwnd: HWND,
+    message: u32,
+    w: usize,
+    l: isize,
+    _: usize,
+    inspect: usize,
+) -> isize {
+    match message {
+        WM_MOUSEACTIVATE => {
+            if inspect != 0 {
+                tracing::info!(stage = "mouse_activate", activate = false);
+            }
+            return MA_NOACTIVATE as isize;
+        }
+        WM_ACTIVATE if inspect != 0 && u32::from(w as u16) != WA_INACTIVE => {
+            tracing::info!(
+                stage = "activated",
+                by_click = u32::from(w as u16) == WA_CLICKACTIVE
+            );
+        }
+        // 系统标题拖动的默认处理还会尝试激活窗口。只接管 GPUI 命中的标题区域。
+        WM_NCLBUTTONDOWN | WM_NCLBUTTONDBLCLK if w == HTCAPTION as usize => {
+            start(hwnd);
+            return 0;
+        }
+        WM_NCRBUTTONDOWN | WM_NCRBUTTONUP if w == HTCAPTION as usize => return 0,
+        WM_TIMER if w == DRAG_TIMER => {
+            // 非前台窗口拖出边界后可能收不到移动和松开消息。
+            if let Some(drag) = active(hwnd) {
+                move_title(drag);
+            }
+            return 0;
+        }
+        WM_MOUSEMOVE | WM_NCMOUSEMOVE => {
+            if let Some(drag) = active(hwnd) {
+                move_title(drag);
+                return 0;
+            }
+        }
+        WM_LBUTTONUP | WM_NCLBUTTONUP if active(hwnd).is_some() => {
+            finish(hwnd);
+            return 0;
+        }
+        WM_CANCELMODE | WM_CAPTURECHANGED | WM_NCDESTROY => finish(hwnd),
+        WM_SHOWWINDOW if w == 0 => finish(hwnd),
+        _ => {}
+    }
+    // SAFETY: 子类只在本线程的结果窗口安装，其他消息原样交给 GPUI。
+    unsafe { DefSubclassProc(hwnd, message, w, l) }
+}
+
+pub(super) fn prepare(hwnd: HWND, check: WindowCheck) -> io::Result<()> {
+    finish(hwnd);
+    // SAFETY: 仅调整本线程结果窗。GPUI 弹窗原样式带 TOPMOST，重复安装同一子类只更新数据。
+    unsafe {
+        let style = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+        let mut next = style | WS_EX_NOACTIVATE;
+        if check == WindowCheck::Interactive {
+            next = (next & !WS_EX_TOOLWINDOW) | WS_EX_APPWINDOW;
+        }
+        if style == 0
+            || (next != style && SetWindowLongW(hwnd, GWL_EXSTYLE, next as i32) == 0)
+            || SetWindowSubclass(
+                hwnd,
+                Some(popup_proc),
+                1,
+                usize::from(check == WindowCheck::Interactive),
+            ) == 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn drag_keeps_its_grab_point_outside_the_original_frame_and_deduplicates_ticks() {
+        let start = Anchor { x: 230, y: 115 };
+        let mut drag = Drag::new(null_mut(), Anchor { x: 80, y: 100 }, start);
+        assert_eq!(drag.move_to(start), None);
+        let outside = Anchor { x: -540, y: -10 };
+        assert_eq!(drag.move_to(outside), Some(Anchor { x: -690, y: -25 }));
+        assert_eq!(drag.move_to(outside), None);
+        assert_eq!(drag.move_to(start), Some(Anchor { x: 80, y: 100 }));
+    }
+}

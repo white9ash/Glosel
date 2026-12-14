@@ -1,0 +1,249 @@
+//! 显式查询在取词线程按需打开词库。界面核对请求编号后才可提交给已装配的服务。
+use crate::startup::{LaunchPlan, Service};
+use anyhow::{Result, bail};
+use glosel_core::{Event, Failure, RequestId, Update};
+use glosel_engine::{Dictionary, Mock};
+use glosel_platform::{SelectionError, copy::CopyError};
+use std::{cell::LazyCell, fs, io, path::Path, time::Duration};
+
+#[cfg_attr(test, derive(Debug, PartialEq, Eq))]
+pub(super) enum Lookup {
+    Local(String),
+    Text(String),
+    Failed(Failure),
+}
+
+pub(super) type LocalDb = Result<Option<Dictionary>, Failure>;
+
+// 查询结束后唯一的提交入口。词典命中、权限限制和取词失败均不创建网络任务。
+pub(super) fn finish_lookup(
+    session: &mut glosel_core::Session,
+    id: RequestId,
+    result: Result<Lookup, SelectionError>,
+    service: &Service,
+    handle: &tokio::runtime::Handle,
+    events: &tokio::sync::mpsc::UnboundedSender<Event>,
+) -> bool {
+    let update = match result {
+        Ok(Lookup::Failed(error)) => Update::End(Err(error)),
+        Ok(Lookup::Local(entry)) => Update::Dictionary(entry),
+        Ok(Lookup::Text(text)) if text.trim().is_empty() => Update::EmptySelection,
+        Ok(Lookup::Text(text)) => match service {
+            Service::Dictionary => Update::End(Err(Failure::DictionaryMiss)),
+            Service::Google(engine) => {
+                return session.submit(
+                    id,
+                    &text,
+                    vec![engine.clone()],
+                    Duration::from_secs(10),
+                    handle,
+                    events.clone(),
+                );
+            }
+            Service::Echo { .. } => {
+                return session.submit(
+                    id,
+                    &text,
+                    vec![Mock::echo()],
+                    Duration::from_secs(2),
+                    handle,
+                    events.clone(),
+                );
+            }
+        },
+        Err(SelectionError::Empty | SelectionError::Copy(CopyError::Empty)) => {
+            Update::EmptySelection
+        }
+        Err(SelectionError::Copy(CopyError::RestoreFailed)) => {
+            Update::End(Err(Failure::ClipboardRestore))
+        }
+        Err(reason) => {
+            tracing::info!(%reason, "未提交翻译");
+            Update::SelectionFailed(reason.to_string())
+        }
+    };
+    session.submit_local(id, update, events);
+    false
+}
+
+pub(super) fn local_dictionary() -> LocalDb {
+    let exe = std::env::current_exe().map_err(|_| Failure::DictionaryUnavailable)?;
+    open_in(exe.parent().ok_or(Failure::DictionaryUnavailable)?)
+}
+
+pub(super) fn open_in(dir: &Path) -> LocalDb {
+    const FILE: &str = "ecdict-p03.sqlite";
+    // 只有目录项确实不存在才当作未安装。损坏的链接和无权访问的文件也要阻止外发。
+    let open = |path: &Path| match fs::symlink_metadata(path) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(_) => Err(Failure::DictionaryUnavailable),
+        Ok(_) => Dictionary::open(path)
+            .map(Some)
+            .map_err(|_| Failure::DictionaryUnavailable),
+    };
+    let db = open(&dir.join(FILE))?;
+    if db.is_none()
+        && let Some(parent) = dir.parent().filter(|p| p.ends_with("target"))
+    {
+        return open(&parent.join("p03").join(FILE));
+    }
+    Ok(db)
+}
+
+// 每个工作线程只打开一次，回显、预览与点击复核不触碰 SQLite。
+pub(super) fn resolver(
+    plan: &LaunchPlan,
+    open: impl FnOnce() -> LocalDb,
+) -> impl Fn(String, bool) -> Lookup {
+    let db = LazyCell::new(|| {
+        let db = open();
+        tracing::info!(available = matches!(db, Ok(Some(_))), "本地 ECDICT");
+        db
+    });
+    move |text, only_local| {
+        if plan.service.is_none() || text.trim().is_empty() {
+            return Lookup::Text(text);
+        }
+        lookup(&db, only_local, text)
+    }
+}
+
+// 只对词典候选去外围标点。未命中时保留原文，由会话统一去首尾空白后查服务缓存。
+pub(super) fn lookup(db: &LocalDb, only_local: bool, text: String) -> Lookup {
+    match db {
+        Ok(Some(dictionary)) => match dictionary.lookup(&text) {
+            Ok(Some(entry)) => return Lookup::Local(entry),
+            Ok(None) if only_local => return Lookup::Failed(Failure::DictionaryMiss),
+            Err(_) => return Lookup::Failed(Failure::DictionaryUnavailable),
+            Ok(None) => {}
+        },
+        Ok(None) if !only_local => {}
+        _ => return Lookup::Failed(Failure::DictionaryUnavailable),
+    }
+    Lookup::Text(text)
+}
+
+pub(super) fn check_dictionary() -> Result<()> {
+    let db = local_dictionary();
+    for (sample, expected) in [
+        ("BILINGUAL", Some("双语")),
+        ("actioned", Some("action ")),
+        ("Read at your own pace.", None),
+    ] {
+        match (lookup(&db, true, sample.into()), expected) {
+            (Lookup::Local(entry), Some(marker)) if entry.contains(marker) => {}
+            (Lookup::Failed(Failure::DictionaryMiss), None) => {}
+            (Lookup::Failed(Failure::DictionaryUnavailable), _) => {
+                return Err(Failure::DictionaryUnavailable.into());
+            }
+            _ => bail!("本地词典样例未通过"),
+        }
+    }
+    tracing::info!("本地词典检查通过，精确命中、原形和整句未命中均符合预期");
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{sandbox::Sandbox, startup::RunMode};
+    use glosel_core::config::Provider;
+
+    #[tokio::test]
+    async fn empty_and_failed_reads_end_the_session_without_submitting_text() {
+        let mut session = glosel_core::Session::default();
+        let (events, mut updates) = tokio::sync::mpsc::unbounded_channel();
+        let service = Service::Echo {
+            restricted_copy: false,
+        };
+        for (result, expected) in [
+            (Ok(Lookup::Text("　\r\n".into())), Update::EmptySelection),
+            (Err(SelectionError::Empty), Update::EmptySelection),
+            (
+                Err(SelectionError::Copy(CopyError::Empty)),
+                Update::EmptySelection,
+            ),
+            (
+                Err(SelectionError::Protected),
+                Update::SelectionFailed(SelectionError::Protected.to_string()),
+            ),
+            (
+                Err(SelectionError::Copy(CopyError::Changed)),
+                Update::SelectionFailed(CopyError::Changed.to_string()),
+            ),
+            (
+                Err(SelectionError::Copy(CopyError::RestoreFailed)),
+                Update::End(Err(Failure::ClipboardRestore)),
+            ),
+        ] {
+            let id = session.begin();
+            assert!(!finish_lookup(
+                &mut session,
+                id,
+                result,
+                &service,
+                &tokio::runtime::Handle::current(),
+                &events
+            ));
+            assert_eq!(
+                session.take_update(updates.try_recv().unwrap()),
+                Some(expected)
+            );
+            assert!(!session.accepts(id));
+            assert!(updates.is_empty());
+            for late in [Update::Chunk("迟到".into()), Update::End(Ok(()))] {
+                assert!(session.take_update(Event(id, late)).is_none());
+            }
+        }
+    }
+
+    #[test]
+    fn empty_selections_and_echo_do_not_open_a_dictionary() {
+        let echo = RunMode::Resident.plan(None).unwrap();
+        let resolve = resolver(&echo, || panic!("回显不能读取词典"));
+        assert!(matches!(resolve("running".into(), false), Lookup::Text(_)));
+        let web = RunMode::Service(Provider::GoogleWeb).plan(None).unwrap();
+        let resolve = resolver(&web, || panic!("空白选区不能读取词典"));
+        assert!(matches!(resolve("　\r\n".into(), false), Lookup::Text(_)));
+    }
+
+    #[test]
+    fn installed_but_unusable_dictionary_never_falls_through_to_the_development_path() {
+        let dir = Sandbox::new();
+        let release = dir.path().join("target/release");
+        let dev = dir.path().join("target/p03");
+        fs::create_dir_all(&release).unwrap();
+        fs::create_dir_all(&dev).unwrap();
+        let installed = release.join("ecdict-p03.sqlite");
+        assert!(matches!(open_in(&release), Ok(None)));
+        rusqlite::Connection::open(dev.join("ecdict-p03.sqlite"))
+            .unwrap()
+            .execute_batch(
+                "CREATE TABLE entries(word TEXT, phonetic TEXT, translation TEXT);
+             CREATE TABLE forms(form TEXT, lemma TEXT);",
+            )
+            .unwrap();
+        assert!(matches!(open_in(&release), Ok(Some(_))));
+        fs::create_dir(installed).unwrap();
+        assert!(matches!(
+            open_in(&release),
+            Err(Failure::DictionaryUnavailable)
+        ));
+    }
+
+    #[test]
+    fn absent_or_broken_dictionary_does_not_turn_offline_queries_into_uploads() {
+        let unavailable = Lookup::Failed(Failure::DictionaryUnavailable);
+        assert_eq!(lookup(&Ok(None), true, "word".into()), unavailable);
+        assert_eq!(
+            lookup(&Ok(None), false, "word".into()),
+            Lookup::Text("word".into())
+        );
+        for local in [true, false] {
+            assert_eq!(
+                lookup(&Err(Failure::DictionaryUnavailable), local, "word".into()),
+                unavailable
+            );
+        }
+    }
+}

@@ -1,0 +1,449 @@
+use crate::startup::Service;
+use anyhow::{Result, bail};
+use glosel_core::{Failure, RequestId, Update};
+use gpui::{prelude::*, *};
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use std::{
+    cell::Cell,
+    ops::Range,
+    rc::Rc,
+    sync::{Arc, LazyLock},
+};
+
+// Google 官方 color-regular@2x，离线嵌入，避免为标识额外联网。
+static GOOGLE_BADGE: LazyLock<Arc<Image>> = LazyLock::new(|| {
+    Arc::new(Image::from_bytes(
+        ImageFormat::Png,
+        include_bytes!("../assets/google-translate.png").to_vec(),
+    ))
+});
+
+/// 弹窗标题的来源标识。只保存展示信息，不持有服务客户端或凭据。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum Source {
+    #[default]
+    Echo,
+    Dictionary,
+    Google(&'static str),
+    Selection,
+    Clipboard,
+    LocalOnly,
+}
+
+impl From<&Service> for Source {
+    fn from(service: &Service) -> Self {
+        match service {
+            Service::Echo { .. } => Self::Echo,
+            Service::Dictionary => Self::Dictionary,
+            Service::Google(_) => Self::Google(service.status()),
+        }
+    }
+}
+
+impl Source {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Echo => "离线原型 · 模拟回显",
+            Self::Dictionary => "ECDICT · 本地词典",
+            Self::Google(label) => label,
+            Self::Selection => "取词",
+            Self::Clipboard => "剪贴板",
+            Self::LocalOnly => "仅本地查询",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum BodyKind {
+    Entry,
+    Text,
+}
+
+#[derive(Default, Debug, PartialEq, Eq)]
+enum DisplayMode {
+    #[default]
+    Reading,
+    Querying(BodyKind),
+    Ready(BodyKind),
+    Empty,
+    Failure(String),
+}
+
+/// 仅把排版结果发回事件循环，避免在 GPUI 绘制期间同步调整原生窗口。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Measurement {
+    pub id: RequestId,
+    revision: u64,
+    pub height: i32,
+}
+
+impl Measurement {
+    fn new(id: RequestId, revision: u64, window: Pixels, viewport: Pixels, text: Pixels) -> Self {
+        // 将当前正文视区替换成完整的排版高度，标题、按钮和内边距按实际布局计入。
+        // 向上取整并预留一个逻辑像素，吸收非整数缩放下的边缘舍入。
+        let height = f32::from(window - viewport + text).ceil() as i32 + 1;
+        Self {
+            id,
+            revision,
+            height,
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct Popup {
+    pub(super) id: Option<RequestId>,
+    measurements: Option<async_channel::Sender<Measurement>>,
+    last_measurement: Rc<Cell<Option<Measurement>>>,
+    revision: u64,
+    text: String,
+    scroll: ScrollHandle,
+    anchor: Option<usize>,
+    selection: Range<usize>,
+    copied: bool,
+    mode: DisplayMode,
+    source: Source,
+}
+
+pub(super) fn native(window: &Window) -> Result<isize> {
+    let RawWindowHandle::Win32(handle) = HasWindowHandle::window_handle(window)
+        .map_err(|error| anyhow::anyhow!("{error}"))?
+        .as_raw()
+    else {
+        bail!("无法获取 Windows 窗口句柄");
+    };
+    Ok(handle.hwnd.get())
+}
+
+impl Popup {
+    pub(super) fn new(measurements: async_channel::Sender<Measurement>) -> Self {
+        Self {
+            measurements: Some(measurements),
+            ..Default::default()
+        }
+    }
+
+    pub(super) fn accepts(&self, measurement: Measurement) -> bool {
+        self.id == Some(measurement.id) && self.revision == measurement.revision
+    }
+
+    #[cfg(test)]
+    pub(super) fn scroll_extent(&self) -> Pixels {
+        self.scroll.max_offset().y
+    }
+
+    // 仅显式样例验证使用，不输出正文。
+    pub(super) fn sample_status(&self) -> &'static str {
+        if self.mode == DisplayMode::Empty {
+            return "empty";
+        }
+        match self
+            .text
+            .trim_end_matches(['\r', '\n'])
+            .replace("\r\n", "\n")
+            .as_str()
+        {
+            "GloselAlpha" => "a",
+            "GloselBravo" => "b",
+            "GLOSEL-P02-TEST-42" => "token",
+            "GloselDelta" => "d",
+            "GloselCharlie\nGloselDelta" => "right",
+            "GloselAlpha\nGloselBrav" => "lines_missing_last",
+            "GloselAlpha\nGloselBravo" => "lines",
+            _ => "other",
+        }
+    }
+
+    /// 同步切换可见编号和内容，收起时撤销旧窗口的选区、复制反馈及排版结果。
+    pub(super) fn reset(&mut self, id: Option<RequestId>, source: Source) {
+        self.id = id;
+        self.begin(source);
+    }
+
+    fn begin(&mut self, source: Source) {
+        *self = Self {
+            id: self.id,
+            measurements: self.measurements.take(),
+            revision: self.revision,
+            source,
+            ..Default::default()
+        };
+    }
+
+    fn fail(&mut self, error: Failure) {
+        let source = match error {
+            Failure::ClipboardRestore => Source::Clipboard,
+            Failure::CopyLocalOnly => Source::LocalOnly,
+            Failure::DictionaryMiss | Failure::DictionaryUnavailable => Source::Dictionary,
+            Failure::Timeout if self.mode == DisplayMode::Reading => Source::Selection,
+            _ => self.source,
+        };
+        let mut message = error.to_string();
+        if matches!(error, Failure::Paused { .. }) {
+            message.push_str("。到期后请重新查询，期间仍可查本地词条和缓存。");
+        }
+        self.begin(source);
+        self.mode = DisplayMode::Failure(message);
+    }
+
+    /// 仅消费会话已核对编号的事件。正文片段可预览，成功结束后才允许选择和复制。
+    pub(super) fn apply(&mut self, update: Update) {
+        self.revision += 1;
+        match update {
+            Update::Reset => {
+                self.begin(self.source);
+                self.mode = DisplayMode::Querying(BodyKind::Text);
+            }
+            Update::Chunk(text) => self.text.push_str(&text),
+            Update::Dictionary(entry) => {
+                self.begin(Source::Dictionary);
+                self.mode = DisplayMode::Querying(BodyKind::Entry);
+                self.text = entry;
+            }
+            Update::EmptySelection => {
+                self.begin(Source::Selection);
+                self.mode = DisplayMode::Empty;
+            }
+            Update::SelectionFailed(message) => {
+                self.begin(Source::Selection);
+                self.mode = DisplayMode::Failure(message);
+            }
+            Update::End(Err(error)) => self.fail(error),
+            Update::End(Ok(())) => {
+                if let DisplayMode::Querying(kind) = self.mode
+                    && !self.text.trim().is_empty()
+                {
+                    self.mode = DisplayMode::Ready(kind);
+                } else {
+                    self.fail(Failure::InvalidResponse);
+                }
+            }
+        }
+    }
+
+    fn body(&self) -> &str {
+        match &self.mode {
+            DisplayMode::Reading => "正在取词…",
+            DisplayMode::Querying(_) if self.text.trim().is_empty() => "正在查询…",
+            DisplayMode::Querying(_) | DisplayMode::Ready(_) => &self.text,
+            DisplayMode::Empty => "未选中文字",
+            DisplayMode::Failure(message) => message,
+        }
+    }
+
+    fn can_copy(&self) -> bool {
+        matches!(self.mode, DisplayMode::Ready(_))
+    }
+
+    // 查库前还不能确定结果来源，避免把预选的在线服务误标为本地查询的来源。
+    pub(super) fn visible_source(&self) -> Option<Source> {
+        match self.mode {
+            DisplayMode::Reading => None,
+            DisplayMode::Querying(_) if self.text.trim().is_empty() => None,
+            _ => Some(self.source),
+        }
+    }
+
+    fn google_badge(&self) -> bool {
+        matches!(self.visible_source(), Some(Source::Google(_)))
+            && !matches!(self.mode, DisplayMode::Failure(_))
+    }
+
+    fn select_from(&mut self, pos: usize) {
+        self.anchor = Some(self.text.floor_char_boundary(pos));
+        self.selection = 0..0;
+        self.copied = false;
+    }
+
+    fn select_to(&mut self, pos: usize) {
+        if let Some(from) = self.anchor {
+            let to = self.text.floor_char_boundary(pos);
+            self.selection = from.min(to)..from.max(to);
+        }
+    }
+
+    fn copy_text(&self) -> Option<&str> {
+        if !self.can_copy() {
+            return None;
+        }
+        if self.selection.is_empty() {
+            Some(&self.text)
+        } else {
+            self.text.get(self.selection.clone())
+        }
+    }
+
+    fn copy_to(&mut self, write: impl FnOnce(&str)) -> bool {
+        let Some(value) = self.copy_text() else {
+            return false;
+        };
+        write(value);
+        self.copied = true;
+        true
+    }
+}
+
+impl Render for Popup {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let highlight = HighlightStyle {
+            background_color: Some(rgb(0xbde8db).into()),
+            ..Default::default()
+        };
+        let badge = self.google_badge();
+        let styled = StyledText::new(self.body().to_owned()).with_highlights(
+            (!self.selection.is_empty()).then_some((self.selection.clone(), highlight)),
+        );
+        let layout = styled.layout().clone();
+        let down = layout.clone();
+        let copy_label = if self.copied {
+            "已复制"
+        } else if self.selection.is_empty() {
+            "复制全文"
+        } else {
+            "复制选区"
+        };
+        let header = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .flex_none()
+            .pb_3()
+            .border_b_1()
+            .border_color(rgb(0xe4e9ea))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .flex_grow(1.)
+                    .flex_shrink_0()
+                    .max_w_full()
+                    .flex_wrap()
+                    .cursor_move()
+                    .window_control_area(WindowControlArea::Drag)
+                    .child(
+                        div()
+                            .text_color(rgb(0x096a58))
+                            .font_weight(FontWeight::BOLD)
+                            .child("Glosel"),
+                    )
+                    .when(badge, |title| {
+                        title.child(img(Arc::clone(&GOOGLE_BADGE)).w(px(176.)).h(px(16.)))
+                    })
+                    .when_some(self.visible_source().filter(|_| !badge), |title, source| {
+                        title.child(
+                            div()
+                                .text_xs()
+                                .text_color(rgb(0x657578))
+                                .child(source.label()),
+                        )
+                    }),
+            )
+            .when(self.can_copy(), |header| {
+                header.child(
+                    div()
+                        .id("copy")
+                        .px_2()
+                        .py_1()
+                        .rounded_md()
+                        .bg(rgb(0xe2f4ed))
+                        .text_sm()
+                        .text_color(rgb(0x096a58))
+                        .cursor_pointer()
+                        .hover(|s| s.bg(rgb(0xc9ebdf)))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            if this.copy_to(|value| {
+                                cx.write_to_clipboard(ClipboardItem::new_string(value.to_owned()));
+                            }) {
+                                cx.notify();
+                            }
+                        }))
+                        .child(copy_label),
+                )
+            });
+        let body = div()
+            .id("body")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .track_scroll(&self.scroll)
+            .mt_3()
+            .when(self.can_copy(), |body| body.cursor_text())
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                    if !this.can_copy() {
+                        return;
+                    }
+                    let pos = down
+                        .index_for_position(event.position)
+                        .unwrap_or_else(|n| n);
+                    this.select_from(pos);
+                    cx.notify();
+                }),
+            )
+            .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
+                if event.pressed_button != Some(MouseButton::Left) {
+                    this.anchor = None;
+                }
+                if this.anchor.is_some() {
+                    let pos = layout
+                        .index_for_position(event.position)
+                        .unwrap_or_else(|n| n);
+                    this.select_to(pos);
+                    cx.notify();
+                }
+            }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _, _, _| this.anchor = None),
+            )
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(|this, _, _, _| this.anchor = None),
+            )
+            .child(styled);
+        let scroll = self.scroll.clone();
+        let id = self.id;
+        let revision = self.revision;
+        let measurements = self.measurements.clone();
+        let last = self.last_measurement.clone();
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .p_4()
+            .bg(rgb(0xfcfdfd))
+            .border_1()
+            .border_color(rgb(0xd6e1df))
+            .text_color(rgb(0x192f35))
+            .font_family("Microsoft YaHei UI")
+            .text_base()
+            .line_height(px(25.))
+            .child(header)
+            .child(body)
+            .on_children_prepainted(move |_, window, _| {
+                // 滚动容器把子项布局保存在 ScrollHandle 中，滚动偏移不改变其高度。
+                let (Some(id), Some(tx), Some(text)) =
+                    (id, &measurements, scroll.bounds_for_item(0))
+                else {
+                    return;
+                };
+                let size = Measurement::new(
+                    id,
+                    revision,
+                    window.viewport_size().height,
+                    scroll.bounds().size.height,
+                    text.size.height,
+                );
+                // 选字、悬停和内部滚动也会重绘，相同测量无需再次定位。
+                if last.replace(Some(size)) != Some(size) {
+                    let _ = tx.force_send(size);
+                }
+            })
+    }
+}
+
+#[cfg(test)]
+mod tests;

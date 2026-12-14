@@ -1,0 +1,126 @@
+//! 只向子进程提供独立的 APPDATA，不改宿主环境或真实配置。
+#![cfg(windows)]
+#[path = "../src/sandbox.rs"]
+mod sandbox;
+use sandbox::Sandbox as Profile;
+use std::{fs, process::Command};
+
+impl Profile {
+    fn run(&self) -> Command {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_glosel"));
+        cmd.env("APPDATA", self.path());
+        cmd
+    }
+}
+
+#[test]
+fn upload_check_counts_only_eligible_rules_without_exposing_paths() {
+    let profile = Profile::new();
+    let dir = profile.path().join("Glosel");
+    fs::create_dir(&dir).unwrap();
+    let file = dir.join("config.toml");
+    for (provider, expected) in [("offline", 0), ("google-cloud", 1), ("google-web", 1)] {
+        fs::write(
+            &file,
+            format!(
+                r#"
+version=1
+selection.copy_enabled=true
+translation.provider='{provider}'
+[[apps]]
+path='C:/PRIVATE/Code.exe'
+copy='vscode'
+allow_copy_upload=true
+[[apps]]
+path='C:/PRIVATE/Code - Insiders.exe'
+copy='vscode'
+allow_copy_upload=true
+"#
+            ),
+        )
+        .unwrap();
+        let output = profile.run().arg("--check-config").output().unwrap();
+        assert!(output.status.success());
+        let logs = [output.stderr, output.stdout].concat();
+        let logs = String::from_utf8_lossy(&logs);
+        assert!(logs.contains(&format!("copy_upload_rules={expected}")));
+        assert!(!logs.contains("PRIVATE"));
+    }
+}
+
+#[test]
+fn config_commands_are_isolated_and_redacted() {
+    let profile = Profile::new();
+    let path = profile.path().join("Glosel/config.toml");
+    let check = || profile.run().arg("--check-config").output().unwrap();
+    let init = || profile.run().arg("--init-config").output().unwrap();
+    assert!(!check().status.success());
+    assert!(!path.exists());
+    assert!(init().status.success());
+    assert!(check().status.success());
+    fs::write(&path, "version=1\ntranslation.provider='google-cloud'").unwrap();
+    assert!(check().status.success());
+    let invalid = "version=1\ntranslation.api_key='PRIVATE'\n";
+    fs::write(&path, invalid).unwrap();
+    let result = check();
+    assert!(!result.status.success());
+    let diagnostic = String::from_utf8_lossy(&result.stderr);
+    assert!(diagnostic.contains("第 2 行"));
+    assert!(!diagnostic.contains("PRIVATE"));
+    assert!(!init().status.success());
+    assert_eq!(fs::read_to_string(path).unwrap(), invalid);
+    assert!(
+        !profile
+            .run()
+            .env_remove("APPDATA")
+            .arg("--check-config")
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+}
+
+#[test]
+#[ignore = "A01 交互验收。临时注册 Alt+Q，需用户在桌面检查托盘并退出两次"]
+fn a01_desktop() {
+    use glosel_platform::{Instance, Tray};
+    let profile = Profile::new();
+    let instance = Instance::acquire().unwrap().expect("请先退出已有 Glosel");
+    let duplicate = profile.run().output().unwrap();
+    assert!(!duplicate.status.success());
+    assert!(String::from_utf8_lossy(&duplicate.stderr).contains("已在当前会话运行"));
+    drop(instance);
+    let (tx, _rx) = async_channel::unbounded();
+    let tray = Tray::launch(tx, "临时占用热键").unwrap();
+    let conflict = profile.run().output().unwrap();
+    assert!(!conflict.status.success());
+    assert!(String::from_utf8_lossy(&conflict.stderr).contains("Alt + Q 注册失败"));
+    drop(tray);
+    assert!(Instance::acquire().unwrap().is_some());
+    eprintln!("第一轮请核对托盘“本地回显”，按 Alt+Q 测试公开选区，Esc 收起，右击托盘退出。");
+    assert!(profile.run().status().unwrap().success());
+    assert!(
+        profile
+            .run()
+            .arg("--init-config")
+            .status()
+            .unwrap()
+            .success()
+    );
+    let path = profile.path().join("Glosel/config.toml");
+    let template = fs::read(&path).unwrap();
+    let invalid = "version=1\nunknown='PRIVATE'";
+    fs::write(&path, invalid).unwrap();
+    let rejected = profile.run().output().unwrap();
+    assert!(!rejected.status.success());
+    let message = String::from_utf8_lossy(&rejected.stderr);
+    assert!(message.contains("第 2 行") && !message.contains("PRIVATE"));
+    assert_eq!(fs::read_to_string(&path).unwrap(), invalid);
+    fs::write(&path, template).unwrap();
+    eprintln!("第二轮请核对“本地词典”，中键打开目录确认 config.toml，关闭目录，右击托盘退出。");
+    assert!(profile.run().status().unwrap().success());
+    assert!(Instance::acquire().unwrap().is_some());
+    let (tx, _rx) = async_channel::unbounded();
+    drop(Tray::launch(tx, "复核热键释放").unwrap());
+}

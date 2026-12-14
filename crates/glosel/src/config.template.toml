@@ -1,0 +1,26 @@
+# 保存后重启 Glosel。禁止在本文件填写密钥。
+version = 1
+
+[icon]
+# 拖选或双击后只读预览。左击“译”并复核通过后，与 Alt + Q 共用下方服务。
+# 选择在线服务后，两种入口在词典未命中或未安装时都可能发送选区。
+enabled = true
+excluded_apps = []
+
+[selection]
+# 仅常驻 Alt + Q 可按应用回退。启用前请阅读 docs/safe-copy.md 并确认剪贴板风险。
+# 还需为具体程序配置完整路径、selection = "uia" 和对应的 copy。复制结果默认只查本地词典。
+copy_enabled = false
+
+[translation]
+# offline 只查本地 ECDICT。google-web 的请求 URL 包含原文。
+# google-cloud 使用 Windows 普通凭据 Glosel/GoogleTranslation/v2，可能计费。
+provider = "offline"
+
+# 去掉下列行的注释并换成实际的绝对路径，可以禁用该应用的取词。
+# [[apps]]
+# path = 'C:\Example\Editor\Code.exe'
+# selection = "deny"
+# copy = "off"
+# 仅在确认允许此应用的复制结果提交给所选在线服务后改为 true。该开关不限制 UIA 结果。
+# allow_copy_upload = false
