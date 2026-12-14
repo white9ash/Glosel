@@ -56,6 +56,10 @@ $required = [ordered]@{
     '缺失凭据跳过' = 'desktop::services::tests::b10_inspection_skips_missing_keys_in_order_without_expanding_permissions'
     '端点凭据隔离' = 'desktop::services::tests::b10_switching_endpoint_cannot_reuse_or_forward_the_previous_key'
     '主动连接测试' = 'openai::tests::b10_probe_uses_public_input_once_and_redacts_errors'
+    '逐字节流式翻译' = 'openai::tests::b11_json_and_bytewise_sse_preserve_identical_text'
+    '异常断流' = 'openai::tests::b11_truncated_http_body_preserves_only_provisional_output'
+    '整段流超时' = 'openai::tests::b11_slow_stream_does_not_extend_request_deadline'
+    '增量交付与取消' = 'openai::tests::b11_session_delivers_before_eof_and_cancels_pending_read'
 }
 
 $offline = $env:CARGO_NET_OFFLINE

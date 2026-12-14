@@ -65,6 +65,8 @@ P1-6.3 的[弹窗鼠标处理](../crates/glosel-platform/src/desktop/popup/input
 
 [凭据与服务检查](../crates/glosel/src/desktop/services.rs)在注册托盘和取词前独立运行。Windows 平台层将兼容服务 ID 与规范化 API 根地址共同映射到专用普通凭据名。Google Cloud 仍用原固定名称。命令行按服务 ID 选择，不能传入任意凭据地址或请求内容。[兼容服务探针](../crates/glosel-engine/src/openai.rs)只在用户主动测试时向指定端点发起单次固定样例请求，不使用常驻译文缓存。
 
+兼容服务的 `OpenAi` 实现 `Translator`。每个实例绑定一个端点、模型、提示词、输出模式和专属凭据，禁用环境代理、重定向和自动重试。请求总时限为 9 秒，`Session` 可提前超时或取消。普通翻译响应上限 1 MiB，主动检查仍为 64 KiB。[SSE 解析器](../crates/glosel-engine/src/openai/stream.rs)逐行校验 UTF-8，单行与单事件数据各限 1 MiB，整段流限 8 MiB。译文只通过回调交付，不记录正文或服务端错误详情。当前适配器不缓存、不转交，未加入常驻候选。
+
 纯词典和两种 Google 常驻模式在取词工作线程按需打开并复用只读 ECDICT 连接。界面核验手动取词的请求 ID、2 秒时限与前台焦点后，才把查询放回同一个容量为 1 的工作队列。查询返回后再核对编号和目标。命中以 `Update::Dictionary` 展示并结束请求。纯词典模式未命中、文件无法打开或查询出错时截止。在线模式未安装可选库或正常未命中才交给所选适配器。Collins 仅支持单独启用的本机回环模拟。
 
 [服务可用性](translation-availability.md)由每个 Google 实例独立维护。同一实例的克隆共用互斥锁，在锁内按缓存、暂停、请求的顺序执行。只记完整成功结果，异常返回后更新等待时间。丢弃 Future 释放锁，无后台唤醒任务。`Session` 只对临时故障检查下一候选，`Google::allows_fallback` 拒绝跨模式转交和直接重用同一实例。现有常驻入口仅提供一个候选。

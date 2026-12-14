@@ -90,6 +90,8 @@ flowchart TD
 
 **P2-3.2 实施范围**　[本地检查](../README.md#独立服务凭据)按启用顺序检查普通凭据并跳过不可用项。[主动连接测试](../README.md#主动测试单个服务)按 ID 选定一个已启用服务，凭据查找与请求共用同一份配置。兼容服务仅使用非流式固定样例。普通配置校验不读凭据，常驻启动不发测试请求。真实服务、流式翻译及自动调度分别验收。
 
+**P2-3.3 实施范围**　[兼容翻译引擎](../crates/glosel-engine/src/openai.rs)使用配置的模型和系统提示词，查询文本单独作为用户消息。按 [Chat Completions](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create) 读取单个候选的 `message.content` 或 `delta.content`，按 [SSE 事件边界](https://html.spec.whatwg.org/multipage/server-sent-events.html)拼接跨包数据。流式片段暂供显示，收到完整的 `[DONE]` 事件且译文非空才可成功。兼容省略 `finish_reason` 的服务，若提供该字段，最终须为 `stop`。拒答、截断、工具调用和错误响应不作为译文。常驻调度、弹窗来源与缓存隔离留给 P2-3.4、P2-3.5。
+
 在设置界面交付前，通过已校验配置和独立测试入口提供 Base URL、模型、系统提示词、流式开关、凭据引用、启用顺序和连接测试。用户主动测试时只发固定公开样例，提示目标服务及可能费用。Google 网页仍是唯一免密钥在线翻译选项。Cloud 和每个兼容服务分别使用个人密钥，切换端点时不得把旧凭据自动送往新地址。
 
 | 条件 | 本轮处理 |

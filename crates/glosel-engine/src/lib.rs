@@ -5,7 +5,7 @@ pub use collins::CollinsLoopback;
 mod google;
 mod http;
 mod openai;
-pub use openai::check_openai_connection;
+pub use openai::{OpenAi, check_openai_connection};
 pub mod package;
 pub use dictionary::Dictionary;
 use glosel_core::{Failure, Translator};

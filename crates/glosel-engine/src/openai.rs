@@ -1,8 +1,9 @@
-//! OpenAI 兼容服务的主动检查。固定输入，不接收用户选区或自定义提示词。
+//! OpenAI 兼容的 Chat Completions 翻译与固定样例检查。
+mod stream;
 use crate::http::{read_limited, transport};
-use glosel_core::{Failure, config::OpenAiService};
+use glosel_core::{Failure, Translator, config::OpenAiService, speech::Language};
 use reqwest::{
-    Client,
+    Client, Response,
     header::{AUTHORIZATION, HeaderValue},
     redirect::Policy,
 };
@@ -12,54 +13,185 @@ use std::time::Duration;
 const SAMPLE: &str = "Read at your own pace.";
 const PROMPT: &str = "请将用户提供的原文翻译为简体中文，只输出译文。";
 
+const REQUEST_LIMIT: Duration = Duration::from_secs(9);
+const MAX_REPLY: usize = 1024 * 1024;
+
 #[cfg(test)]
 mod tests;
 
 /// 只向指定服务提交一次非流式公开样例。调用方须为同一服务读取专属凭据。
 pub async fn check_openai_connection(service: &OpenAiService, key: &str) -> Result<(), Failure> {
-    check(service, key, Duration::from_secs(9)).await
+    check(service, key, REQUEST_LIMIT).await
 }
 
 async fn check(service: &OpenAiService, key: &str, limit: Duration) -> Result<(), Failure> {
-    if key.is_empty() || !key.bytes().all(|b| b.is_ascii_graphic()) {
-        return Err(Failure::Denied);
+    // 主动测试即使遇到流式配置也只使用固定的公开指令和样例。
+    let probe = OpenAi::build(service, key, PROMPT, false, limit)?;
+    complete(probe.request(SAMPLE).await?, 64 * 1024).await?;
+    Ok(())
+}
+
+/// 绑定单个兼容服务的翻译器。仅在成功返回后才能使用完整译文。
+#[derive(Clone)]
+pub struct OpenAi {
+    client: Client,
+    url: String,
+    auth: HeaderValue,
+    model: String,
+    prompt: String,
+    stream: bool,
+}
+
+impl OpenAi {
+    /// 从已校验的配置和该服务、端点专属的凭据构造。此时不发起请求。
+    pub fn new(service: &OpenAiService, key: &str) -> Result<Self, Failure> {
+        Self::build(
+            service,
+            key,
+            service.system_prompt(),
+            service.stream(),
+            REQUEST_LIMIT,
+        )
     }
-    let mut auth = HeaderValue::from_str(&format!("Bearer {key}")).map_err(|_| Failure::Denied)?;
-    auth.set_sensitive(true);
-    // 使用独立客户端。禁用环境代理、重定向和自动重试，避免跨目标转发或重复计费。
-    let client = Client::builder()
-        .no_proxy()
-        .redirect(Policy::none())
-        .retry(reqwest::retry::never())
-        .timeout(limit)
-        .build()
-        .map_err(|_| Failure::Unavailable)?;
-    let response = client
-        .post(format!("{}/chat/completions", service.base_url()))
-        .header(AUTHORIZATION, auth)
-        .json(&json!({
-            "model":service.model(),
-            "stream":false,
-            "messages":[{"role":"system","content":PROMPT},{"role":"user","content":SAMPLE}]
-        }))
-        .send()
-        .await
-        .map_err(transport)?;
-    match response.status().as_u16() {
-        200 => {}
-        401 | 403 => return Err(Failure::Denied),
-        408 | 504 => return Err(Failure::Timeout),
-        429 => return Err(Failure::Quota),
-        400..=499 => return Err(Failure::InvalidRequest),
-        _ => return Err(Failure::Unavailable),
+
+    fn build(
+        service: &OpenAiService,
+        key: &str,
+        prompt: &str,
+        stream: bool,
+        limit: Duration,
+    ) -> Result<Self, Failure> {
+        if key.is_empty() || !key.bytes().all(|b| b.is_ascii_graphic()) {
+            return Err(Failure::Denied);
+        }
+        let mut auth =
+            HeaderValue::from_str(&format!("Bearer {key}")).map_err(|_| Failure::Denied)?;
+        auth.set_sensitive(true);
+        // 禁用环境代理、重定向和自动重试，避免跨目标转发或重复计费。
+        let client = Client::builder()
+            .no_proxy()
+            .redirect(Policy::none())
+            .retry(reqwest::retry::never())
+            .timeout(limit)
+            .build()
+            .map_err(|_| Failure::Unavailable)?;
+        Ok(Self {
+            client,
+            url: format!("{}/chat/completions", service.base_url()),
+            auth,
+            model: service.model().to_owned(),
+            prompt: prompt.to_owned(),
+            stream,
+        })
     }
-    let body = read_limited(response, 64 * 1024).await?;
+
+    async fn request(&self, text: &str) -> Result<Response, Failure> {
+        let response = self
+            .client
+            .post(&self.url)
+            .header(AUTHORIZATION, self.auth.clone())
+            .json(&json!({
+                "model":self.model,
+                "stream":self.stream,
+                "messages":[{"role":"system","content":self.prompt},{"role":"user","content":text}]
+            }))
+            .send()
+            .await
+            .map_err(transport)?;
+        match response.status().as_u16() {
+            200 => Ok(response),
+            401 | 403 => Err(Failure::Denied),
+            408 | 504 => Err(Failure::Timeout),
+            413 => Err(Failure::TooLong),
+            429 => Err(Failure::Quota),
+            400..=499 => Err(Failure::InvalidRequest),
+            _ => Err(Failure::Unavailable),
+        }
+    }
+}
+
+impl Translator for OpenAi {
+    fn allows_fallback(&self, _next: &Self) -> bool {
+        // 多服务转交需要调度层另行授权。
+        false
+    }
+
+    async fn translate(
+        &self,
+        text: &str,
+        mut emit: impl FnMut(&str) + Send,
+    ) -> Result<Option<Language>, Failure> {
+        if text.trim().is_empty() {
+            return Err(Failure::InvalidRequest);
+        }
+        let response = self.request(text).await?;
+        if self.stream {
+            stream::read(response, emit).await?;
+        } else {
+            emit(&complete(response, MAX_REPLY).await?);
+        }
+        Ok(None)
+    }
+}
+
+async fn complete(response: Response, limit: usize) -> Result<String, Failure> {
+    let body = read_limited(response, limit).await?;
     let reply: Value = serde_json::from_slice(&body).map_err(|_| Failure::InvalidResponse)?;
-    let content = reply["choices"][0]["message"]["content"]
-        .as_str()
-        .unwrap_or_default();
-    if !reply["error"].is_null() || content.trim().is_empty() {
+    let choice = choice(&reply)?.ok_or(Failure::InvalidResponse)?;
+    let text = content(&choice["message"])?;
+    if text.trim().is_empty() || choice.get("finish_reason").is_some_and(Value::is_null) {
         return Err(Failure::InvalidResponse);
     }
-    Ok(())
+    Ok(text.to_owned())
+}
+
+// 只接受单个文本候选。末尾的用量事件可不携带候选。
+fn choice(reply: &Value) -> Result<Option<&Value>, Failure> {
+    let error = &reply["error"];
+    if !error.is_null() {
+        return Err(
+            match error["code"].as_str().or_else(|| error["type"].as_str()) {
+                Some("invalid_api_key" | "permission_denied") => Failure::Denied,
+                Some("insufficient_quota" | "rate_limit_exceeded") => Failure::Quota,
+                Some("invalid_request_error" | "context_length_exceeded") => {
+                    Failure::InvalidRequest
+                }
+                _ => Failure::InvalidResponse,
+            },
+        );
+    }
+    let choices = reply["choices"]
+        .as_array()
+        .ok_or(Failure::InvalidResponse)?;
+    let choice = match choices.as_slice() {
+        [] if reply["usage"].is_object() => return Ok(None),
+        [one] if one.get("index").is_none_or(|i| i.as_u64() == Some(0)) => one,
+        _ => return Err(Failure::InvalidResponse),
+    };
+    match &choice["finish_reason"] {
+        Value::Null => {}
+        Value::String(reason) if reason == "stop" => {}
+        Value::String(reason) if reason == "length" => return Err(Failure::Interrupted),
+        Value::String(reason) if reason == "content_filter" => return Err(Failure::InvalidRequest),
+        _ => return Err(Failure::InvalidResponse),
+    }
+    Ok(Some(choice))
+}
+
+fn content(message: &Value) -> Result<&str, Failure> {
+    if !message.is_object()
+        || !message["tool_calls"].is_null()
+        || !message["function_call"].is_null()
+        || message.get("role").is_some_and(|role| role != "assistant")
+    {
+        return Err(Failure::InvalidResponse);
+    }
+    if !message["refusal"].is_null() {
+        return Err(Failure::InvalidRequest);
+    }
+    match &message["content"] {
+        Value::Null => Ok(""),
+        Value::String(text) => Ok(text),
+        _ => Err(Failure::InvalidResponse),
+    }
 }
