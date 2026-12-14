@@ -1,0 +1,1211 @@
+mode,index,sample,route,elapsed_ns
+reopen,0,hello,exact,1486500
+reopen,1,BILINGUAL,exact,642300
+reopen,2,running,exact,1004100
+reopen,3,went,exact,1033500
+reopen,4,state-of-the-art,exact,565900
+reopen,5,don't,exact,678800
+reopen,6,take into account,exact,520500
+reopen,7,user name,exact,500800
+reopen,8,actioned,lemma,557900
+reopen,9,get User Name,miss,552100
+reopen,10,GloselAlpha,miss,502100
+reopen,11,hello,exact,607200
+reopen,12,BILINGUAL,exact,724600
+reopen,13,running,exact,473400
+reopen,14,went,exact,493000
+reopen,15,state-of-the-art,exact,398200
+reopen,16,don't,exact,447700
+reopen,17,take into account,exact,430000
+reopen,18,user name,exact,416500
+reopen,19,actioned,lemma,505200
+reopen,20,get User Name,miss,532000
+reopen,21,GloselAlpha,miss,552800
+reopen,22,hello,exact,492400
+reopen,23,BILINGUAL,exact,504600
+reopen,24,running,exact,510100
+reopen,25,went,exact,640000
+reopen,26,state-of-the-art,exact,707900
+reopen,27,don't,exact,510000
+reopen,28,take into account,exact,615400
+reopen,29,user name,exact,544200
+reopen,30,actioned,lemma,519200
+reopen,31,get User Name,miss,551400
+reopen,32,GloselAlpha,miss,545000
+reopen,33,hello,exact,443900
+reopen,34,BILINGUAL,exact,353500
+reopen,35,running,exact,418200
+reopen,36,went,exact,405600
+reopen,37,state-of-the-art,exact,354300
+reopen,38,don't,exact,385800
+reopen,39,take into account,exact,341700
+reopen,40,user name,exact,379600
+reopen,41,actioned,lemma,464100
+reopen,42,get User Name,miss,480900
+reopen,43,GloselAlpha,miss,938500
+reopen,44,hello,exact,615500
+reopen,45,BILINGUAL,exact,543800
+reopen,46,running,exact,439700
+reopen,47,went,exact,411800
+reopen,48,state-of-the-art,exact,418400
+reopen,49,don't,exact,412400
+reopen,50,take into account,exact,403700
+reopen,51,user name,exact,413600
+reopen,52,actioned,lemma,502500
+reopen,53,get User Name,miss,482800
+reopen,54,GloselAlpha,miss,477000
+reopen,55,hello,exact,418400
+reopen,56,BILINGUAL,exact,397500
+reopen,57,running,exact,350000
+reopen,58,went,exact,351300
+reopen,59,state-of-the-art,exact,583700
+reopen,60,don't,exact,528100
+reopen,61,take into account,exact,445100
+reopen,62,user name,exact,374900
+reopen,63,actioned,lemma,509300
+reopen,64,get User Name,miss,571600
+reopen,65,GloselAlpha,miss,482200
+reopen,66,hello,exact,346600
+reopen,67,BILINGUAL,exact,362400
+reopen,68,running,exact,341800
+reopen,69,went,exact,346900
+reopen,70,state-of-the-art,exact,340000
+reopen,71,don't,exact,349400
+reopen,72,take into account,exact,372500
+reopen,73,user name,exact,364000
+reopen,74,actioned,lemma,463000
+reopen,75,get User Name,miss,427500
+reopen,76,GloselAlpha,miss,489200
+reopen,77,hello,exact,570600
+reopen,78,BILINGUAL,exact,397800
+reopen,79,running,exact,400300
+reopen,80,went,exact,388400
+reopen,81,state-of-the-art,exact,533600
+reopen,82,don't,exact,345800
+reopen,83,take into account,exact,339300
+reopen,84,user name,exact,326700
+reopen,85,actioned,lemma,422500
+reopen,86,get User Name,miss,436700
+reopen,87,GloselAlpha,miss,424000
+reopen,88,hello,exact,333500
+reopen,89,BILINGUAL,exact,323800
+reopen,90,running,exact,341600
+reopen,91,went,exact,332400
+reopen,92,state-of-the-art,exact,383700
+reopen,93,don't,exact,329000
+reopen,94,take into account,exact,318800
+reopen,95,user name,exact,345500
+reopen,96,actioned,lemma,422600
+reopen,97,get User Name,miss,747800
+reopen,98,GloselAlpha,miss,504500
+reopen,99,hello,exact,358000
+reopen,100,BILINGUAL,exact,331700
+reopen,101,running,exact,324500
+reopen,102,went,exact,359100
+reopen,103,state-of-the-art,exact,358800
+reopen,104,don't,exact,355600
+reopen,105,take into account,exact,364400
+reopen,106,user name,exact,352200
+reopen,107,actioned,lemma,579300
+reopen,108,get User Name,miss,435800
+reopen,109,GloselAlpha,miss,414600
+warm,0,hello,exact,65000
+warm,1,BILINGUAL,exact,63900
+warm,2,running,exact,76700
+warm,3,went,exact,65600
+warm,4,state-of-the-art,exact,63700
+warm,5,don't,exact,66900
+warm,6,take into account,exact,63400
+warm,7,user name,exact,64000
+warm,8,actioned,lemma,128200
+warm,9,get User Name,miss,128200
+warm,10,GloselAlpha,miss,126900
+warm,11,hello,exact,82500
+warm,12,BILINGUAL,exact,63400
+warm,13,running,exact,62200
+warm,14,went,exact,65900
+warm,15,state-of-the-art,exact,146000
+warm,16,don't,exact,244400
+warm,17,take into account,exact,310200
+warm,18,user name,exact,102800
+warm,19,actioned,lemma,138500
+warm,20,get User Name,miss,154300
+warm,21,GloselAlpha,miss,137400
+warm,22,hello,exact,83100
+warm,23,BILINGUAL,exact,65000
+warm,24,running,exact,65100
+warm,25,went,exact,66100
+warm,26,state-of-the-art,exact,64500
+warm,27,don't,exact,64000
+warm,28,take into account,exact,63600
+warm,29,user name,exact,208700
+warm,30,actioned,lemma,125800
+warm,31,get User Name,miss,120800
+warm,32,GloselAlpha,miss,129700
+warm,33,hello,exact,60000
+warm,34,BILINGUAL,exact,70600
+warm,35,running,exact,99200
+warm,36,went,exact,60900
+warm,37,state-of-the-art,exact,60300
+warm,38,don't,exact,59500
+warm,39,take into account,exact,60000
+warm,40,user name,exact,62300
+warm,41,actioned,lemma,116900
+warm,42,get User Name,miss,117900
+warm,43,GloselAlpha,miss,117600
+warm,44,hello,exact,59800
+warm,45,BILINGUAL,exact,61400
+warm,46,running,exact,58800
+warm,47,went,exact,59300
+warm,48,state-of-the-art,exact,58800
+warm,49,don't,exact,74900
+warm,50,take into account,exact,61100
+warm,51,user name,exact,61100
+warm,52,actioned,lemma,130000
+warm,53,get User Name,miss,127400
+warm,54,GloselAlpha,miss,111900
+warm,55,hello,exact,58300
+warm,56,BILINGUAL,exact,59000
+warm,57,running,exact,72900
+warm,58,went,exact,58400
+warm,59,state-of-the-art,exact,56700
+warm,60,don't,exact,64500
+warm,61,take into account,exact,55500
+warm,62,user name,exact,56300
+warm,63,actioned,lemma,119700
+warm,64,get User Name,miss,128600
+warm,65,GloselAlpha,miss,118100
+warm,66,hello,exact,60000
+warm,67,BILINGUAL,exact,58800
+warm,68,running,exact,61400
+warm,69,went,exact,71000
+warm,70,state-of-the-art,exact,59400
+warm,71,don't,exact,60800
+warm,72,take into account,exact,62700
+warm,73,user name,exact,61300
+warm,74,actioned,lemma,140400
+warm,75,get User Name,miss,117200
+warm,76,GloselAlpha,miss,119400
+warm,77,hello,exact,61400
+warm,78,BILINGUAL,exact,63500
+warm,79,running,exact,63500
+warm,80,went,exact,64400
+warm,81,state-of-the-art,exact,62200
+warm,82,don't,exact,63300
+warm,83,take into account,exact,60900
+warm,84,user name,exact,63000
+warm,85,actioned,lemma,131400
+warm,86,get User Name,miss,131000
+warm,87,GloselAlpha,miss,126900
+warm,88,hello,exact,64800
+warm,89,BILINGUAL,exact,64600
+warm,90,running,exact,72000
+warm,91,went,exact,67200
+warm,92,state-of-the-art,exact,64500
+warm,93,don't,exact,63800
+warm,94,take into account,exact,68200
+warm,95,user name,exact,61300
+warm,96,actioned,lemma,125700
+warm,97,get User Name,miss,120900
+warm,98,GloselAlpha,miss,120400
+warm,99,hello,exact,60800
+warm,100,BILINGUAL,exact,71800
+warm,101,running,exact,73700
+warm,102,went,exact,63200
+warm,103,state-of-the-art,exact,61600
+warm,104,don't,exact,62200
+warm,105,take into account,exact,63300
+warm,106,user name,exact,64300
+warm,107,actioned,lemma,124300
+warm,108,get User Name,miss,126300
+warm,109,GloselAlpha,miss,679900
+warm,110,hello,exact,505000
+warm,111,BILINGUAL,exact,106300
+warm,112,running,exact,79400
+warm,113,went,exact,107300
+warm,114,state-of-the-art,exact,77800
+warm,115,don't,exact,74100
+warm,116,take into account,exact,108600
+warm,117,user name,exact,65800
+warm,118,actioned,lemma,140000
+warm,119,get User Name,miss,171100
+warm,120,GloselAlpha,miss,121400
+warm,121,hello,exact,63600
+warm,122,BILINGUAL,exact,88000
+warm,123,running,exact,80200
+warm,124,went,exact,141500
+warm,125,state-of-the-art,exact,151300
+warm,126,don't,exact,68700
+warm,127,take into account,exact,70800
+warm,128,user name,exact,71000
+warm,129,actioned,lemma,132600
+warm,130,get User Name,miss,126900
+warm,131,GloselAlpha,miss,118500
+warm,132,hello,exact,63000
+warm,133,BILINGUAL,exact,63000
+warm,134,running,exact,60000
+warm,135,went,exact,58200
+warm,136,state-of-the-art,exact,60700
+warm,137,don't,exact,60200
+warm,138,take into account,exact,58700
+warm,139,user name,exact,58100
+warm,140,actioned,lemma,117700
+warm,141,get User Name,miss,114800
+warm,142,GloselAlpha,miss,115600
+warm,143,hello,exact,70000
+warm,144,BILINGUAL,exact,67700
+warm,145,running,exact,58400
+warm,146,went,exact,73600
+warm,147,state-of-the-art,exact,58800
+warm,148,don't,exact,137300
+warm,149,take into account,exact,59200
+warm,150,user name,exact,58000
+warm,151,actioned,lemma,117300
+warm,152,get User Name,miss,112100
+warm,153,GloselAlpha,miss,165100
+warm,154,hello,exact,67400
+warm,155,BILINGUAL,exact,58700
+warm,156,running,exact,58700
+warm,157,went,exact,56100
+warm,158,state-of-the-art,exact,60500
+warm,159,don't,exact,66900
+warm,160,take into account,exact,70100
+warm,161,user name,exact,58000
+warm,162,actioned,lemma,125900
+warm,163,get User Name,miss,115900
+warm,164,GloselAlpha,miss,119000
+warm,165,hello,exact,62800
+warm,166,BILINGUAL,exact,60500
+warm,167,running,exact,66800
+warm,168,went,exact,74700
+warm,169,state-of-the-art,exact,55500
+warm,170,don't,exact,66500
+warm,171,take into account,exact,56200
+warm,172,user name,exact,59500
+warm,173,actioned,lemma,128200
+warm,174,get User Name,miss,117600
+warm,175,GloselAlpha,miss,116600
+warm,176,hello,exact,58600
+warm,177,BILINGUAL,exact,75500
+warm,178,running,exact,59600
+warm,179,went,exact,59700
+warm,180,state-of-the-art,exact,63300
+warm,181,don't,exact,68100
+warm,182,take into account,exact,61700
+warm,183,user name,exact,61400
+warm,184,actioned,lemma,120900
+warm,185,get User Name,miss,117600
+warm,186,GloselAlpha,miss,122000
+warm,187,hello,exact,62800
+warm,188,BILINGUAL,exact,61000
+warm,189,running,exact,63400
+warm,190,went,exact,64300
+warm,191,state-of-the-art,exact,64300
+warm,192,don't,exact,69800
+warm,193,take into account,exact,69700
+warm,194,user name,exact,361100
+warm,195,actioned,lemma,169800
+warm,196,get User Name,miss,127000
+warm,197,GloselAlpha,miss,152000
+warm,198,hello,exact,63800
+warm,199,BILINGUAL,exact,66200
+warm,200,running,exact,68900
+warm,201,went,exact,65800
+warm,202,state-of-the-art,exact,67700
+warm,203,don't,exact,70400
+warm,204,take into account,exact,64900
+warm,205,user name,exact,62400
+warm,206,actioned,lemma,121600
+warm,207,get User Name,miss,120000
+warm,208,GloselAlpha,miss,120700
+warm,209,hello,exact,209300
+warm,210,BILINGUAL,exact,66200
+warm,211,running,exact,72200
+warm,212,went,exact,59300
+warm,213,state-of-the-art,exact,59300
+warm,214,don't,exact,57700
+warm,215,take into account,exact,57800
+warm,216,user name,exact,58900
+warm,217,actioned,lemma,126300
+warm,218,get User Name,miss,114900
+warm,219,GloselAlpha,miss,116000
+warm,220,hello,exact,56700
+warm,221,BILINGUAL,exact,57200
+warm,222,running,exact,74700
+warm,223,went,exact,74200
+warm,224,state-of-the-art,exact,58400
+warm,225,don't,exact,106900
+warm,226,take into account,exact,62200
+warm,227,user name,exact,60400
+warm,228,actioned,lemma,122400
+warm,229,get User Name,miss,117800
+warm,230,GloselAlpha,miss,130600
+warm,231,hello,exact,59300
+warm,232,BILINGUAL,exact,60500
+warm,233,running,exact,60600
+warm,234,went,exact,62200
+warm,235,state-of-the-art,exact,63400
+warm,236,don't,exact,63300
+warm,237,take into account,exact,74700
+warm,238,user name,exact,62000
+warm,239,actioned,lemma,117100
+warm,240,get User Name,miss,124000
+warm,241,GloselAlpha,miss,115600
+warm,242,hello,exact,59300
+warm,243,BILINGUAL,exact,60500
+warm,244,running,exact,62000
+warm,245,went,exact,63000
+warm,246,state-of-the-art,exact,60900
+warm,247,don't,exact,63300
+warm,248,take into account,exact,58200
+warm,249,user name,exact,57700
+warm,250,actioned,lemma,123000
+warm,251,get User Name,miss,123900
+warm,252,GloselAlpha,miss,128700
+warm,253,hello,exact,58100
+warm,254,BILINGUAL,exact,58800
+warm,255,running,exact,59300
+warm,256,went,exact,58400
+warm,257,state-of-the-art,exact,58600
+warm,258,don't,exact,68300
+warm,259,take into account,exact,57500
+warm,260,user name,exact,58000
+warm,261,actioned,lemma,129500
+warm,262,get User Name,miss,149200
+warm,263,GloselAlpha,miss,123100
+warm,264,hello,exact,61100
+warm,265,BILINGUAL,exact,61900
+warm,266,running,exact,62500
+warm,267,went,exact,62300
+warm,268,state-of-the-art,exact,62800
+warm,269,don't,exact,59400
+warm,270,take into account,exact,61300
+warm,271,user name,exact,60800
+warm,272,actioned,lemma,132900
+warm,273,get User Name,miss,131800
+warm,274,GloselAlpha,miss,125200
+warm,275,hello,exact,66600
+warm,276,BILINGUAL,exact,62900
+warm,277,running,exact,66800
+warm,278,went,exact,66500
+warm,279,state-of-the-art,exact,61600
+warm,280,don't,exact,60300
+warm,281,take into account,exact,63900
+warm,282,user name,exact,61700
+warm,283,actioned,lemma,121300
+warm,284,get User Name,miss,118800
+warm,285,GloselAlpha,miss,118900
+warm,286,hello,exact,68700
+warm,287,BILINGUAL,exact,63500
+warm,288,running,exact,66500
+warm,289,went,exact,62100
+warm,290,state-of-the-art,exact,70200
+warm,291,don't,exact,1047200
+warm,292,take into account,exact,588400
+warm,293,user name,exact,126400
+warm,294,actioned,lemma,161200
+warm,295,get User Name,miss,176500
+warm,296,GloselAlpha,miss,264100
+warm,297,hello,exact,197800
+warm,298,BILINGUAL,exact,74900
+warm,299,running,exact,116600
+warm,300,went,exact,62500
+warm,301,state-of-the-art,exact,64100
+warm,302,don't,exact,64200
+warm,303,take into account,exact,68200
+warm,304,user name,exact,68900
+warm,305,actioned,lemma,140000
+warm,306,get User Name,miss,131400
+warm,307,GloselAlpha,miss,125700
+warm,308,hello,exact,61100
+warm,309,BILINGUAL,exact,65000
+warm,310,running,exact,63700
+warm,311,went,exact,62200
+warm,312,state-of-the-art,exact,64500
+warm,313,don't,exact,59900
+warm,314,take into account,exact,60000
+warm,315,user name,exact,61800
+warm,316,actioned,lemma,116000
+warm,317,get User Name,miss,105700
+warm,318,GloselAlpha,miss,958000
+warm,319,hello,exact,267300
+warm,320,BILINGUAL,exact,341100
+warm,321,running,exact,241000
+warm,322,went,exact,231800
+warm,323,state-of-the-art,exact,268800
+warm,324,don't,exact,179100
+warm,325,take into account,exact,54500
+warm,326,user name,exact,67000
+warm,327,actioned,lemma,110700
+warm,328,get User Name,miss,116000
+warm,329,GloselAlpha,miss,118700
+warm,330,hello,exact,64200
+warm,331,BILINGUAL,exact,70500
+warm,332,running,exact,58500
+warm,333,went,exact,74200
+warm,334,state-of-the-art,exact,62500
+warm,335,don't,exact,57400
+warm,336,take into account,exact,71400
+warm,337,user name,exact,53100
+warm,338,actioned,lemma,107100
+warm,339,get User Name,miss,116100
+warm,340,GloselAlpha,miss,108600
+warm,341,hello,exact,54700
+warm,342,BILINGUAL,exact,56000
+warm,343,running,exact,61300
+warm,344,went,exact,54400
+warm,345,state-of-the-art,exact,52800
+warm,346,don't,exact,54600
+warm,347,take into account,exact,56100
+warm,348,user name,exact,210100
+warm,349,actioned,lemma,248900
+warm,350,get User Name,miss,152500
+warm,351,GloselAlpha,miss,126600
+warm,352,hello,exact,57500
+warm,353,BILINGUAL,exact,59800
+warm,354,running,exact,68900
+warm,355,went,exact,61200
+warm,356,state-of-the-art,exact,66700
+warm,357,don't,exact,68300
+warm,358,take into account,exact,60300
+warm,359,user name,exact,59500
+warm,360,actioned,lemma,117500
+warm,361,get User Name,miss,112400
+warm,362,GloselAlpha,miss,251900
+warm,363,hello,exact,64700
+warm,364,BILINGUAL,exact,60400
+warm,365,running,exact,63800
+warm,366,went,exact,67800
+warm,367,state-of-the-art,exact,53500
+warm,368,don't,exact,53900
+warm,369,take into account,exact,55700
+warm,370,user name,exact,66500
+warm,371,actioned,lemma,119600
+warm,372,get User Name,miss,118200
+warm,373,GloselAlpha,miss,123800
+warm,374,hello,exact,60400
+warm,375,BILINGUAL,exact,57100
+warm,376,running,exact,58900
+warm,377,went,exact,55500
+warm,378,state-of-the-art,exact,55400
+warm,379,don't,exact,55000
+warm,380,take into account,exact,54100
+warm,381,user name,exact,56400
+warm,382,actioned,lemma,119600
+warm,383,get User Name,miss,110400
+warm,384,GloselAlpha,miss,106900
+warm,385,hello,exact,54300
+warm,386,BILINGUAL,exact,55300
+warm,387,running,exact,56300
+warm,388,went,exact,56100
+warm,389,state-of-the-art,exact,56100
+warm,390,don't,exact,57700
+warm,391,take into account,exact,68100
+warm,392,user name,exact,60500
+warm,393,actioned,lemma,127000
+warm,394,get User Name,miss,114700
+warm,395,GloselAlpha,miss,112900
+warm,396,hello,exact,53800
+warm,397,BILINGUAL,exact,56000
+warm,398,running,exact,58000
+warm,399,went,exact,57600
+warm,400,state-of-the-art,exact,56400
+warm,401,don't,exact,55700
+warm,402,take into account,exact,57400
+warm,403,user name,exact,56500
+warm,404,actioned,lemma,118700
+warm,405,get User Name,miss,122000
+warm,406,GloselAlpha,miss,112600
+warm,407,hello,exact,56900
+warm,408,BILINGUAL,exact,57300
+warm,409,running,exact,57800
+warm,410,went,exact,55700
+warm,411,state-of-the-art,exact,56600
+warm,412,don't,exact,58100
+warm,413,take into account,exact,59400
+warm,414,user name,exact,59000
+warm,415,actioned,lemma,123700
+warm,416,get User Name,miss,130200
+warm,417,GloselAlpha,miss,120100
+warm,418,hello,exact,61600
+warm,419,BILINGUAL,exact,58000
+warm,420,running,exact,61300
+warm,421,went,exact,65500
+warm,422,state-of-the-art,exact,60400
+warm,423,don't,exact,61100
+warm,424,take into account,exact,60000
+warm,425,user name,exact,59300
+warm,426,actioned,lemma,126300
+warm,427,get User Name,miss,121200
+warm,428,GloselAlpha,miss,118800
+warm,429,hello,exact,59900
+warm,430,BILINGUAL,exact,58900
+warm,431,running,exact,56100
+warm,432,went,exact,58300
+warm,433,state-of-the-art,exact,60900
+warm,434,don't,exact,62900
+warm,435,take into account,exact,60400
+warm,436,user name,exact,71800
+warm,437,actioned,lemma,121500
+warm,438,get User Name,miss,121400
+warm,439,GloselAlpha,miss,126400
+warm,440,hello,exact,60200
+warm,441,BILINGUAL,exact,70900
+warm,442,running,exact,59400
+warm,443,went,exact,60700
+warm,444,state-of-the-art,exact,63200
+warm,445,don't,exact,64200
+warm,446,take into account,exact,63800
+warm,447,user name,exact,62300
+warm,448,actioned,lemma,118400
+warm,449,get User Name,miss,400000
+warm,450,GloselAlpha,miss,201500
+warm,451,hello,exact,90700
+warm,452,BILINGUAL,exact,91700
+warm,453,running,exact,213800
+warm,454,went,exact,168400
+warm,455,state-of-the-art,exact,71500
+warm,456,don't,exact,82000
+warm,457,take into account,exact,64100
+warm,458,user name,exact,62600
+warm,459,actioned,lemma,124900
+warm,460,get User Name,miss,116300
+warm,461,GloselAlpha,miss,143900
+warm,462,hello,exact,77200
+warm,463,BILINGUAL,exact,62500
+warm,464,running,exact,67000
+warm,465,went,exact,55900
+warm,466,state-of-the-art,exact,56700
+warm,467,don't,exact,57600
+warm,468,take into account,exact,55200
+warm,469,user name,exact,58700
+warm,470,actioned,lemma,114900
+warm,471,get User Name,miss,115900
+warm,472,GloselAlpha,miss,121800
+warm,473,hello,exact,65100
+warm,474,BILINGUAL,exact,61500
+warm,475,running,exact,56700
+warm,476,went,exact,58500
+warm,477,state-of-the-art,exact,60000
+warm,478,don't,exact,518700
+warm,479,take into account,exact,528700
+warm,480,user name,exact,288200
+warm,481,actioned,lemma,651900
+warm,482,get User Name,miss,546500
+warm,483,GloselAlpha,miss,487600
+warm,484,hello,exact,211600
+warm,485,BILINGUAL,exact,229700
+warm,486,running,exact,261900
+warm,487,went,exact,226100
+warm,488,state-of-the-art,exact,202200
+warm,489,don't,exact,212900
+warm,490,take into account,exact,200600
+warm,491,user name,exact,198200
+warm,492,actioned,lemma,335500
+warm,493,get User Name,miss,136300
+warm,494,GloselAlpha,miss,117700
+warm,495,hello,exact,67400
+warm,496,BILINGUAL,exact,373500
+warm,497,running,exact,113800
+warm,498,went,exact,78100
+warm,499,state-of-the-art,exact,75700
+warm,500,don't,exact,81600
+warm,501,take into account,exact,92500
+warm,502,user name,exact,70000
+warm,503,actioned,lemma,120100
+warm,504,get User Name,miss,119200
+warm,505,GloselAlpha,miss,119600
+warm,506,hello,exact,59100
+warm,507,BILINGUAL,exact,66100
+warm,508,running,exact,58800
+warm,509,went,exact,120300
+warm,510,state-of-the-art,exact,124100
+warm,511,don't,exact,71600
+warm,512,take into account,exact,96700
+warm,513,user name,exact,67800
+warm,514,actioned,lemma,196300
+warm,515,get User Name,miss,117600
+warm,516,GloselAlpha,miss,111600
+warm,517,hello,exact,201600
+warm,518,BILINGUAL,exact,69100
+warm,519,running,exact,67400
+warm,520,went,exact,64300
+warm,521,state-of-the-art,exact,56700
+warm,522,don't,exact,54100
+warm,523,take into account,exact,53800
+warm,524,user name,exact,52400
+warm,525,actioned,lemma,111300
+warm,526,get User Name,miss,109500
+warm,527,GloselAlpha,miss,108600
+warm,528,hello,exact,55600
+warm,529,BILINGUAL,exact,53500
+warm,530,running,exact,54500
+warm,531,went,exact,57400
+warm,532,state-of-the-art,exact,56800
+warm,533,don't,exact,54700
+warm,534,take into account,exact,55200
+warm,535,user name,exact,74000
+warm,536,actioned,lemma,117400
+warm,537,get User Name,miss,108100
+warm,538,GloselAlpha,miss,136900
+warm,539,hello,exact,57600
+warm,540,BILINGUAL,exact,68800
+warm,541,running,exact,57100
+warm,542,went,exact,55500
+warm,543,state-of-the-art,exact,57900
+warm,544,don't,exact,56500
+warm,545,take into account,exact,57300
+warm,546,user name,exact,58700
+warm,547,actioned,lemma,121500
+warm,548,get User Name,miss,110500
+warm,549,GloselAlpha,miss,109900
+warm,550,hello,exact,56000
+warm,551,BILINGUAL,exact,55500
+warm,552,running,exact,63000
+warm,553,went,exact,56300
+warm,554,state-of-the-art,exact,57700
+warm,555,don't,exact,56900
+warm,556,take into account,exact,59100
+warm,557,user name,exact,57900
+warm,558,actioned,lemma,114600
+warm,559,get User Name,miss,300100
+warm,560,GloselAlpha,miss,151800
+warm,561,hello,exact,79100
+warm,562,BILINGUAL,exact,66000
+warm,563,running,exact,65400
+warm,564,went,exact,78500
+warm,565,state-of-the-art,exact,301400
+warm,566,don't,exact,241800
+warm,567,take into account,exact,130400
+warm,568,user name,exact,219800
+warm,569,actioned,lemma,176900
+warm,570,get User Name,miss,124600
+warm,571,GloselAlpha,miss,112200
+warm,572,hello,exact,64900
+warm,573,BILINGUAL,exact,55600
+warm,574,running,exact,54700
+warm,575,went,exact,54600
+warm,576,state-of-the-art,exact,55900
+warm,577,don't,exact,56600
+warm,578,take into account,exact,68400
+warm,579,user name,exact,53900
+warm,580,actioned,lemma,108600
+warm,581,get User Name,miss,104700
+warm,582,GloselAlpha,miss,400500
+warm,583,hello,exact,387200
+warm,584,BILINGUAL,exact,276800
+warm,585,running,exact,93200
+warm,586,went,exact,68200
+warm,587,state-of-the-art,exact,68100
+warm,588,don't,exact,61800
+warm,589,take into account,exact,117500
+warm,590,user name,exact,76300
+warm,591,actioned,lemma,148400
+warm,592,get User Name,miss,119100
+warm,593,GloselAlpha,miss,123700
+warm,594,hello,exact,67600
+warm,595,BILINGUAL,exact,60600
+warm,596,running,exact,59900
+warm,597,went,exact,56400
+warm,598,state-of-the-art,exact,58000
+warm,599,don't,exact,75000
+warm,600,take into account,exact,56300
+warm,601,user name,exact,56100
+warm,602,actioned,lemma,111800
+warm,603,get User Name,miss,113000
+warm,604,GloselAlpha,miss,126600
+warm,605,hello,exact,65900
+warm,606,BILINGUAL,exact,61300
+warm,607,running,exact,60000
+warm,608,went,exact,61400
+warm,609,state-of-the-art,exact,77600
+warm,610,don't,exact,66800
+warm,611,take into account,exact,63500
+warm,612,user name,exact,59000
+warm,613,actioned,lemma,119400
+warm,614,get User Name,miss,111800
+warm,615,GloselAlpha,miss,108000
+warm,616,hello,exact,80200
+warm,617,BILINGUAL,exact,55700
+warm,618,running,exact,52300
+warm,619,went,exact,52900
+warm,620,state-of-the-art,exact,52400
+warm,621,don't,exact,53100
+warm,622,take into account,exact,56200
+warm,623,user name,exact,53300
+warm,624,actioned,lemma,113000
+warm,625,get User Name,miss,115200
+warm,626,GloselAlpha,miss,115300
+warm,627,hello,exact,61500
+warm,628,BILINGUAL,exact,61600
+warm,629,running,exact,65100
+warm,630,went,exact,63300
+warm,631,state-of-the-art,exact,68100
+warm,632,don't,exact,60800
+warm,633,take into account,exact,58000
+warm,634,user name,exact,56500
+warm,635,actioned,lemma,110300
+warm,636,get User Name,miss,466000
+warm,637,GloselAlpha,miss,158100
+warm,638,hello,exact,91800
+warm,639,BILINGUAL,exact,63700
+warm,640,running,exact,60100
+warm,641,went,exact,59300
+warm,642,state-of-the-art,exact,54000
+warm,643,don't,exact,66500
+warm,644,take into account,exact,59600
+warm,645,user name,exact,60400
+warm,646,actioned,lemma,111200
+warm,647,get User Name,miss,107600
+warm,648,GloselAlpha,miss,108300
+warm,649,hello,exact,53800
+warm,650,BILINGUAL,exact,56400
+warm,651,running,exact,53600
+warm,652,went,exact,53400
+warm,653,state-of-the-art,exact,55900
+warm,654,don't,exact,79100
+warm,655,take into account,exact,88600
+warm,656,user name,exact,55000
+warm,657,actioned,lemma,107800
+warm,658,get User Name,miss,122100
+warm,659,GloselAlpha,miss,103700
+warm,660,hello,exact,122700
+warm,661,BILINGUAL,exact,52400
+warm,662,running,exact,53500
+warm,663,went,exact,51400
+warm,664,state-of-the-art,exact,58400
+warm,665,don't,exact,60400
+warm,666,take into account,exact,77200
+warm,667,user name,exact,56200
+warm,668,actioned,lemma,115000
+warm,669,get User Name,miss,102500
+warm,670,GloselAlpha,miss,103000
+warm,671,hello,exact,52800
+warm,672,BILINGUAL,exact,52300
+warm,673,running,exact,53000
+warm,674,went,exact,401700
+warm,675,state-of-the-art,exact,96100
+warm,676,don't,exact,67800
+warm,677,take into account,exact,85600
+warm,678,user name,exact,64700
+warm,679,actioned,lemma,135600
+warm,680,get User Name,miss,153300
+warm,681,GloselAlpha,miss,132800
+warm,682,hello,exact,62600
+warm,683,BILINGUAL,exact,60400
+warm,684,running,exact,71300
+warm,685,went,exact,55200
+warm,686,state-of-the-art,exact,56800
+warm,687,don't,exact,55700
+warm,688,take into account,exact,54000
+warm,689,user name,exact,197700
+warm,690,actioned,lemma,121200
+warm,691,get User Name,miss,135600
+warm,692,GloselAlpha,miss,119000
+warm,693,hello,exact,78800
+warm,694,BILINGUAL,exact,86900
+warm,695,running,exact,60600
+warm,696,went,exact,52400
+warm,697,state-of-the-art,exact,57100
+warm,698,don't,exact,54400
+warm,699,take into account,exact,53200
+warm,700,user name,exact,54000
+warm,701,actioned,lemma,105600
+warm,702,get User Name,miss,104000
+warm,703,GloselAlpha,miss,120500
+warm,704,hello,exact,62100
+warm,705,BILINGUAL,exact,55100
+warm,706,running,exact,57000
+warm,707,went,exact,57600
+warm,708,state-of-the-art,exact,55700
+warm,709,don't,exact,56000
+warm,710,take into account,exact,55700
+warm,711,user name,exact,55000
+warm,712,actioned,lemma,110700
+warm,713,get User Name,miss,133200
+warm,714,GloselAlpha,miss,106900
+warm,715,hello,exact,56400
+warm,716,BILINGUAL,exact,58600
+warm,717,running,exact,55400
+warm,718,went,exact,55200
+warm,719,state-of-the-art,exact,54600
+warm,720,don't,exact,66900
+warm,721,take into account,exact,55900
+warm,722,user name,exact,54600
+warm,723,actioned,lemma,110400
+warm,724,get User Name,miss,109900
+warm,725,GloselAlpha,miss,109600
+warm,726,hello,exact,58900
+warm,727,BILINGUAL,exact,55100
+warm,728,running,exact,55200
+warm,729,went,exact,55300
+warm,730,state-of-the-art,exact,60800
+warm,731,don't,exact,54200
+warm,732,take into account,exact,56400
+warm,733,user name,exact,55800
+warm,734,actioned,lemma,114700
+warm,735,get User Name,miss,116400
+warm,736,GloselAlpha,miss,116600
+warm,737,hello,exact,59000
+warm,738,BILINGUAL,exact,58100
+warm,739,running,exact,85600
+warm,740,went,exact,58100
+warm,741,state-of-the-art,exact,94400
+warm,742,don't,exact,58800
+warm,743,take into account,exact,65000
+warm,744,user name,exact,59700
+warm,745,actioned,lemma,113600
+warm,746,get User Name,miss,111500
+warm,747,GloselAlpha,miss,126800
+warm,748,hello,exact,60300
+warm,749,BILINGUAL,exact,59200
+warm,750,running,exact,57000
+warm,751,went,exact,56500
+warm,752,state-of-the-art,exact,56300
+warm,753,don't,exact,59400
+warm,754,take into account,exact,59500
+warm,755,user name,exact,60700
+warm,756,actioned,lemma,120100
+warm,757,get User Name,miss,117300
+warm,758,GloselAlpha,miss,118700
+warm,759,hello,exact,60500
+warm,760,BILINGUAL,exact,60300
+warm,761,running,exact,59900
+warm,762,went,exact,57100
+warm,763,state-of-the-art,exact,62700
+warm,764,don't,exact,58600
+warm,765,take into account,exact,57400
+warm,766,user name,exact,57100
+warm,767,actioned,lemma,128400
+warm,768,get User Name,miss,111600
+warm,769,GloselAlpha,miss,118700
+warm,770,hello,exact,60700
+warm,771,BILINGUAL,exact,78700
+warm,772,running,exact,58600
+warm,773,went,exact,55500
+warm,774,state-of-the-art,exact,57400
+warm,775,don't,exact,149500
+warm,776,take into account,exact,67600
+warm,777,user name,exact,257400
+warm,778,actioned,lemma,230400
+warm,779,get User Name,miss,135600
+warm,780,GloselAlpha,miss,152600
+warm,781,hello,exact,67400
+warm,782,BILINGUAL,exact,65300
+warm,783,running,exact,61000
+warm,784,went,exact,61800
+warm,785,state-of-the-art,exact,59800
+warm,786,don't,exact,60000
+warm,787,take into account,exact,58200
+warm,788,user name,exact,60600
+warm,789,actioned,lemma,115900
+warm,790,get User Name,miss,111600
+warm,791,GloselAlpha,miss,118100
+warm,792,hello,exact,58000
+warm,793,BILINGUAL,exact,56700
+warm,794,running,exact,56000
+warm,795,went,exact,58500
+warm,796,state-of-the-art,exact,58300
+warm,797,don't,exact,72600
+warm,798,take into account,exact,59300
+warm,799,user name,exact,58600
+warm,800,actioned,lemma,123400
+warm,801,get User Name,miss,137900
+warm,802,GloselAlpha,miss,155400
+warm,803,hello,exact,58700
+warm,804,BILINGUAL,exact,59000
+warm,805,running,exact,409100
+warm,806,went,exact,93300
+warm,807,state-of-the-art,exact,64300
+warm,808,don't,exact,75100
+warm,809,take into account,exact,65100
+warm,810,user name,exact,60000
+warm,811,actioned,lemma,116900
+warm,812,get User Name,miss,109800
+warm,813,GloselAlpha,miss,112800
+warm,814,hello,exact,62800
+warm,815,BILINGUAL,exact,55800
+warm,816,running,exact,56200
+warm,817,went,exact,55800
+warm,818,state-of-the-art,exact,57600
+warm,819,don't,exact,56700
+warm,820,take into account,exact,132200
+warm,821,user name,exact,62100
+warm,822,actioned,lemma,120100
+warm,823,get User Name,miss,117500
+warm,824,GloselAlpha,miss,185800
+warm,825,hello,exact,61500
+warm,826,BILINGUAL,exact,60200
+warm,827,running,exact,66600
+warm,828,went,exact,58400
+warm,829,state-of-the-art,exact,55300
+warm,830,don't,exact,58800
+warm,831,take into account,exact,59800
+warm,832,user name,exact,59800
+warm,833,actioned,lemma,120200
+warm,834,get User Name,miss,136100
+warm,835,GloselAlpha,miss,118000
+warm,836,hello,exact,59600
+warm,837,BILINGUAL,exact,63200
+warm,838,running,exact,62300
+warm,839,went,exact,68300
+warm,840,state-of-the-art,exact,60700
+warm,841,don't,exact,61000
+warm,842,take into account,exact,61500
+warm,843,user name,exact,61400
+warm,844,actioned,lemma,122600
+warm,845,get User Name,miss,122600
+warm,846,GloselAlpha,miss,125000
+warm,847,hello,exact,64400
+warm,848,BILINGUAL,exact,66400
+warm,849,running,exact,60300
+warm,850,went,exact,66700
+warm,851,state-of-the-art,exact,60200
+warm,852,don't,exact,60400
+warm,853,take into account,exact,60700
+warm,854,user name,exact,61200
+warm,855,actioned,lemma,118300
+warm,856,get User Name,miss,116500
+warm,857,GloselAlpha,miss,119400
+warm,858,hello,exact,62500
+warm,859,BILINGUAL,exact,59200
+warm,860,running,exact,58700
+warm,861,went,exact,59300
+warm,862,state-of-the-art,exact,59000
+warm,863,don't,exact,58200
+warm,864,take into account,exact,58900
+warm,865,user name,exact,60000
+warm,866,actioned,lemma,119000
+warm,867,get User Name,miss,122700
+warm,868,GloselAlpha,miss,196100
+warm,869,hello,exact,260500
+warm,870,BILINGUAL,exact,82200
+warm,871,running,exact,66100
+warm,872,went,exact,69300
+warm,873,state-of-the-art,exact,69100
+warm,874,don't,exact,66600
+warm,875,take into account,exact,66200
+warm,876,user name,exact,70400
+warm,877,actioned,lemma,124300
+warm,878,get User Name,miss,127600
+warm,879,GloselAlpha,miss,125900
+warm,880,hello,exact,59600
+warm,881,BILINGUAL,exact,58300
+warm,882,running,exact,60000
+warm,883,went,exact,65600
+warm,884,state-of-the-art,exact,58400
+warm,885,don't,exact,57200
+warm,886,take into account,exact,56700
+warm,887,user name,exact,181100
+warm,888,actioned,lemma,127400
+warm,889,get User Name,miss,124900
+warm,890,GloselAlpha,miss,112500
+warm,891,hello,exact,56300
+warm,892,BILINGUAL,exact,69000
+warm,893,running,exact,58700
+warm,894,went,exact,55500
+warm,895,state-of-the-art,exact,55800
+warm,896,don't,exact,54800
+warm,897,take into account,exact,57300
+warm,898,user name,exact,57400
+warm,899,actioned,lemma,118600
+warm,900,get User Name,miss,115800
+warm,901,GloselAlpha,miss,113400
+warm,902,hello,exact,55600
+warm,903,BILINGUAL,exact,55100
+warm,904,running,exact,55100
+warm,905,went,exact,55700
+warm,906,state-of-the-art,exact,67600
+warm,907,don't,exact,58300
+warm,908,take into account,exact,60500
+warm,909,user name,exact,59100
+warm,910,actioned,lemma,116500
+warm,911,get User Name,miss,130000
+warm,912,GloselAlpha,miss,125100
+warm,913,hello,exact,61600
+warm,914,BILINGUAL,exact,65100
+warm,915,running,exact,67000
+warm,916,went,exact,59900
+warm,917,state-of-the-art,exact,59900
+warm,918,don't,exact,62200
+warm,919,take into account,exact,61800
+warm,920,user name,exact,79200
+warm,921,actioned,lemma,122500
+warm,922,get User Name,miss,122300
+warm,923,GloselAlpha,miss,121100
+warm,924,hello,exact,63400
+warm,925,BILINGUAL,exact,60100
+warm,926,running,exact,59100
+warm,927,went,exact,59800
+warm,928,state-of-the-art,exact,71700
+warm,929,don't,exact,59500
+warm,930,take into account,exact,61900
+warm,931,user name,exact,62500
+warm,932,actioned,lemma,130300
+warm,933,get User Name,miss,118000
+warm,934,GloselAlpha,miss,117800
+warm,935,hello,exact,59600
+warm,936,BILINGUAL,exact,60900
+warm,937,running,exact,61800
+warm,938,went,exact,66800
+warm,939,state-of-the-art,exact,64900
+warm,940,don't,exact,78200
+warm,941,take into account,exact,60000
+warm,942,user name,exact,58900
+warm,943,actioned,lemma,117300
+warm,944,get User Name,miss,118400
+warm,945,GloselAlpha,miss,119200
+warm,946,hello,exact,61100
+warm,947,BILINGUAL,exact,62200
+warm,948,running,exact,68500
+warm,949,went,exact,60800
+warm,950,state-of-the-art,exact,60800
+warm,951,don't,exact,66900
+warm,952,take into account,exact,60200
+warm,953,user name,exact,61000
+warm,954,actioned,lemma,121600
+warm,955,get User Name,miss,124700
+warm,956,GloselAlpha,miss,120400
+warm,957,hello,exact,59200
+warm,958,BILINGUAL,exact,58600
+warm,959,running,exact,58300
+warm,960,went,exact,59200
+warm,961,state-of-the-art,exact,58600
+warm,962,don't,exact,59600
+warm,963,take into account,exact,58000
+warm,964,user name,exact,57200
+warm,965,actioned,lemma,116100
+warm,966,get User Name,miss,120300
+warm,967,GloselAlpha,miss,116300
+warm,968,hello,exact,59200
+warm,969,BILINGUAL,exact,168100
+warm,970,running,exact,779900
+warm,971,went,exact,763500
+warm,972,state-of-the-art,exact,377400
+warm,973,don't,exact,119500
+warm,974,take into account,exact,74400
+warm,975,user name,exact,110000
+warm,976,actioned,lemma,255300
+warm,977,get User Name,miss,135500
+warm,978,GloselAlpha,miss,128400
+warm,979,hello,exact,66600
+warm,980,BILINGUAL,exact,66000
+warm,981,running,exact,67000
+warm,982,went,exact,179600
+warm,983,state-of-the-art,exact,81800
+warm,984,don't,exact,65400
+warm,985,take into account,exact,70900
+warm,986,user name,exact,138000
+warm,987,actioned,lemma,890600
+warm,988,get User Name,miss,600400
+warm,989,GloselAlpha,miss,643300
+warm,990,hello,exact,260200
+warm,991,BILINGUAL,exact,208100
+warm,992,running,exact,265000
+warm,993,went,exact,204800
+warm,994,state-of-the-art,exact,202500
+warm,995,don't,exact,215000
+warm,996,take into account,exact,200700
+warm,997,user name,exact,223200
+warm,998,actioned,lemma,408200
+warm,999,get User Name,miss,185900
+warm,1000,GloselAlpha,miss,126100
+warm,1001,hello,exact,60400
+warm,1002,BILINGUAL,exact,60800
+warm,1003,running,exact,54200
+warm,1004,went,exact,202800
+warm,1005,state-of-the-art,exact,90600
+warm,1006,don't,exact,81800
+warm,1007,take into account,exact,76300
+warm,1008,user name,exact,84600
+warm,1009,actioned,lemma,141100
+warm,1010,get User Name,miss,132800
+warm,1011,GloselAlpha,miss,158300
+warm,1012,hello,exact,76700
+warm,1013,BILINGUAL,exact,169100
+warm,1014,running,exact,119000
+warm,1015,went,exact,70000
+warm,1016,state-of-the-art,exact,83000
+warm,1017,don't,exact,76200
+warm,1018,take into account,exact,177400
+warm,1019,user name,exact,171300
+warm,1020,actioned,lemma,205800
+warm,1021,get User Name,miss,121900
+warm,1022,GloselAlpha,miss,133100
+warm,1023,hello,exact,57600
+warm,1024,BILINGUAL,exact,57900
+warm,1025,running,exact,83100
+warm,1026,went,exact,64400
+warm,1027,state-of-the-art,exact,58000
+warm,1028,don't,exact,58000
+warm,1029,take into account,exact,77400
+warm,1030,user name,exact,56100
+warm,1031,actioned,lemma,124400
+warm,1032,get User Name,miss,110600
+warm,1033,GloselAlpha,miss,114300
+warm,1034,hello,exact,63300
+warm,1035,BILINGUAL,exact,60000
+warm,1036,running,exact,154100
+warm,1037,went,exact,73200
+warm,1038,state-of-the-art,exact,67000
+warm,1039,don't,exact,64600
+warm,1040,take into account,exact,107000
+warm,1041,user name,exact,62600
+warm,1042,actioned,lemma,152600
+warm,1043,get User Name,miss,106900
+warm,1044,GloselAlpha,miss,107800
+warm,1045,hello,exact,59800
+warm,1046,BILINGUAL,exact,53600
+warm,1047,running,exact,57400
+warm,1048,went,exact,53500
+warm,1049,state-of-the-art,exact,53300
+warm,1050,don't,exact,54900
+warm,1051,take into account,exact,55600
+warm,1052,user name,exact,78700
+warm,1053,actioned,lemma,136300
+warm,1054,get User Name,miss,119300
+warm,1055,GloselAlpha,miss,118800
+warm,1056,hello,exact,58900
+warm,1057,BILINGUAL,exact,59500
+warm,1058,running,exact,98900
+warm,1059,went,exact,56400
+warm,1060,state-of-the-art,exact,55800
+warm,1061,don't,exact,54600
+warm,1062,take into account,exact,54800
+warm,1063,user name,exact,67200
+warm,1064,actioned,lemma,116500
+warm,1065,get User Name,miss,101800
+warm,1066,GloselAlpha,miss,136300
+warm,1067,hello,exact,55200
+warm,1068,BILINGUAL,exact,52400
+warm,1069,running,exact,69800
+warm,1070,went,exact,51300
+warm,1071,state-of-the-art,exact,54300
+warm,1072,don't,exact,52200
+warm,1073,take into account,exact,52200
+warm,1074,user name,exact,53500
+warm,1075,actioned,lemma,106800
+warm,1076,get User Name,miss,108500
+warm,1077,GloselAlpha,miss,111000
+warm,1078,hello,exact,64900
+warm,1079,BILINGUAL,exact,56400
+warm,1080,running,exact,55200
+warm,1081,went,exact,54800
+warm,1082,state-of-the-art,exact,56200
+warm,1083,don't,exact,57000
+warm,1084,take into account,exact,58600
+warm,1085,user name,exact,54300
+warm,1086,actioned,lemma,108000
+warm,1087,get User Name,miss,109000
+warm,1088,GloselAlpha,miss,111300
+warm,1089,hello,exact,54400
+warm,1090,BILINGUAL,exact,55100
+warm,1091,running,exact,68900
+warm,1092,went,exact,59600
+warm,1093,state-of-the-art,exact,54900
+warm,1094,don't,exact,54900
+warm,1095,take into account,exact,54000
+warm,1096,user name,exact,55100
+warm,1097,actioned,lemma,112600
+warm,1098,get User Name,miss,107600
+warm,1099,GloselAlpha,miss,164200
