@@ -326,19 +326,34 @@ fn start_session(
             return Err(err.into());
         }
     };
-    cx.defer(move |cx| {
+    // 静默启动时尚无窗口触发下一次 GPUI 更新，不能把消息循环挂在 defer 上。
+    // 直接排入前台执行器。首次引导完成时也使用相同的启动路径。
+    {
         cx.set_global(favorites);
         let close_tx = tx.clone();
         let interactive = matches!(mode, RunMode::CheckWindow);
         let demo = interactive || matches!(mode, RunMode::Demo);
         let once = demo || check || web_window;
-        let inspect = if interactive || web_window { WindowCheck::Interactive }
-            else if once || profiling { WindowCheck::Geometry } else { WindowCheck::Off };
-        if demo { let _ = tx.try_send(Command::Demo); }
+        let inspect = if interactive || web_window {
+            WindowCheck::Interactive
+        } else if once || profiling {
+            WindowCheck::Geometry
+        } else {
+            WindowCheck::Off
+        };
+        if demo {
+            let _ = tx.try_send(Command::Demo);
+        }
         if check || interactive || web_window {
             let quit = tx.clone();
             thread::spawn(move || {
-                thread::sleep(Duration::from_secs(if interactive { 300 } else if web_window { 180 } else { 90 }));
+                thread::sleep(Duration::from_secs(if interactive {
+                    300
+                } else if web_window {
+                    180
+                } else {
+                    90
+                }));
                 let _ = quit.try_send(Command::Quit);
             });
         }
@@ -628,7 +643,7 @@ fn start_session(
             drop(tray);
             cx.update(|cx| cx.quit());
         }).detach();
-    });
+    }
     Ok(move || {
         stop.close();
         let _ = network.join();

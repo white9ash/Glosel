@@ -224,7 +224,7 @@ fn a01_desktop() {
     let tray = Tray::launch(tx, "临时占用热键").unwrap();
     let conflict = profile.run().arg("--dictionary").output().unwrap();
     assert!(!conflict.status.success());
-    assert!(String::from_utf8_lossy(&conflict.stderr).contains("Alt + Q 注册失败"));
+    assert!(String::from_utf8_lossy(&conflict.stderr).contains("翻译快捷键注册失败"));
     drop(tray);
     assert!(Instance::acquire().unwrap().is_some());
     eprintln!(

@@ -44,11 +44,13 @@ pub(super) async fn show(
     match cx
         .open_window(
             WindowOptions {
+                focus: false,
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 ..Default::default()
             },
             move |w, cx| {
                 w.set_window_title("关于 Glosel");
+                w.activate_window();
                 cx.new(|_| Notice(message))
             },
         )

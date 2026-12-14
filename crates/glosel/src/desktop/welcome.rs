@@ -77,12 +77,14 @@ pub(super) fn show(
     let bounds = Bounds::centered(None, size(px(620.), px(560.)), cx);
     let opening = cx.open_window(
         WindowOptions {
+            focus: false,
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             window_min_size: Some(size(px(510.), px(415.))),
             ..Default::default()
         },
         move |window, cx| {
             window.set_window_title("开始使用 Glosel");
+            window.activate_window();
             window.on_window_should_close(cx, |window, cx| {
                 !window
                     .root::<Welcome>()

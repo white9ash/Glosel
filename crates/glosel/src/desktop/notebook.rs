@@ -71,12 +71,14 @@ fn open_window(book: Vocabulary, cx: &mut App) -> Task<Result<WindowHandle<Noteb
     let bounds = Bounds::centered(None, size(px(840.), px(560.)), cx);
     cx.open_window(
         WindowOptions {
+            focus: false,
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             window_min_size: Some(size(px(640.), px(410.))),
             ..Default::default()
         },
         move |window, cx| {
             window.set_window_title("生词本 · Glosel");
+            window.activate_window();
             let entity = cx.new(|cx| Notebook::new(book, cx));
             let focus = entity.read(cx).search.read(cx).focus.clone();
             window.focus(&focus, cx);

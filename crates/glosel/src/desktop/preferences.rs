@@ -53,6 +53,7 @@ fn open_window(
     let bounds = Bounds::centered(None, size(px(810.), px(640.)), cx);
     cx.open_window(
         WindowOptions {
+            focus: false,
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             window_min_size: Some(size(px(630.), px(410.))),
             ..Default::default()
@@ -61,6 +62,7 @@ fn open_window(
             let id = window.window_handle().window_id();
             crate::theme::preview(cx, id, config.appearance());
             window.set_window_title("设置 · Glosel");
+            window.activate_window();
             window.on_window_should_close(cx, |window, cx| {
                 !window
                     .root::<Preferences>()
