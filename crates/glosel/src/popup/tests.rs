@@ -28,6 +28,7 @@ impl Popup {
         self.assert_no_write();
         assert!(self.text.is_empty() && self.selection.is_empty());
         assert!(self.anchor.is_none() && !self.copied);
+        assert!(self.entry.is_none() && self.original.is_none());
         assert_eq!(self.scroll.offset(), gpui::Point::default());
         assert_eq!(self.visible_source(), None);
         assert!(!self.google_badge());
@@ -157,14 +158,76 @@ fn dictionary_result_does_not_inherit_google_badge() {
         popup.apply(Update::Dictionary(super::sample_entry("跑")));
         assert_blocked(&popup);
         popup.apply(Update::End(Ok(())));
-        assert_eq!(popup.mode, DisplayMode::Ready(BodyKind::Entry));
-        assert_eq!(popup.copy_text(), Some("run\n跑"));
+        assert_eq!(
+            popup.mode,
+            DisplayMode::Ready(BodyKind::Entry(super::EntryKind::Word))
+        );
+        assert_eq!(popup.copy_text(), Some("跑"));
         assert_eq!(
             popup.visible_source().map(Source::label),
             Some("ECDICT · 本地词典")
         );
         assert!(!popup.google_badge());
     }
+}
+
+#[test]
+fn b06_dictionary_headings_are_separate_from_the_selectable_body() {
+    use glosel_core::dictionary::{EntryKind, Sense};
+    let mut session = Session::default();
+    let mut popup = Popup::default();
+    let id = session.begin();
+    popup.reset(Some(id), WEB);
+    let mut entry = super::sample_entry("跑");
+    entry.original = "ran".into();
+    entry.lemmatized = true;
+    entry.senses[0].part_of_speech = Some("vi.".into());
+    entry.phonetics.general = Some("rʌn".into());
+    assert_eq!(super::word_details(&entry), ["原形  run", "/rʌn/"]);
+    entry.phonetics.british = Some("rʌn".into());
+    entry.phonetics.american = Some("rʌn".into());
+    assert_eq!(
+        super::word_details(&entry),
+        ["原形  run", "英 /rʌn/", "美 /rʌn/"]
+    );
+    popup.apply(Update::Dictionary(entry));
+    popup.assert_no_write();
+    popup.apply(Update::End(Ok(())));
+    popup.assert_result(Source::Dictionary, "vi. 跑");
+    popup.check_partial_copy("vi. 跑".len(), "vi. ".len(), "跑");
+
+    popup.reset(Some(session.begin()), WEB);
+    popup.assert_cleared();
+    let mut phrase = super::sample_entry("考虑");
+    phrase.original = "take into account".into();
+    phrase.headword.clone_from(&phrase.original);
+    phrase.phonetics.general = Some("不应出现在短语标题".into());
+    phrase.senses.push(Sense {
+        part_of_speech: None,
+        meaning: "顾及".into(),
+    });
+    assert!(super::word_details(&phrase).is_empty());
+    popup.apply(Update::Dictionary(phrase));
+    popup.apply(Update::End(Ok(())));
+    assert_eq!(
+        popup.mode,
+        DisplayMode::Ready(BodyKind::Entry(EntryKind::Phrase))
+    );
+    popup.assert_result(Source::Dictionary, "考虑\n顾及");
+    popup.check_partial_copy(0, "考虑\n顾".len(), "考虑\n顾");
+
+    let next = session.begin();
+    popup.reset(Some(next), WEB);
+    popup.assert_cleared();
+    popup.remember_original(next, "It works.");
+    popup.remember_original(id, "过期文本");
+    popup.apply(Update::Reset);
+    popup.apply(Update::Chunk("它有效。".into()));
+    popup.apply(Update::End(Ok(())));
+    popup.assert_result(WEB, "它有效。");
+    assert_eq!(popup.original.as_deref(), Some("It works."));
+    popup.reset(None, WEB);
+    popup.assert_cleared();
 }
 
 #[test]

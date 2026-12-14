@@ -2,7 +2,7 @@
 
 2026-12-14 · 6 个专项，32 项实施任务 · [开发计划](phase-2.md) · [路线图](roadmap.md) · [MVP 基线](phase-1-acceptance.md)
 
-**当前进度**　3/32。B01–B03 离线验证通过。接下来并行准备词库更新、Collins 接入和三种结果布局。结果和证据按专项追加，勾选规则见[完成判定](#完成判定)。
+**当前进度**　3/32。B01–B03 离线验证通过。P2-1.6 已接入三种布局，B06 待桌面验证。下一步推进词库更新和 Collins 接入。勾选规则见[完成判定](#完成判定)。
 
 ## 开发顺序
 
@@ -69,6 +69,12 @@ cargo test --workspace --locked --offline --lib --bins -- text::classify b02_onl
 - [核心词条](../crates/glosel-core/src/dictionary.rs)保留原选区、命中词头、是否还原、来源、词性、音标和有序义项。调试输出只写类别、来源和还原状态。查词线程通过会话事件交付完整词条。
 - [词库测试](../crates/glosel-engine/src/dictionary.rs)验证精确优先、无歧义还原、短语、缺字段和损坏数据。按行保留多义项，识别行首常见词性，不将逗号或领域标签当作分隔符。可选列为 `pos`、`phonetic`、`phonetic_uk` 和 `phonetic_us`，单列音标不推断口音。双音标仅由测试库验证。
 - [双入口回环](../crates/glosel/src/desktop/work/queries.rs)复核缺库、未命中和坏库的外发边界。本机执行 `cargo test --workspace --offline --locked --lib -- verify_local_p03_dictionary --ignored`，旧库的 `BILINGUAL` 和 `actioned` 分别精确命中和还原，整句与未知词未命中。未操作真实桌面或联网。
+
+### P2-1.6 三种结果布局与 B06 离线验证
+
+2026-12-14，Windows x86_64。格式、Clippy 和 180 项常规测试通过，16 项专项默认跳过。[弹窗状态测试](../crates/glosel/src/popup/tests.rs)按单词、短语、普通译文连续复用窗口。单词标题保留原选区，原形、音标和词头词性单列。短语标题隐藏音标。普通译文仅在当前结果内保留隐藏原文。释义与标题共同滚动，选择和复制只作用于正文。错误、替换与关闭均清空旧内容。
+
+手测前准备可用的本地词库。使用记事本依次选择 `bilingual` 和 `take into account`，分别通过左击图标和 Alt + Q 查词。应见原词与释义、原短语与释义。用 `read` 测试多行释义，拖动标题后回到原应用，确认焦点未被抢走。允许替换剪贴板时，分别复制释义选区及全文到临时页，检查不含词头、音标和来源。再用获准的翻译服务查 `It works.`，应只见译文及服务标识。对照下方步骤复测滚动、关闭和连续选择。未实测前 B06 保持部分通过。
 
 ### 首轮实施与手测
 

@@ -391,6 +391,11 @@ pub fn run() -> Result<()> {
                                     };
                                     sample_start = Some((lang, triggered));
                                 }
+                                if let Ok(Lookup::Text(original)) = &result
+                                    && let Some(window) = popup.as_ref().map(|p| p.window)
+                                {
+                                    let _ = window.update(cx, |view, _, _| view.remember_original(id, original));
+                                }
                                 finish_lookup(&mut flow.session, id, result, &service, &handle, &events);
                                 continue;
                             }

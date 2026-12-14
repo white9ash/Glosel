@@ -273,7 +273,7 @@ async fn public_samples_reuse_one_popup_across_both_entries_dictionary_and_cache
         q.popup
             .check_partial_copy("这是一支笔".len(), "这是".len(), "一支笔");
         q.click("running");
-        q.finish(Entry("running\n跑步")).await;
+        q.finish(Entry("跑步")).await;
         q.hotkey(english, Cached("按自己的节奏阅读。")).await;
         q.click(japanese);
         q.finish(Cached("这是一支笔。")).await;
@@ -314,9 +314,9 @@ async fn only_explicit_queries_open_the_dictionary_and_local_hits_never_submit()
         let mut q = Queries::new(&plan, &servers, &resolve);
         q.click("running");
         assert_eq!(opened.get(), 0);
-        q.finish(Entry("running\n跑步")).await;
-        q.hotkey(" “RUNNING!” ", Entry("running\n跑步")).await;
-        q.hotkey("RAN", Entry("run  /rʌn/\n跑")).await;
+        q.finish(Entry("跑步")).await;
+        q.hotkey(" “RUNNING!” ", Entry("跑步")).await;
+        q.hotkey("RAN", Entry("跑")).await;
         if provider == "offline" {
             q.hotkey(PARAGRAPH, Failed(Failure::DictionaryMiss)).await;
             q.click(PARAGRAPH);
@@ -340,9 +340,9 @@ async fn prepared_words_use_local_spelling_and_misses_keep_the_original_selectio
     let resolve = query::resolver(&plan, || query::open_in(dir.path()));
     let mut q = Queries::new(&plan, &servers, &resolve);
     q.click("【run-\r\nning】");
-    q.finish(Entry("running\n跑步")).await;
-    q.hotkey("run\u{ad}ning", Entry("running\n跑步")).await;
-    q.hotkey("well-\nknown", Entry("well-known\n知名的")).await;
+    q.finish(Entry("跑步")).await;
+    q.hotkey("run\u{ad}ning", Entry("跑步")).await;
+    q.hotkey("well-\nknown", Entry("知名的")).await;
     q.click(WRAPPED);
     q.finish(Request(Sample::Wrapped, "带标点")).await;
     q.hotkey(WRAPPED, Cached("带标点")).await;
@@ -371,15 +371,11 @@ async fn phrase_candidates_require_a_hit_and_misses_keep_the_original_spacing() 
         let resolve = query::resolver(&plan, || query::open_in(dir.path()));
         let mut q = Queries::new(&plan, &servers, &resolve);
         q.click("take into\r\naccount");
-        q.finish(Entry("take into account\n考虑到")).await;
-        q.hotkey(
-            "in the middle of nowhere",
-            Entry("in the middle of nowhere\n偏远之地"),
-        )
-        .await;
-        q.hotkey("user_name", Entry("user name\n用户名")).await;
-        q.hotkey("getUserName", Entry("get User Name\n获取用户名"))
+        q.finish(Entry("考虑到")).await;
+        q.hotkey("in the middle of nowhere", Entry("偏远之地"))
             .await;
+        q.hotkey("user_name", Entry("用户名")).await;
+        q.hotkey("getUserName", Entry("获取用户名")).await;
         q.click("unknown  phrase");
         if provider == "offline" {
             q.finish(Failed(Failure::DictionaryMiss)).await;
@@ -427,7 +423,7 @@ async fn online_misses_preserve_text_and_reuse_cache_only_after_dictionary_looku
         writer
             .execute_batch("INSERT INTO entries VALUES ('GloselUnknown','','新词条')")
             .unwrap();
-        q.hotkey(WRAPPED, Entry("GloselUnknown\n新词条")).await;
+        q.hotkey(WRAPPED, Entry("新词条")).await;
         writer
             .execute_batch("UPDATE entries SET translation=x'ff' WHERE word='GloselUnknown'")
             .unwrap();

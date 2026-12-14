@@ -1,5 +1,6 @@
 use crate::startup::Service;
 use anyhow::{Result, bail};
+use glosel_core::dictionary::{DictionaryEntry, EntryKind};
 use glosel_core::{Failure, RequestId, Update};
 use gpui::{prelude::*, *};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -55,7 +56,7 @@ impl Source {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum BodyKind {
-    Entry,
+    Entry(EntryKind),
     Text,
 }
 
@@ -97,6 +98,8 @@ pub struct Popup {
     last_measurement: Rc<Cell<Option<Measurement>>>,
     revision: u64,
     text: String,
+    entry: Option<Box<DictionaryEntry>>,
+    original: Option<String>,
     scroll: ScrollHandle,
     anchor: Option<usize>,
     selection: Range<usize>,
@@ -160,6 +163,13 @@ impl Popup {
         self.begin(source);
     }
 
+    /// 普通译文隐藏原文。只保留本轮确认过的文本供手动朗读，复用窗口时清空。
+    pub(super) fn remember_original(&mut self, id: RequestId, original: &str) {
+        if self.id == Some(id) && !self.can_copy() {
+            self.original = Some(original.to_owned());
+        }
+    }
+
     fn begin(&mut self, source: Source) {
         *self = Self {
             id: self.id,
@@ -191,14 +201,17 @@ impl Popup {
         self.revision += 1;
         match update {
             Update::Reset => {
+                let original = self.original.take();
                 self.begin(self.source);
+                self.original = original;
                 self.mode = DisplayMode::Querying(BodyKind::Text);
             }
             Update::Chunk(text) => self.text.push_str(&text),
             Update::Dictionary(entry) => {
                 self.begin(Source::Dictionary);
-                self.mode = DisplayMode::Querying(BodyKind::Entry);
-                self.text = format_entry(&entry);
+                self.mode = DisplayMode::Querying(BodyKind::Entry(entry.kind()));
+                self.text = definitions(&entry);
+                self.entry = Some(entry);
             }
             Update::EmptySelection => {
                 self.begin(Source::Selection);
@@ -297,6 +310,8 @@ impl Render for Popup {
         let down = layout.clone();
         let copy_label = if self.copied {
             "已复制"
+        } else if self.selection.is_empty() && self.entry.is_some() {
+            "复制释义"
         } else if self.selection.is_empty() {
             "复制全文"
         } else {
@@ -362,13 +377,9 @@ impl Render for Popup {
                         .child(copy_label),
                 )
             });
-        let body = div()
-            .id("body")
-            .flex_1()
-            .min_h_0()
-            .overflow_y_scroll()
-            .track_scroll(&self.scroll)
-            .mt_3()
+        let definitions = div()
+            .w_full()
+            .flex_none()
             .when(self.can_copy(), |body| body.cursor_text())
             .on_mouse_down(
                 MouseButton::Left,
@@ -404,6 +415,24 @@ impl Render for Popup {
                 cx.listener(|this, _, _, _| this.anchor = None),
             )
             .child(styled);
+        // 保持滚动容器只有一个测量项，词头和音标参与排版但不参与正文选取。
+        let content = div()
+            .flex()
+            .flex_col()
+            .w_full()
+            .flex_none()
+            .when_some(self.entry.as_deref(), |content, entry| {
+                content.child(entry_heading(entry))
+            })
+            .child(definitions);
+        let body = div()
+            .id("body")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .track_scroll(&self.scroll)
+            .mt_3()
+            .child(content);
         let scroll = self.scroll.clone();
         let id = self.id;
         let revision = self.revision;
@@ -448,26 +477,69 @@ impl Render for Popup {
 #[cfg(test)]
 mod tests;
 
-fn format_entry(entry: &glosel_core::dictionary::DictionaryEntry) -> String {
-    let mut body = String::new();
-    for sense in &entry.senses {
-        if sense.meaning.trim().is_empty() {
-            continue;
-        }
-        if body.is_empty() {
-            body.push_str(&entry.headword);
-            if let Some(sound) = &entry.phonetics.general {
-                body.push_str(&format!("  /{sound}/"));
-            }
-        }
-        body.push('\n');
-        if let Some(pos) = &sense.part_of_speech {
-            body.push_str(pos);
-            body.push(' ');
-        }
-        body.push_str(&sense.meaning);
+fn definitions(entry: &DictionaryEntry) -> String {
+    entry
+        .senses
+        .iter()
+        .filter(|sense| !sense.meaning.trim().is_empty())
+        .map(|sense| match &sense.part_of_speech {
+            Some(pos) => format!("{pos} {}", sense.meaning),
+            None => sense.meaning.clone(),
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn word_details(entry: &DictionaryEntry) -> Vec<String> {
+    if entry.kind() != EntryKind::Word {
+        return Vec::new();
     }
-    body
+    let mut details = Vec::new();
+    if entry.lemmatized {
+        details.push(format!("原形  {}", entry.headword));
+    }
+    let sounds = &entry.phonetics;
+    if let Some(uk) = &sounds.british {
+        details.push(format!("英 /{uk}/"));
+    }
+    if let Some(us) = &sounds.american {
+        details.push(format!("美 /{us}/"));
+    }
+    if sounds.british.is_none()
+        && sounds.american.is_none()
+        && let Some(sound) = &sounds.general
+    {
+        details.push(format!("/{sound}/"));
+    }
+    if let Some(pos) = &entry.part_of_speech {
+        details.push(pos.clone());
+    }
+    details
+}
+
+fn entry_heading(entry: &DictionaryEntry) -> Div {
+    let word = entry.kind() == EntryKind::Word;
+    let heading = div().flex().flex_col().w_full().mb_2().gap_1().child(
+        div()
+            .w_full()
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(rgb(0x103f36))
+            .text_size(px(if word { 22. } else { 18. }))
+            .line_height(px(if word { 30. } else { 26. }))
+            .child(entry.original.trim().to_owned()),
+    );
+    let details = word_details(entry);
+    heading.when(!details.is_empty(), |heading| {
+        heading.child(
+            div()
+                .flex()
+                .flex_wrap()
+                .gap_3()
+                .text_sm()
+                .text_color(rgb(0x526963))
+                .children(details.into_iter().map(|item| div().child(item))),
+        )
+    })
 }
 
 #[cfg(test)]

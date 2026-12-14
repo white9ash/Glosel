@@ -97,7 +97,7 @@ async fn both_entries_share_success_and_cooldown_without_cross_service_retries()
         q.click(WRAPPED);
         q.finish(Paused(paused)).await;
         q.click("ran");
-        q.finish(Entry("run  /rʌn/\n跑")).await;
+        q.finish(Entry("跑")).await;
         q.hotkey(PARAGRAPH, Cached("段落")).await;
         elapse(seconds).await;
         servers.assert_idle().await;
