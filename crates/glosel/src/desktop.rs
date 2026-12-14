@@ -138,6 +138,22 @@ pub fn run() -> Result<()> {
             return services::run(&mode);
         }
         RunMode::CheckDictionary => return query::check_dictionary(),
+        RunMode::CheckVocabulary => {
+            let directory = glosel_platform::config_dir().context("无法定位生词本目录")?;
+            return Builder::new_current_thread().build()?.block_on(async move {
+                let book = glosel_core::vocabulary::Vocabulary::open(directory).await?;
+                let status = book.status().await;
+                book.close().await?;
+                let status = status?;
+                tracing::info!(
+                    version = status.version,
+                    count = status.count,
+                    read_only = status.read_only,
+                    "生词本检查通过"
+                );
+                Ok(())
+            });
+        }
         RunMode::DictionaryUpdate {
             ref location,
             check,

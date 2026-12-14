@@ -12,3 +12,5 @@ serde = { version = "1", features = ["derive"] }
 toml = "1.2"
 # 复用 reqwest 已锁定的跨平台 URL 解析器，离线校验兼容服务的端点。
 url = "2.5"
+# 生词本工作线程使用与词典相同的 SQLite 版本，各平台随包构建，无需系统安装。
+rusqlite = { version = "0.44", features = ["bundled"] }

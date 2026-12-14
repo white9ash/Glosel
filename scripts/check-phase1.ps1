@@ -75,6 +75,12 @@ $required = [ordered]@{
     '旧配置与显式入口不转交' = 'desktop::work::queries::combinations::b10_legacy_disabled_and_explicit_modes_never_forward_after_failure'
     '多服务复制授权' = 'desktop::work::upload::b10_ordered_services_do_not_expand_copy_upload_permissions'
     'Google 转交与限流边界' = 'desktop::work::queries::combinations::b12_google_can_forward_to_ai_but_limits_block_even_a_warm_backup'
+    '生词本结构迁移回滚' = 'vocabulary::store::tests::b14_migration_rolls_back_schema_version_and_data'
+    '生词本去重与坏记录' = 'vocabulary::store::tests::b14_import_preserves_first_per_kind_and_counts_rejections'
+    '生词本批量写入回滚' = 'vocabulary::store::tests::b14_storage_error_rolls_back_the_entire_batch'
+    '生词本重启与词库隔离' = 'b14_snapshots_survive_dictionary_replacement_and_restart'
+    '生词本只读保护' = 'b14_read_only_allows_lookup_but_rejects_writes_and_migration'
+    '生词本按需自检' = 'b14_check_command_reports_counts_without_reading_settings_or_printing_content'
 }
 
 $offline = $env:CARGO_NET_OFFLINE

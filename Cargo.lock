@@ -1496,6 +1496,7 @@ name = "glosel-core"
 version = "0.1.0"
 dependencies = [
  "regex",
+ "rusqlite",
  "serde",
  "thiserror",
  "tokio",

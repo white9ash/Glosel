@@ -18,6 +18,7 @@ pub enum RunMode {
     CheckWindow,
     CheckUia,
     CheckDictionary,
+    CheckVocabulary,
     DictionaryUpdate { location: String, check: bool },
     CheckGoogle(Provider),
     CheckEnglish,
@@ -43,6 +44,7 @@ impl RunMode {
             ["--check-uia"] => CheckUia,
             ["--dictionary"] => Service(Offline),
             ["--check-dictionary"] => CheckDictionary,
+            ["--check-vocabulary"] => CheckVocabulary,
             [
                 flag @ ("--check-dictionary-update" | "--update-dictionary"),
                 location,
@@ -80,7 +82,7 @@ impl RunMode {
                 Copy(CopyMode::Edit((*exe).into()), !tail.is_empty())
             }
             _ => bail!(
-                "用法 glosel [--init-config | --check-config | --credential-target 服务ID | --check-credentials | --check-service 服务ID | --dictionary | --check-dictionary | --check-dictionary-update 来源 | --update-dictionary 来源 | --google-web | --check-google-web | --check-google-web-en | --check-google-web-window | --google | --check-google | --demo | --measure | --measure-long | --check-uia | --check-window | --copy-edge-pdf [--check] | --copy-vscode [--check] | --copy-edit 应用.exe [--check]]"
+                "用法 glosel [--init-config | --check-config | --credential-target 服务ID | --check-credentials | --check-service 服务ID | --dictionary | --check-dictionary | --check-vocabulary | --check-dictionary-update 来源 | --update-dictionary 来源 | --google-web | --check-google-web | --check-google-web-en | --check-google-web-window | --google | --check-google | --demo | --measure | --measure-long | --check-uia | --check-window | --copy-edge-pdf [--check] | --copy-vscode [--check] | --copy-edit 应用.exe [--check]]"
             ),
         })
     }
@@ -94,6 +96,7 @@ impl RunMode {
                 | Self::CheckCredentials
                 | Self::CheckService(_)
                 | Self::CheckDictionary
+                | Self::CheckVocabulary
                 | Self::DictionaryUpdate { .. }
                 | Self::CheckGoogle(_)
                 | Self::CheckEnglish
@@ -551,7 +554,7 @@ selection='deny'
                 .plan(settings())
                 .is_err()
         );
-        for cmd in ["--init-config", "--check-config"] {
+        for cmd in ["--init-config", "--check-config", "--check-vocabulary"] {
             assert!(!RunMode::parse(&[cmd.into()]).unwrap().uses_tray());
             assert!(RunMode::parse(&[cmd.into(), "--google".into()]).is_err());
         }

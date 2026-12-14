@@ -264,7 +264,7 @@ impl Popup {
                 });
                 self.access = access;
                 self.mode = DisplayMode::Querying(BodyKind::Entry(entry.kind()));
-                self.text = definitions(&entry);
+                self.text = entry.definitions();
                 self.entry = Some(entry);
             }
             Update::EmptySelection => {
@@ -558,19 +558,6 @@ impl Render for Popup {
 
 #[cfg(test)]
 mod tests;
-
-fn definitions(entry: &DictionaryEntry) -> String {
-    entry
-        .senses
-        .iter()
-        .filter(|sense| !sense.meaning.trim().is_empty())
-        .map(|sense| match &sense.part_of_speech {
-            Some(pos) => format!("{pos} {}", sense.meaning),
-            None => sense.meaning.clone(),
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
-}
 
 fn word_details(entry: &DictionaryEntry) -> Vec<String> {
     if entry.kind() != EntryKind::Word {

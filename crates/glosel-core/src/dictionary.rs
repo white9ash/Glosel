@@ -2,7 +2,8 @@
 use std::fmt;
 
 /// 以实际命中的词头确定弹窗类型。
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum EntryKind {
     /// 单词或缩写。
     Word,
@@ -59,6 +60,19 @@ pub struct DictionaryEntry {
 }
 
 impl DictionaryEntry {
+    /// 按词典顺序拼接非空释义，弹窗与生词本快照共用这一份正文。
+    pub fn definitions(&self) -> String {
+        self.senses
+            .iter()
+            .filter(|sense| !sense.meaning.trim().is_empty())
+            .map(|sense| match &sense.part_of_speech {
+                Some(pos) => format!("{pos} {}", sense.meaning),
+                None => sense.meaning.clone(),
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
     /// 按实际词头分型，避免把精确命中的驼峰专名误作短语。
     pub fn kind(&self) -> EntryKind {
         if self.headword.contains(char::is_whitespace) {

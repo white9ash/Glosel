@@ -5,6 +5,7 @@ pub mod filter;
 pub mod interaction;
 pub mod speech;
 pub mod text;
+pub mod vocabulary;
 use std::{future::Future, time::Duration};
 use thiserror::Error;
 use tokio::sync::mpsc::UnboundedSender;

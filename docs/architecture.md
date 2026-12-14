@@ -81,7 +81,7 @@ Google 与 AI 复用[内存 LRU](../crates/glosel-engine/src/cache.rs)，每个�
 | --- | --- |
 | 用户设置 | TOML，默认存储在系统标准应用数据目录。便携模式使用程序所在目录 |
 | API Key | Windows 凭据管理器，通过平台接口访问。配置仅保存引用。便携模式迁移到其他设备时需重新配置 |
-| 生词本 | SQLite + rusqlite，独立持久化用户主动收藏的单词、短语、释义和收藏时间，支持 CSV 与 JSON |
+| 生词本 | `glosel-core` 复用词典的 bundled rusqlite，独立线程通过有界队列串行操作 `vocabulary.sqlite`。按需迁移，类型与规范化原文联合唯一，读写不依赖词库。见[数据约定](vocabulary.md) |
 | ECDICT | 构建阶段提取查询所需字段，生成独立的精简 SQLite 文件。首次引导按需下载，后续可手动更新 |
 | 翻译与音频 | 有容量上限的内存 LRU 缓存，退出清空，不建立翻译历史 |
 
