@@ -50,6 +50,8 @@ $required = [ordered]@{
     '系统语音口音' = 'speech::tests::match_the_requested_accent_or_original_language_only'
     '音频缓存淘汰' = 'speech::cache::tests::cache_limits_count_and_bytes_and_refreshes_recency'
     '连续朗读取消' = 'popup::speech::tests::cancellation_stops_current_and_only_the_latest_queued_request_is_played'
+    '多服务配置' = 'b10_order_is_explicit_and_round_trips_without_secrets'
+    '配置检查脱敏' = 'b10_check_config_reports_counts_without_contacting_or_exposing_services'
 }
 
 $offline = $env:CARGO_NET_OFFLINE

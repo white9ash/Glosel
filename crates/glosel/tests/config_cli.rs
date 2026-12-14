@@ -92,6 +92,53 @@ allow_copy_upload=true
 }
 
 #[test]
+fn b10_check_config_reports_counts_without_contacting_or_exposing_services() {
+    let profile = Profile::new();
+    let dir = profile.path().join("Glosel");
+    fs::create_dir(&dir).unwrap();
+    let file = dir.join("config.toml");
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    for (order, provider, pending) in [
+        ("'primary','google-cloud'", "Offline", 2),
+        ("'google-web','primary'", "GoogleWeb", 1),
+        ("'google-cloud','primary'", "GoogleCloud", 1),
+        ("'primary','primary'", "", 0),
+    ] {
+        let text = format!(
+            r#"version=1
+translation.order=[{order}]
+[[translation.openai]]
+id='primary'
+base_url='http://{}/PRIVATE-endpoint'
+model='PRIVATE-model'
+system_prompt='PRIVATE-prompt'
+"#,
+            listener.local_addr().unwrap()
+        );
+        fs::write(&file, &text).unwrap();
+        let output = profile.run().arg("--check-config").output().unwrap();
+        let logs = [output.stderr, output.stdout].concat();
+        let logs = String::from_utf8_lossy(&logs);
+        assert!(!logs.contains("PRIVATE") && !logs.contains("127.0.0.1"));
+        if provider.is_empty() {
+            assert!(!output.status.success());
+            assert!(logs.contains("translation.order 第 2 项重复"));
+        } else {
+            assert!(output.status.success());
+            assert!(logs.contains(&format!("provider={provider}")));
+            assert!(logs.contains("enabled_services=2"));
+            assert!(logs.contains(&format!("pending_services={pending}")));
+        }
+        assert_eq!(fs::read_to_string(&file).unwrap(), text);
+        assert_eq!(
+            listener.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+    }
+}
+
+#[test]
 fn config_commands_are_isolated_and_redacted() {
     let profile = Profile::new();
     let path = profile.path().join("Glosel/config.toml");

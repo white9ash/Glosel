@@ -10,3 +10,5 @@ tokio.workspace = true
 thiserror.workspace = true
 serde = { version = "1", features = ["derive"] }
 toml = "1.2"
+# 复用 reqwest 已锁定的跨平台 URL 解析器，离线校验兼容服务的端点。
+url = "2.5"

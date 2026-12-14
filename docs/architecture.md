@@ -61,7 +61,9 @@ P1-6.3 的[弹窗鼠标处理](../crates/glosel-platform/src/desktop/popup/input
 
 [Google 适配器](google-translation.md)由 glosel-engine 封装。`Access::Web` 使用固定域名的 HTTPS GET 请求，不携带凭据。查询串含原文，禁止输出完整 URL 和网络错误对象。`Access::Cloud` 必须持有用户个人密钥，向独立的 Cloud v2 端点提交 JSON。仅 Cloud 模式经 glosel-platform 读取专属 Windows 普通凭据。新增 BYOK 服务使用独立凭据名称，禁止共用认证头。两种模式均在完整解析后提交译文。GPUI 区分取词、等待、译文和失败。当前一次只挂载显式选择的一个服务，不自动改送其他接口。
 
-纯词典和两种 Google 常驻模式在取词工作线程按需打开并复用只读 ECDICT 连接。界面核验手动取词的请求 ID、2 秒时限与前台焦点后，才把查询放回同一个容量为 1 的工作队列。查询返回后再核对编号和目标。命中以 `Update::Dictionary` 展示并结束请求。纯词典模式未命中、文件无法打开或查询出错时截止。在线模式未安装可选库或正常未命中才交给所选适配器。当前未接入 Collins。
+[多服务配置](../crates/glosel-core/src/config/translation.rs)在配置解析时校验服务定义与启用顺序，复用锁定的跨平台 `url` 解析器规范化端点，不做 DNS 查询。`Config::services()` 提供有序候选，`Config::provider()` 描述当前单服务入口可装配的首项。AI 首位时仅查本地词典，不跳到下一项，复制结果仍受原有外发权限约束。配置文件不保存密钥。
+
+纯词典和两种 Google 常驻模式在取词工作线程按需打开并复用只读 ECDICT 连接。界面核验手动取词的请求 ID、2 秒时限与前台焦点后，才把查询放回同一个容量为 1 的工作队列。查询返回后再核对编号和目标。命中以 `Update::Dictionary` 展示并结束请求。纯词典模式未命中、文件无法打开或查询出错时截止。在线模式未安装可选库或正常未命中才交给所选适配器。Collins 仅支持单独启用的本机回环模拟。
 
 [服务可用性](translation-availability.md)由每个 Google 实例独立维护。同一实例的克隆共用互斥锁，在锁内按缓存、暂停、请求的顺序执行。只记完整成功结果，异常返回后更新等待时间。丢弃 Future 释放锁，无后台唤醒任务。`Session` 只对临时故障检查下一候选，`Google::allows_fallback` 拒绝跨模式转交和直接重用同一实例。现有常驻入口仅提供一个候选。
 

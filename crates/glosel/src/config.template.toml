@@ -20,6 +20,18 @@ provider = "offline"
 # 无结果或失败仍可向 Google 发送原文。默认关闭，详见 README。
 # collins_loopback_port = 8765
 
+# 多服务示例。先注释上方 provider，再取消以下各行的注释。
+# order 从左到右启用服务。当前只运行首位 Google，AI 首位时仅查本地词典。
+# 不要在地址、模型或提示词中放入密钥。检查配置不会连接服务。
+# order = ["local-ai", "google-web"]
+#
+# [[translation.openai]]
+# id = "local-ai"
+# base_url = "http://127.0.0.1:8080/v1"
+# model = "example-model"
+# system_prompt = "请将用户提供的原文翻译为简体中文，只输出译文。"
+# stream = true
+
 # 去掉下列行的注释并换成实际的绝对路径，可以禁用该应用的取词。
 # [[apps]]
 # path = 'C:\Example\Editor\Code.exe'

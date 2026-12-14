@@ -165,6 +165,17 @@ pub fn run() -> Result<()> {
     if matches!(mode, RunMode::Resident)
         && let Some(config) = &config
     {
+        match config.services().next() {
+            Some(glosel_core::config::TranslationService::OpenAi(_)) => {
+                tracing::warn!(
+                    "首选 AI 服务尚未接入，本次仅查本地词典。可用 --check-config 核对服务配置"
+                );
+            }
+            Some(_) if config.services().nth(1).is_some() => {
+                tracing::warn!("当前只使用首选翻译服务，未启用自动回退");
+            }
+            _ => {}
+        }
         let copy_upload_rules = config.upload_rule_count();
         if copy_upload_rules > 0 {
             tracing::info!(

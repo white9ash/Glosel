@@ -58,7 +58,13 @@ impl Settings {
         let config = self
             .load()?
             .context("未找到 config.toml，可用 --init-config 生成离线模板")?;
-        tracing::info!(provider = ?config.provider(), copy_upload_rules = config.upload_rule_count(), "配置校验通过，未连接服务");
+        let enabled_services = config.services().count();
+        let pending_services = enabled_services
+            - usize::from(config.provider() != glosel_core::config::Provider::Offline);
+        tracing::info!(provider = ?config.provider(), enabled_services, pending_services, copy_upload_rules = config.upload_rule_count(), "配置校验通过，未连接服务");
+        if pending_services > 0 {
+            tracing::warn!("当前仅运行首位 Google 服务，AI 首位时仅查本地词典，未启用自动回退");
+        }
         Ok(())
     }
 

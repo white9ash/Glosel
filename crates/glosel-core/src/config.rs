@@ -3,6 +3,10 @@ use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use thiserror::Error;
 
+mod translation;
+use translation::Translation;
+pub use translation::{OpenAiService, TranslationService};
+
 /// 无参数启动时选用的查询服务。
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
@@ -61,13 +65,6 @@ struct Capture {
     copy_enabled: bool,
 }
 
-#[derive(Default, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields, default)]
-struct Translation {
-    provider: Provider,
-    collins_loopback_port: Option<std::num::NonZeroU16>,
-}
-
 #[derive(Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 struct Rule {
@@ -115,6 +112,18 @@ pub enum ConfigError {
     /// 无效或重复的进程文件名。
     #[error("icon.excluded_apps 第 {0} 项需为不重复的 .exe 文件名")]
     Exclusion(usize),
+    /// 新旧两种服务选择方式不能同时指定。
+    #[error("translation.provider 和 translation.order 只能设置一项")]
+    TranslationConflict,
+    /// 顺序中只允许已定义的服务或内置的 Google 服务。
+    #[error("translation.order 第 {0} 项没有对应的服务，请检查名称，纯离线请使用空列表")]
+    UnknownService(usize),
+    /// 不允许对同一服务重复请求。
+    #[error("translation.order 第 {0} 项重复，每个服务只能启用一次")]
+    DuplicateService(usize),
+    /// 仅保留服务定义的序号和固定字段说明。
+    #[error("translation.openai 第 {0} 项的 {1}")]
+    OpenAi(usize, &'static str),
     /// 无效的本地绝对路径或冲突规则。
     #[error("apps 第 {0} 项 path 需为不重复的盘符绝对路径，且以 .exe 结尾")]
     Path(usize),
@@ -181,7 +190,7 @@ impl Config {
     /// 解析 UTF-8 配置，任何无效项均使整份配置失效。
     pub fn parse(input: &str) -> Result<Self, ConfigError> {
         let input = input.strip_prefix('\u{feff}').unwrap_or(input);
-        let file: File = toml::from_str(input).map_err(|err| {
+        let mut file: File = toml::from_str(input).map_err(|err| {
             let offset = err.span().map_or(0, |span| span.start.min(input.len()));
             ConfigError::Parse(
                 1 + input.as_bytes()[..offset]
@@ -193,6 +202,7 @@ impl Config {
         if file.version != 1 {
             return Err(ConfigError::Version);
         }
+        file.translation.validate()?;
         let mut excluded = HashSet::new();
         for (i, name) in file.icon.excluded_apps.iter().enumerate() {
             if !valid_executable(name) || !excluded.insert(name.to_lowercase()) {
@@ -231,9 +241,18 @@ impl Config {
         toml::to_string_pretty(&self.file).map_err(|_| ConfigError::Encode)
     }
 
-    /// 取得本次启动选择的服务。
+    /// 按配置顺序列出显式启用的普通翻译候选，不检查凭据或发出请求。
+    pub fn services(&self) -> impl Iterator<Item = TranslationService<'_>> {
+        self.file.translation.services()
+    }
+
+    /// 当前单服务运行时只装配首项。尚未接入的 AI 首项保持本地，禁止越过它转交原文。
     pub fn provider(&self) -> Provider {
-        self.file.translation.provider
+        match self.services().next() {
+            Some(TranslationService::GoogleWeb) => Provider::GoogleWeb,
+            Some(TranslationService::GoogleCloud) => Provider::GoogleCloud,
+            Some(TranslationService::OpenAi(_)) | None => Provider::Offline,
+        }
     }
 
     /// 仅用于明确启用的本机模拟词典，不配置时不增加任何请求。

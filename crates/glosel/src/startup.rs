@@ -396,6 +396,66 @@ selection='deny'
     }
 
     #[test]
+    fn b10_only_the_first_supported_position_can_start_and_overrides_stay_isolated() {
+        use Provider::*;
+        let settings = |order: &str| {
+            Some(
+                Config::parse(&format!(
+                    r#"version=1
+selection.copy_enabled=true
+translation.order=[{order}]
+[[translation.openai]]
+id="local"
+base_url="http://127.0.0.1:8080/v1"
+model="example"
+[[apps]]
+path="C:/Editor.exe"
+copy="edit"
+allow_copy_upload=true
+"#
+                ))
+                .unwrap(),
+            )
+        };
+        for (order, expected) in [
+            ("'local','google-cloud'", Offline),
+            ("'google-web','local','google-cloud'", GoogleWeb),
+            ("'google-cloud','google-web'", GoogleCloud),
+            ("", Offline),
+        ] {
+            let config = settings(order);
+            assert_eq!(
+                config.as_ref().unwrap().upload_rule_count(),
+                usize::from(expected != Offline)
+            );
+            let plan = RunMode::Resident.plan(config).unwrap();
+            assert_eq!(plan.service, Some(expected));
+            let service = plan
+                .assemble(|| {
+                    assert_eq!(expected, GoogleCloud);
+                    Ok("fixture".into())
+                })
+                .unwrap();
+            assert!(match service {
+                Service::Dictionary => expected == Offline,
+                Service::Google(engine, None) =>
+                    expected != Offline && engine.is_web() == (expected == GoogleWeb),
+                _ => false,
+            });
+        }
+        for provider in [Offline, GoogleWeb] {
+            let plan = RunMode::Service(provider)
+                .plan(settings("'google-cloud','local'"))
+                .unwrap();
+            assert_eq!(plan.service, Some(provider));
+            assert!(
+                plan.assemble(|| panic!("显式入口不得读取 Cloud 凭据"))
+                    .is_ok()
+            );
+        }
+    }
+
+    #[test]
     fn config_never_expands_explicit_modes() {
         fn settings() -> Option<Config> {
             Some(

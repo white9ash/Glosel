@@ -55,6 +55,31 @@ cargo run --locked --release -p glosel
 
 **升级提醒**　P1-4.4 起，已有的 `allow_copy_upload = true` 在重启后会生效。选择在线服务时，符合[外发条件](docs/safe-copy.md#复制结果联网)的复制结果在词典未命中或未安装时可能发往 Google。网页服务的 URL 含原文，Cloud 可能计费。可先用 `--check-config` 查看符合条件的规则数。只允许复制、本地查词时保留 `false`，该字段不影响 UIA。详见[配置字段](docs/phase-1.md#toml-配置)。
 
+### 多服务配置
+
+已有单服务配置可原样保留。使用多服务时，删除或注释 `[translation]` 里的 `provider`，用 `order` 从左到右指定启用顺序。下面是独立的最小示例，合并到现有文件时保留一份 `version` 和一个 `[translation]`。
+
+```toml
+version = 1
+
+[translation]
+order = ["local-ai", "google-web"]
+
+[[translation.openai]]
+id = "local-ai"
+base_url = "http://127.0.0.1:8080/v1"
+model = "example-model"
+system_prompt = "请将用户提供的原文翻译为简体中文，只输出译文。"
+stream = true
+```
+
+**当前运行范围**　P2-3.1 只接入配置校验和首项选择。首项是 `google-web` 或 `google-cloud` 时沿用原服务。示例首项是 AI，当前只查本地词典，不会跳到后面的 Google。AI 请求和自动回退尚未开放。显式命令仍只使用指定的服务。
+
+- `order = []` 表示纯离线。只定义服务不会启用它，未列入顺序的服务保留配置。禁止重复名称、未定义引用和混用 `provider` 与 `order`。
+- 每个兼容服务单独写一段 `[[translation.openai]]`。必填 `id`、`base_url` 和 `model`。标识使用小写英文字母、数字、短横线或下划线，避开三个内置名称。模型名不能含空白。省略 `system_prompt` 时使用示例中的中文提示词，省略 `stream` 时默认关闭。
+- 地址使用 HTTPS，本机回环 IP 或 `localhost` 可用 HTTP。填写 API 根地址，保留必要的版本路径。地址不可包含用户信息、查询参数或片段。相同地址与模型的组合不可重复。不要把密钥放进任何字段。
+- 用 `--check-config` 查看当前可装配的 `provider`、已列入顺序的数量 `enabled_services` 和当前不会运行的数量 `pending_services`。该命令不测试连接、不检查密钥、不修改配置。
+
 ### 本地英文单词和短语
 
 已有 [ECDICT 精简库](docs/source-acceptance.md)时，可先运行 `.\target\release\glosel.exe --check-dictionary` 检查词库，再运行 `.\target\release\glosel.exe --dictionary`。选中英文单词或短语按 **Alt + Q**。未命中或词库异常时显示提示，不联网、不读取密钥。此模式不提供整句翻译。
