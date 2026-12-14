@@ -2,6 +2,8 @@
 
 Windows 划词翻译工具。选中文字后左击「译」或按翻译快捷键（默认 **Alt + Q**）查询，按 **Esc** 收起。支持本地英文词典、免密钥 Google 网页翻译、自备密钥的 Google Cloud Basic v2 和 [OpenAI 兼容服务](#多服务配置)。
 
+**[Phase 2 验收进度](docs/phase-2-acceptance.md)**　生词本、设置、托盘、Windows 系统语音和多服务翻译已接入。离线回归覆盖 B01–B21 的自动化部分，B22 已记录本地词库和回环事件耗时。新版桌面焦点、登录启动项、热键、设备实听和常驻资源仍待验证。可按[任务清单](docs/phase-2-tasks.md)复测。
+
 **MVP 已完成 Windows 11 x64 单屏 125% 本机验收，可在已验证范围内试用。** 记事本双入口真实翻译通过。Chrome、Edge、Word 和 PDF 的结果见[应用矩阵](docs/phase-1-tasks.md#p1-72-跨应用桌面验收矩阵)。VS Code 受限模式下两次读取均为空，Edge PDF 有部分选区无法确认。Windows 10、不同 DPI 多屏和真实 Cloud 仍待验证。[移交报告](docs/phase-1-acceptance.md)汇总 A01–A14、构建哈希和复测条件。
 
 **首次使用**　无参数启动且没有配置时显示首次引导。选择仅本地词典、Google 网页翻译或 Google Cloud。默认离线，模拟复制关闭。可选本机 ECDICT 包目录，或跳过安装。仓库不附带词库。在线服务的原文发送范围和费用见[本地配置](#本地配置)。
@@ -218,7 +220,7 @@ cargo fetch --locked --target x86_64-pc-windows-msvc
 ./scripts/check-phase1.ps1
 ```
 
-脚本检查格式、Clippy 和工作区测试，随后复核 Phase 0 和 MVP 归档。测试仅使用本机回环服务和模拟凭据。桌面、系统剪贴板与外部词库专项默认跳过，按各项说明单独运行。
+脚本检查格式、Clippy 和工作区测试，逐项核对 B01–B21 的离线代表用例，并复核 Phase 0 和 MVP 归档。测试仅使用本机回环服务和模拟凭据。桌面、系统剪贴板与外部词库专项默认跳过，按各项说明单独运行。
 
 只复核 MVP 数据可运行 `./scripts/check-mvp.ps1`。它读取 [55 条桌面记录](docs/phase-1-desktop.csv)和[性能归档](docs/phase-1-performance.md)，无需 Rust、联网或真实词库。A14 的三组查询后空闲平均专用工作集为 36.17–38.40 MB。分钟级采样未覆盖全天运行。
 
@@ -226,7 +228,7 @@ cargo fetch --locked --target x86_64-pc-windows-msvc
 
 **[Phase 0 总体验收](docs/phase-0-acceptance.md)** 汇总四项原型的结果、版本、限制和 MVP 复测项。用 PowerShell 7.2 及以上运行 `./scripts/check-phase0.ps1`，可离线核对四项归档。该命令不启动桌面程序，不请求在线服务。
 
-**[P0-3 翻译与数据源验收](docs/source-acceptance.md)** 已验证 ECDICT 本地建库、查询及本机中文语音合成。运行 `./scripts/check-p03.ps1` 可离线复算 1,210 次查询。英文单词查询已接入主程序，语音仍为独立探针。
+**[P0-3 翻译与数据源验收](docs/source-acceptance.md)** 已验证 ECDICT 本地建库、查询及本机中文语音合成。运行 `./scripts/check-p03.ps1` 可离线复算 1,210 次查询。英文单词查询已接入主程序，Windows 系统朗读已接入，探针可独立检查合成。
 
 **[P0-3.1 默认翻译选型](docs/default-translation.md)** 记录 Cloud 选型及离线模型对照。`./scripts/test-google-translation.ps1` 默认仅测模拟响应，`./scripts/check-p031.ps1` 离线复算独立英译中模型的性能数据。
 
