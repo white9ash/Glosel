@@ -60,6 +60,8 @@ $required = [ordered]@{
     '异常断流' = 'openai::tests::b11_truncated_http_body_preserves_only_provisional_output'
     '整段流超时' = 'openai::tests::b11_slow_stream_does_not_extend_request_deadline'
     '增量交付与取消' = 'openai::tests::b11_session_delivers_before_eof_and_cancels_pending_read'
+    '尝试编号隔离' = 'b12_only_newer_resets_switch_attempts_and_stale_events_cannot_finish'
+    '回退条件与去重' = 'b12_only_transient_failures_can_advance_to_distinct_authorized_services'
 }
 
 $offline = $env:CARGO_NET_OFFLINE

@@ -144,7 +144,7 @@ async fn online_selection_to_popup_keeps_badge_out_of_copy_and_rejects_stale_res
     assert!(popup.google_badge());
     assert!(
         session
-            .take_update(Event(old, Update::Chunk("迟到".into())))
+            .take_update(Event::local(old, Update::Chunk("迟到".into())))
             .is_none()
     );
     assert_eq!(popup.copy_text(), Some("这是一支笔。"));
@@ -403,12 +403,12 @@ fn failed_stream_is_replaced_and_late_events_cannot_repaint() {
     let a = session.begin();
     let b = session.begin();
     for event in [
-        Event(b, Update::Reset),
-        Event(b, Update::Chunk("残片".into())),
-        Event(b, Update::End(Err(Failure::Timeout))),
-        Event(a, Update::Reset),
-        Event(a, Update::Chunk("旧结果".into())),
-        Event(b, Update::Chunk("迟到片段".into())),
+        Event::local(b, Update::Reset),
+        Event::local(b, Update::Chunk("残片".into())),
+        Event::local(b, Update::End(Err(Failure::Timeout))),
+        Event::local(a, Update::Reset),
+        Event::local(a, Update::Chunk("旧结果".into())),
+        Event::local(b, Update::Chunk("迟到片段".into())),
     ] {
         if let Some(update) = session.take_update(event) {
             popup.apply(update);
@@ -426,7 +426,7 @@ fn failed_stream_is_replaced_and_late_events_cannot_repaint() {
         Update::Chunk("结果".into()),
         Update::End(Ok(())),
     ] {
-        popup.apply(session.take_update(Event(c, update)).unwrap());
+        popup.apply(session.take_update(Event::local(c, update)).unwrap());
     }
     assert_eq!(popup.copy_text(), Some("新结果"));
 }

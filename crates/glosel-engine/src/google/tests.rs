@@ -1,6 +1,6 @@
 use super::*;
 mod recovery;
-use glosel_core::{Event, PauseReason, Session, Update};
+use glosel_core::{PauseReason, Session, Update};
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
     net::{TcpListener, TcpStream},
@@ -581,9 +581,9 @@ async fn stalled_response_hits_session_deadline() {
         let _socket = receive(&listener, "wait").await;
         elapse(LIMIT.as_secs()).await;
         assert_eq!(rx.recv().await.unwrap().1, Update::Reset);
-        let Event(current, update) = rx.recv().await.unwrap();
-        assert_eq!(current, id);
-        assert_eq!(update, Update::End(Err(Failure::Timeout)));
+        let event = rx.recv().await.unwrap();
+        assert_eq!(event.0, id);
+        assert_eq!(event.1, Update::End(Err(Failure::Timeout)));
     })
     .await
     .unwrap();
@@ -625,7 +625,7 @@ async fn redirects_are_never_followed() {
             "",
         )
         .await;
-        assert_eq!(client.await.unwrap(), Err(Failure::Unavailable));
+        assert_eq!(client.await.unwrap(), Err(Failure::InvalidResponse));
     })
     .await
     .unwrap();

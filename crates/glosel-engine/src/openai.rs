@@ -34,6 +34,7 @@ async fn check(service: &OpenAiService, key: &str, limit: Duration) -> Result<()
 /// 绑定单个兼容服务的翻译器。仅在成功返回后才能使用完整译文。
 #[derive(Clone)]
 pub struct OpenAi {
+    id: String,
     client: Client,
     url: String,
     auth: HeaderValue,
@@ -76,6 +77,7 @@ impl OpenAi {
             .build()
             .map_err(|_| Failure::Unavailable)?;
         Ok(Self {
+            id: service.id().to_owned(),
             client,
             url: format!("{}/chat/completions", service.base_url()),
             auth,
@@ -105,15 +107,15 @@ impl OpenAi {
             413 => Err(Failure::TooLong),
             429 => Err(Failure::Quota),
             400..=499 => Err(Failure::InvalidRequest),
-            _ => Err(Failure::Unavailable),
+            500..=599 => Err(Failure::Unavailable),
+            _ => Err(Failure::InvalidResponse),
         }
     }
 }
 
 impl Translator for OpenAi {
-    fn allows_fallback(&self, _next: &Self) -> bool {
-        // 多服务转交需要调度层另行授权。
-        false
+    fn same_service(&self, other: &Self) -> bool {
+        self.id == other.id || (self.url == other.url && self.model == other.model)
     }
 
     async fn translate(

@@ -404,7 +404,7 @@ pub fn run() -> Result<()> {
                             None => continue,
                             Some(work::Delivery::Querying(id, anchor)) => {
                                 // 先于查库结果入队，与后续引擎事件共用编号检查。
-                                let _ = events.send(Event(id, Update::Reset));
+                                let _ = events.send(Event::local(id, Update::Reset));
                                 let Some(point) = anchor else { continue };
                                 (id, PopupTrigger::Query(source, Some(point)))
                             }

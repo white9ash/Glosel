@@ -160,7 +160,7 @@ async fn switching_closing_or_replacing_aborts_http_and_rejects_late_updates() {
                         Update::End(Ok(())),
                         Update::End(Err(Failure::Timeout)),
                     ] {
-                        q.consume(Event(old, update), None);
+                        q.consume(Event::local(old, update), None);
                     }
                     q.popup.assert_cleared();
                     assert_eq!(q.flow.popup_id(), None);
@@ -204,7 +204,7 @@ async fn switching_closing_or_replacing_aborts_http_and_rejects_late_updates() {
                     Update::End(Ok(())),
                     Update::End(Err(Failure::Network)),
                 ] {
-                    q.consume(Event(old, update), None);
+                    q.consume(Event::local(old, update), None);
                 }
                 assert_eq!(q.flow.popup_id(), Some(current));
                 q.popup.assert_result(Source::from(&q.service), "段落");

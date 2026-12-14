@@ -234,7 +234,7 @@ fn popup_interactions_preserve_query_and_external_input_closes_it() {
             assert!(ui.popup_id().is_none());
             assert!(
                 session
-                    .take_update(Event(id, Update::End(Ok(()))))
+                    .take_update(Event::local(id, Update::End(Ok(()))))
                     .is_none()
             );
             if outside == WM_LBUTTONDOWN {

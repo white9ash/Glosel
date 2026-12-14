@@ -67,11 +67,12 @@ pub(super) fn parse(bytes: &[u8]) -> Result<Translation, Failure> {
 pub(super) fn check_status(status: u16) -> Result<(), Failure> {
     match status {
         200 => Ok(()),
-        400 => Err(Failure::InvalidRequest),
         429 => Err(Failure::WebRateLimited),
         408 | 504 => Err(Failure::Timeout),
         413 | 414 => Err(Failure::TooLong),
-        _ => Err(Failure::WebUnavailable),
+        401 | 403 | 500..=599 => Err(Failure::WebUnavailable),
+        400..=499 => Err(Failure::InvalidRequest),
+        _ => Err(Failure::InvalidResponse),
     }
 }
 

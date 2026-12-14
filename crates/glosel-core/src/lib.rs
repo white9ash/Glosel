@@ -93,7 +93,12 @@ pub enum Failure {
 
 /// 引擎逐段输出，只有成功返回才表示流完整结束。
 pub trait Translator: Send + Sync + 'static {
-    /// 调用方只传入已获授权的候选项。引擎还能拒绝跨服务转交。
+    /// 判定同一服务的重复候选。没有持久身份的模拟引擎按各自位置区分。
+    fn same_service(&self, _other: &Self) -> bool {
+        false
+    }
+
+    /// 调用方只传入已获授权的候选项。已尝试的引擎均可否决跨服务转交。
     fn allows_fallback(&self, _next: &Self) -> bool {
         true
     }
@@ -138,8 +143,31 @@ impl Update {
     }
 }
 
-/// 跨线程事件。消费前必须向当前会话核对编号。
-pub struct Event(pub RequestId, pub Update);
+/// 当前请求中尝试的候选位置。与请求编号一起区分不同来源的片段。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct AttemptId(usize);
+
+impl AttemptId {
+    /// 在提交的候选列表中的下标，从零开始。列表不包含缺少凭据的服务。
+    pub fn index(self) -> usize {
+        self.0
+    }
+}
+
+/// 跨线程事件。消费前必须向当前会话核对请求和尝试编号。
+pub struct Event(pub RequestId, pub Update, Option<AttemptId>);
+
+impl Event {
+    /// 取词、词典及直接交付的本地结果不属于翻译尝试。
+    pub fn local(id: RequestId, update: Update) -> Self {
+        Self(id, update, None)
+    }
+
+    /// 翻译事件所属的候选。只在会话接受事件后使用。
+    pub fn attempt(&self) -> Option<AttemptId> {
+        self.2
+    }
+}
 
 // 本地事件排队后到界面消费前也要占用编号，防止同一选区再走在线路径。
 enum Submission {
@@ -153,6 +181,7 @@ enum Submission {
 pub struct Session {
     serial: u64,
     active: Option<(RequestId, Submission)>,
+    attempt: Option<AttemptId>,
 }
 
 impl Session {
@@ -188,8 +217,8 @@ impl Session {
             return false;
         }
         self.active = Some((id, Submission::Local));
-        if tx.send(Event(id, update)).is_err()
-            || (entry && tx.send(Event(id, Update::End(Ok(())))).is_err())
+        if tx.send(Event::local(id, update)).is_err()
+            || (entry && tx.send(Event::local(id, Update::End(Ok(())))).is_err())
         {
             self.close();
             return false;
@@ -199,8 +228,17 @@ impl Session {
 
     /// 在界面消费事件时校验一次请求编号。首个结束事件同时封存结果，
     /// 避免排队的重复结束、错误或流片段再改写已完成的界面。
-    pub fn take_update(&mut self, Event(id, update): Event) -> Option<Update> {
+    pub fn take_update(&mut self, Event(id, update, attempt): Event) -> Option<Update> {
         if !self.accepts(id) {
+            return None;
+        }
+        // 只有更靠后的 Reset 能切换来源。旧尝试的片段和结束事件不能重开或封存新结果。
+        if attempt.is_some() && matches!(update, Update::Reset) {
+            if attempt <= self.attempt {
+                return None;
+            }
+            self.attempt = attempt;
+        } else if attempt != self.attempt {
             return None;
         }
         if update.is_terminal() {
@@ -211,6 +249,7 @@ impl Session {
 
     /// 关闭时立即拒绝已经排队的旧结果，并主动取消后台工作。
     pub fn close(&mut self) {
+        self.attempt = None;
         if let Some((_, Submission::Running(task))) = self.active.take() {
             task.abort();
         }
@@ -259,23 +298,33 @@ impl Session {
                 hit = dictionary => hit,
             };
             if let Some(entry) = hit {
-                if tx.send(Event(id, Update::Dictionary(entry))).is_ok() {
-                    let _ = tx.send(Event(id, Update::End(Ok(()))));
+                if tx.send(Event::local(id, Update::Dictionary(entry))).is_ok() {
+                    let _ = tx.send(Event::local(id, Update::End(Ok(()))));
                 }
                 return;
             }
             let mut result = Err(Failure::Unavailable);
-            let mut engines = engines.into_iter().peekable();
-            while let Some(engine) = engines.next() {
-                // 在回退前给取消信号一次生效的机会。
+            let mut current = None;
+            for (index, engine) in engines.iter().enumerate() {
+                let previous = &engines[..index];
+                // 不跨越禁止转交的边界，也不能通过中间服务绕过先前的限制。
+                if previous
+                    .iter()
+                    .any(|prior| prior.same_service(engine) || !prior.allows_fallback(engine))
+                {
+                    break;
+                }
+                // 把切换前的调度点留给取消或替换请求。
                 tokio::task::yield_now().await;
-                if tx.send(Event(id, Update::Reset)).is_err() {
+                current = Some(AttemptId(index));
+                let send = |update| tx.send(Event(id, update, current));
+                if send(Update::Reset).is_err() {
                     return;
                 }
                 let mut received = false;
                 let attempt = engine.translate(&text, |chunk| {
                     received |= !chunk.trim().is_empty();
-                    let _ = tx.send(Event(id, Update::Chunk(chunk.to_owned())));
+                    let _ = send(Update::Chunk(chunk.to_owned()));
                 });
                 let outcome = tokio::select! {
                     biased;
@@ -285,31 +334,25 @@ impl Session {
                 result = match outcome {
                     Ok(language) if received => {
                         if let Some(language) = language {
-                            let _ = tx.send(Event(id, Update::Language(language)));
+                            let _ = send(Update::Language(language));
                         }
-                        result = Ok(());
-                        break;
+                        Ok(())
                     }
                     Ok(_) => Err(Failure::Interrupted),
                     Err(error) => Err(error),
                 };
-                // 仅对临时服务故障尝试已授权的下一项。输入、权限、暂停等错误到此结束。
                 if !matches!(
                     result,
                     Err(Failure::Timeout
                         | Failure::Interrupted
                         | Failure::Network
-                        | Failure::InvalidResponse
                         | Failure::Unavailable
                         | Failure::WebUnavailable)
-                ) || engines
-                    .peek()
-                    .is_some_and(|next| !engine.allows_fallback(next))
-                {
+                ) {
                     break;
                 }
             }
-            let _ = tx.send(Event(id, Update::End(result)));
+            let _ = tx.send(Event(id, Update::End(result), current));
         });
         self.active = Some((id, Submission::Running(task)));
         true
@@ -370,14 +413,14 @@ mod tests {
                 Update::Chunk("旧".into()),
                 Update::End(result),
             ] {
-                assert_eq!(session.take_update(Event(old, update)), None);
+                assert_eq!(session.take_update(Event::local(old, update)), None);
             }
             assert_eq!(
-                session.take_update(Event(current, Update::Reset)),
+                session.take_update(Event::local(current, Update::Reset)),
                 Some(Update::Reset)
             );
             assert_eq!(
-                session.take_update(Event(current, Update::End(result))),
+                session.take_update(Event::local(current, Update::End(result))),
                 Some(Update::End(result))
             );
             for update in [
@@ -386,7 +429,7 @@ mod tests {
                 Update::End(Ok(())),
                 Update::End(Err(Failure::Interrupted)),
             ] {
-                assert_eq!(session.take_update(Event(current, update)), None);
+                assert_eq!(session.take_update(Event::local(current, update)), None);
             }
         }
     }

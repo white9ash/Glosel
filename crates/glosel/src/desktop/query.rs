@@ -240,7 +240,7 @@ mod tests {
             assert!(!session.accepts(id));
             assert!(updates.is_empty());
             for late in [Update::Chunk("迟到".into()), Update::End(Ok(()))] {
-                assert!(session.take_update(Event(id, late)).is_none());
+                assert!(session.take_update(Event::local(id, late)).is_none());
             }
         }
     }

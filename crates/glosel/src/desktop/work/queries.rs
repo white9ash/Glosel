@@ -162,7 +162,7 @@ impl<'a> Queries<'a> {
         let Some(Delivery::Finished(id, _, access, result)) = self.step("") else {
             panic!("查询未完成")
         };
-        self.consume(Event(id, Update::Reset), Some(Update::Reset));
+        self.consume(Event::local(id, Update::Reset), Some(Update::Reset));
         self.popup
             .remember_query(id, access, result.as_ref().ok().and_then(Lookup::original));
         assert!(self.jobs.is_empty());

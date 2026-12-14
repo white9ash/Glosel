@@ -272,9 +272,13 @@ async fn read_body(response: reqwest::Response) -> Result<Vec<u8>, Failure> {
 }
 
 impl Translator for Google {
+    fn same_service(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.state, &other.state)
+    }
+
     fn allows_fallback(&self, next: &Self) -> bool {
         // 即使组装时误把两个模式放进同一队列，也不能互相转交或重复请求同一实例。
-        self.is_web() == next.is_web() && !Arc::ptr_eq(&self.state, &next.state)
+        self.is_web() == next.is_web() && !self.same_service(next)
     }
 
     async fn translate(
@@ -311,10 +315,11 @@ fn parse_cloud(status: StatusCode, bytes: &[u8]) -> Result<(String, String), Fai
             });
         }
         401 => return Err(Failure::Denied),
-        400 => return Err(Failure::InvalidRequest),
         408 | 504 => return Err(Failure::Timeout),
         413 => return Err(Failure::TooLong),
-        _ => return Err(Failure::Unavailable),
+        400..=499 => return Err(Failure::InvalidRequest),
+        500..=599 => return Err(Failure::Unavailable),
+        _ => return Err(Failure::InvalidResponse),
     }
     let root: Value = serde_json::from_slice(bytes).map_err(|_| Failure::InvalidResponse)?;
     let items = root["data"]["translations"]

@@ -158,7 +158,7 @@ async fn collins_cancel_drops_pending_socket_and_forbids_fallback() {
         );
         assert!(timeout(LIMIT, events.recv()).await.unwrap().is_none());
         q.consume(
-            Event(old, Update::Dictionary(crate::popup::sample_entry("迟到"))),
+            Event::local(old, Update::Dictionary(crate::popup::sample_entry("迟到"))),
             None,
         );
         servers.assert_idle().await;

@@ -143,10 +143,10 @@ fn replacement_hotkey_and_old_window_callback_have_independent_lifetimes() {
         Update::End(Ok(())),
         Update::End(Err(Failure::Network)),
     ] {
-        assert!(session.take_update(Event(first, update)).is_none());
+        assert!(session.take_update(Event::local(first, update)).is_none());
     }
     assert_eq!(
-        session.take_update(Event(second, Update::End(Ok(())))),
+        session.take_update(Event::local(second, Update::End(Ok(())))),
         Some(Update::End(Ok(())))
     );
     assert_eq!(state.popup_id(), Some(second));
@@ -177,7 +177,7 @@ fn esc_closes_the_visible_generation_even_after_a_terminal_event() {
         };
         assert!(state.finish_read(id, now));
         if let Some(end) = terminal {
-            assert!(session.take_update(Event(id, end)).is_some());
+            assert!(session.take_update(Event::local(id, end)).is_some());
             assert!(!session.accepts(id));
         }
         for input in [Input::<u8>::Key, Input::Away, Input::CancelIcon(id)] {
@@ -190,7 +190,7 @@ fn esc_closes_the_visible_generation_even_after_a_terminal_event() {
         assert_eq!(state.popup_id(), None);
         assert!(
             session
-                .take_update(Event(id, Update::Chunk("迟到".into())))
+                .take_update(Event::local(id, Update::Chunk("迟到".into())))
                 .is_none()
         );
         assert_eq!(state.apply(&mut session, esc), Action::Ignore);
@@ -234,7 +234,7 @@ fn timeout_and_external_close_allow_a_new_query() {
         assert_eq!(state.apply(&mut session, reason), Action::Clear);
         assert_eq!(state.popup_id(), None);
         assert_eq!(
-            session.take_update(Event(id, Update::Chunk("迟到".into()))),
+            session.take_update(Event::local(id, Update::Chunk("迟到".into()))),
             None
         );
     }

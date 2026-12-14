@@ -155,7 +155,7 @@ async fn b10_redirect_and_stalled_body_never_replay_a_key() {
         second.local_addr().unwrap()
     );
     for (reply, expected) in [
-        (redirect.as_str(), Failure::Unavailable),
+        (redirect.as_str(), Failure::InvalidResponse),
         (
             "HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n{",
             Failure::Timeout,
