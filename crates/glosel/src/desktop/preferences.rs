@@ -1,5 +1,6 @@
 //! 设置草稿与正在运行的服务隔离。预览后冻结表单，保存和连接测试使用同一配置快照。
 mod form;
+mod shortcuts;
 use super::{dictionary_update, field::Field, services};
 use crate::settings::Settings;
 use anyhow::{Context as _, Result, bail};
@@ -12,6 +13,7 @@ use tokio::runtime::Builder;
 
 pub(super) fn run() -> Result<()> {
     let settings = Settings::standard()?;
+    let autostart = glosel_platform::autostart_enabled().ok();
     let baseline = settings.source()?;
     let config = Config::parse(baseline.as_deref().unwrap_or("version=1"))?;
     gpui_platform::application()
@@ -42,6 +44,9 @@ pub(super) fn run() -> Result<()> {
                             "留空使用系统字体",
                             cx,
                         ),
+                        autostart,
+                        recorder: cx.focus_handle(),
+                        recording: None,
                         tab: Tab::Selection,
                         preview: None,
                         busy: false,
@@ -67,6 +72,7 @@ enum Tab {
     Translation,
     Dictionary,
     Appearance,
+    Shortcuts,
 }
 
 struct Preferences {
@@ -74,6 +80,9 @@ struct Preferences {
     baseline: Option<String>,
     draft: Draft<Entity<Field>>,
     font: Entity<Field>,
+    recorder: FocusHandle,
+    recording: Option<shortcuts::Binding>,
+    autostart: Option<bool>,
     tab: Tab,
     preview: Option<Arc<Config>>,
     busy: bool,
@@ -109,6 +118,7 @@ impl Preferences {
         if self.busy {
             return;
         }
+        self.recording = None;
         match self.validate(cx) {
             Ok(config) => {
                 self.message = None;
@@ -131,6 +141,12 @@ impl Preferences {
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_spawn(async move {
+                    let previous = Config::parse(expected.as_deref().unwrap_or("version=1"))?;
+                    if let Err(key) =
+                        glosel_platform::check_hotkeys(previous.hotkeys(), config.hotkeys())
+                    {
+                        bail!("{key} 已被占用或系统不支持，未更改原配置");
+                    }
                     settings.apply(expected.as_deref(), &config, |target| {
                         target.read().context(
                             "请在 Windows 凭据管理器中配置新增服务的普通凭据，原配置未修改",
@@ -253,7 +269,7 @@ impl Preferences {
             "只调用首位 Google 服务，不转交其他服务。网页请求 URL 包含原文，Cloud 可能计费。"
         };
         let draft = config.draft();
-        section(p,).child(title("核对设置")).child(format!("外观　{}　{}　{} px",theme_name(draft.appearance.theme),if draft.appearance.font_family.is_empty() {"系统字体"}else{&draft.appearance.font_family},draft.appearance.font_size))
+        section(p,).child(title("核对设置")).child(shortcuts::describe(config.hotkeys())).child(format!("外观　{}　{}　{} px",theme_name(draft.appearance.theme),if draft.appearance.font_family.is_empty() {"系统字体"}else{&draft.appearance.font_family},draft.appearance.font_size))
             .child(format!("自动图标{}　排除 {} 个程序　应用规则 {} 条　模拟复制{}　允许复制外发 {} 条",
                 yes(draft.icon),draft.excluded.len(),draft.apps.len(),yes(draft.copy),config.upload_rule_count()))
             .children(draft.apps.iter().map(|app|div().text_xs().child(format!("{}　{}　复制 {:?}　外发{}",app.path,if app.deny {"禁止取词"}else{"UIA"},app.copy,yes(app.upload)))))
@@ -342,7 +358,7 @@ impl Render for Preferences {
         let content=match &self.preview {
             Some(config)=>self.summary(p,config,cx),
             None=>match self.tab {
-                Tab::Appearance=>self.appearance(p,cx),Tab::Selection=>self.selection(p,cx),
+                Tab::Shortcuts=>self.shortcuts(p,cx),Tab::Appearance=>self.appearance(p,cx),Tab::Selection=>self.selection(p,cx),
                 Tab::Translation=>self.translation(p,cx),
                 Tab::Dictionary=>section(p,).child(title("本机 ECDICT"))
                     .child("选择包含 manifest.json 与 ecdict-p03.sqlite 的目录。校验通过后启用新词库，不会改写收藏。此操作独立于配置保存。")
@@ -355,12 +371,14 @@ impl Render for Preferences {
                 (Tab::Translation, "translation", "翻译服务"),
                 (Tab::Dictionary, "dictionary", "词库"),
                 (Tab::Appearance, "appearance", "外观"),
+                (Tab::Shortcuts, "shortcuts", "快捷键与启动"),
             ]
             .into_iter()
             .map(|(tab, id, label)| {
                 button(p, id, label, self.tab == tab).on_click(cx.listener(
                     move |this, _, _, cx| {
                         if !this.busy {
+                            this.recording = None;
                             this.tab = tab;
                             this.message = None;
                             cx.notify();
@@ -370,6 +388,8 @@ impl Render for Preferences {
             }),
         );
         div()
+            .track_focus(&self.recorder)
+            .on_key_down(cx.listener(Self::record))
             .size_full()
             .flex()
             .flex_col()
@@ -399,6 +419,7 @@ impl Render for Preferences {
                             Tab::Translation => "translation-body",
                             Tab::Dictionary => "package-body",
                             Tab::Appearance => "appearance-body",
+                            Tab::Shortcuts => "shortcuts-body",
                         }
                     } else {
                         "review-body"

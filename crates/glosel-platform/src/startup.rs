@@ -37,20 +37,71 @@ fn startup_command(path: &Path) -> io::Result<String> {
     Ok(command)
 }
 
-/// 首次引导中用户明确保留勾选并保存后调用。只注册当前程序，遇到同名不同值时保留原项。
-pub fn enable_autostart() -> io::Result<()> {
-    let command = startup_command(&env::current_exe()?)?;
-    let key = windows_registry::CURRENT_USER
-        .create(r"Software\Microsoft\Windows\CurrentVersion\Run")
-        .map_err(|_| io::ErrorKind::PermissionDenied)?;
+const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+
+fn owns_autostart(actual: Option<&str>, expected: &str) -> io::Result<bool> {
+    match actual {
+        None => Ok(false),
+        Some(value) if value == expected => Ok(true),
+        Some(_) => Err(io::ErrorKind::AlreadyExists.into()),
+    }
+}
+fn registered(key: &windows_registry::Key, expected: &str) -> io::Result<bool> {
     match key.get_string("Glosel") {
-        Ok(current) if current == command => Ok(()),
-        Ok(_) => Err(io::ErrorKind::AlreadyExists.into()),
-        // 只有确定值不存在才新增。类型不符或无读取权限不能覆盖原值。
-        Err(err) if err.code().0 == 0x80070002_u32 as i32 => key
-            .set_string("Glosel", command)
-            .map_err(|_| io::ErrorKind::PermissionDenied.into()),
+        Ok(value) => owns_autostart(Some(&value), expected),
+        Err(err) if err.code().0 == 0x80070002_u32 as i32 => Ok(false),
         Err(_) => Err(io::ErrorKind::PermissionDenied.into()),
+    }
+}
+
+/// 只读检查本程序的当前用户登录启动项，不创建键值。
+pub fn autostart_enabled() -> io::Result<bool> {
+    let expected = startup_command(&env::current_exe()?)?;
+    match windows_registry::CURRENT_USER.open(RUN) {
+        Ok(key) => registered(&key, &expected),
+        Err(err) if err.code().0 == 0x80070002_u32 as i32 => Ok(false),
+        Err(_) => Err(io::ErrorKind::PermissionDenied.into()),
+    }
+}
+
+/// 仅在用户明确要求时切换。遇到同名不同值时不覆盖、不删除。
+pub fn set_autostart(enabled: bool) -> io::Result<()> {
+    let expected = startup_command(&env::current_exe()?)?;
+    if autostart_enabled()? == enabled {
+        return Ok(());
+    }
+    let key = if enabled {
+        windows_registry::CURRENT_USER.create(RUN)
+    } else {
+        windows_registry::CURRENT_USER
+            .options()
+            .read()
+            .write()
+            .open(RUN)
+    }
+    .map_err(|_| io::ErrorKind::PermissionDenied)?;
+    if registered(&key, &expected)? == enabled {
+        return Ok(());
+    }
+    if enabled {
+        key.set_string("Glosel", expected)
+    } else {
+        key.remove_value("Glosel")
+    }
+    .map_err(|_| io::ErrorKind::PermissionDenied.into())
+}
+
+/// 首次引导中用户保留勾选并保存后调用。
+pub fn enable_autostart() -> io::Result<()> {
+    set_autostart(true)
+}
+
+#[test]
+fn b19_unknown_startup_values_are_never_owned() {
+    assert!(!owns_autostart(None, "ours").unwrap());
+    assert!(owns_autostart(Some("ours"), "ours").unwrap());
+    for actual in ["other", "ours --extra", ""] {
+        assert!(owns_autostart(Some(actual), "ours").is_err());
     }
 }
 

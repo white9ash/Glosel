@@ -4,6 +4,8 @@ use std::collections::{HashMap, HashSet};
 use thiserror::Error;
 
 mod appearance;
+mod hotkeys;
+pub use hotkeys::{Hotkeys, Shortcut};
 pub mod draft;
 pub use appearance::{Appearance, Theme};
 mod translation;
@@ -86,6 +88,8 @@ struct File {
     version: u32,
     #[serde(default, skip_serializing_if = "Appearance::is_default")]
     appearance: Appearance,
+    #[serde(default, skip_serializing_if = "Hotkeys::is_default")]
+    hotkeys: Hotkeys,
     #[serde(default)]
     icon: Icon,
     #[serde(default)]
@@ -111,6 +115,12 @@ pub enum ConfigError {
     /// 字体或字号超出界面可用范围。
     #[error("appearance.font_family 需填写字体名或留空，font_size 应为 12 到 20 的整数")]
     Appearance,
+    /// 快捷键无法用支持的修饰键和主键表示。
+    #[error("快捷键需包含 Ctrl 或 Alt，可加 Shift，主键为一个英文字母或数字")]
+    Shortcut,
+    /// 两个入口不能占用同一按键。
+    #[error("翻译和生词本快捷键不能相同")]
+    DuplicateShortcut,
     /// 解析失败。仅使用字节位置计算行号。
     #[error("配置第 {0} 行附近存在语法、未知字段、缺失字段或值类型错误，请检查 version 和各项取值")]
     Parse(usize),
@@ -214,6 +224,7 @@ impl Config {
             return Err(ConfigError::Version);
         }
         file.appearance.validate()?;
+        file.hotkeys.validate()?;
         file.translation.validate()?;
         let mut excluded = HashSet::new();
         for (i, name) in file.icon.excluded_apps.iter().enumerate() {
@@ -251,6 +262,10 @@ impl Config {
     /// 所有窗口共用的外观偏好。
     pub fn appearance(&self) -> &Appearance {
         &self.file.appearance
+    }
+    /// 常驻进程的全局快捷键。
+    pub fn hotkeys(&self) -> Hotkeys {
+        self.file.hotkeys
     }
 
     /// 序列化已校验的配置。不会产生凭据字段。

@@ -14,13 +14,16 @@ pub mod speech;
 #[cfg(windows)]
 mod startup;
 #[cfg(windows)]
-pub use startup::{Instance, config_dir, enable_autostart, open_config_dir, publish_config};
+pub use startup::{
+    Instance, autostart_enabled, config_dir, enable_autostart, open_config_dir, publish_config,
+    set_autostart,
+};
 #[cfg(windows)]
 mod timing;
 #[cfg(windows)]
 pub use desktop::{
-    Command, Listening, PopupPlacement, Tray, WindowCheck, hide_popup, position_popup,
-    position_popup_at, show_icon,
+    Command, Listening, PopupPlacement, Tray, WindowCheck, check_hotkeys, hide_popup,
+    position_popup, position_popup_at, show_icon,
 };
 #[cfg(windows)]
 pub use selection::{Foreground, SelectionError, SelectionSnapshot, SelectionSource};

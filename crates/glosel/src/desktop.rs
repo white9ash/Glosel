@@ -238,7 +238,7 @@ fn start_session(
         if copy_upload_rules > 0 {
             tracing::info!(
                 copy_upload_rules,
-                "已启用部分应用的复制结果联网，Alt + Q 在词典未命中或未安装时可能发送选区"
+                "已启用部分应用的复制结果联网，翻译快捷键 在词典未命中或未安装时可能发送选区"
             );
         } else {
             tracing::info!("受限复制结果仅可本地查询");
@@ -247,6 +247,11 @@ fn start_session(
     if let Some(config) = &config {
         crate::theme::install(cx, config.appearance());
     }
+    let keys = config
+        .as_ref()
+        .filter(|_| matches!(mode, RunMode::Resident))
+        .map(|config| config.hotkeys())
+        .unwrap_or_default();
     let plan = mode.plan(config)?;
     let service = plan.assemble(glosel_platform::google_api_key)?;
     let status = service.status();
@@ -254,9 +259,9 @@ fn start_session(
     let check = matches!(mode, RunMode::CheckUia | RunMode::Copy(_, true));
     let web_window = matches!(mode, RunMode::WebWindow);
     let entry = if plan.listening == glosel_platform::Listening::Preview {
-        "左击「译」或按 Alt + Q"
+        format!("左击「译」或按 {}", keys.translate)
     } else {
-        "按 Alt + Q"
+        format!("按 {}", keys.translate)
     };
     let runtime = Builder::new_current_thread().enable_all().build()?;
     match &service {
@@ -285,7 +290,9 @@ fn start_session(
         ),
     }
     let (tx, commands) = async_channel::unbounded();
-    let tray = Arc::new(Tray::listen(tx.clone(), status, plan.listening).context("无法启动托盘")?);
+    let tray = Arc::new(
+        Tray::configured(tx.clone(), status, plan.listening, keys).context("无法启动托盘")?,
+    );
     // 工作线程不延长托盘和全局监听的寿命。退出后仍完成条件恢复并记录无正文警告。
     let notifier = Arc::downgrade(&tray);
     let handle = runtime.handle().clone();
@@ -343,7 +350,7 @@ fn start_session(
             let mut updates = updates::Updates::new(rx);
             let (measure_tx, measurements) = async_channel::bounded::<Measurement>(1);
             let mut popup: Option<PopupWindow> = None;
-            let mut icon = icon::IconWindow::default();
+            let mut icon = icon::IconWindow::default();let mut notebook=None;
             let mut count = 0;
             let mut created = 0;
             let mut sample_start = None;
@@ -367,6 +374,10 @@ fn start_session(
                                 if web_idle { continue; }
                                 anchor = Some(point);
                                 Input::Hotkey(target, at)
+                            }
+                            Ok(Command::Vocabulary)=>{
+                                if notebook::show(&mut notebook,cx).await.is_err(){tracing::warn!("无法打开生词本");}
+                                Input::Close
                             }
                             Ok(Command::OpenConfig) => {
                                 cx.background_executor().spawn(async {

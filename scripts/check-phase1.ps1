@@ -97,6 +97,9 @@ $required = [ordered]@{
     '设置保存失败保护' = 'settings::tests::b18_failed_credential_check_and_stale_editor_preserve_disk'
     '外观配置兼容' = 'config::appearance::tests::b20_appearance_defaults_round_trip_and_invalid_values_are_rejected'
     '主题配色' = 'theme::tests::b20_fixed_themes_override_system_and_keep_text_readable'
+    '快捷键默认值和配置校验' = 'config::hotkeys::tests::b19_unbound_book_and_duplicate_or_invalid_combinations'
+    '快捷键冲突保护' = 'desktop::b19_conflict_probes_only_new_shortcuts'
+    '登录启动项归属' = 'startup::b19_unknown_startup_values_are_never_owned'
 }
 
 $offline = $env:CARGO_NET_OFFLINE

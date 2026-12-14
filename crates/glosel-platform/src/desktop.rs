@@ -2,6 +2,7 @@ use super::Foreground;
 use async_channel::Sender;
 use glosel_core::{
     RequestId,
+    config::{Hotkeys, Shortcut},
     interaction::{Anchor, Input},
 };
 mod icon;
@@ -16,7 +17,8 @@ use windows_sys::Win32::{
     Foundation::HWND,
     UI::{
         Input::KeyboardAndMouse::{
-            MOD_ALT, MOD_NOREPEAT, RegisterHotKey, UnregisterHotKey, VK_ESCAPE,
+            MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, RegisterHotKey, UnregisterHotKey,
+            VK_ESCAPE,
         },
         Shell::{
             DefSubclassProc, NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_NOSOUND, NIIF_WARNING,
@@ -33,6 +35,63 @@ const SHELL_CALLBACK: u32 = WM_APP + 4;
 const CLIPBOARD_WARNING: u32 = WM_APP + 5;
 const SELECT: i32 = 1;
 const DISMISS: i32 = 2;
+const BOOK: i32 = 3;
+
+fn register(hwnd: HWND, id: i32, key: Shortcut) -> bool {
+    let (ctrl, alt, shift, key) = key.parts();
+    let mut flags = MOD_NOREPEAT;
+    if ctrl {
+        flags |= MOD_CONTROL;
+    }
+    if alt {
+        flags |= MOD_ALT;
+    }
+    if shift {
+        flags |= MOD_SHIFT;
+    }
+    // SAFETY: 仅在窗口所属线程传入该窗口，空句柄表示当前线程。
+    unsafe { RegisterHotKey(hwnd, id, flags, key.into()) != 0 }
+}
+
+/// 仅在保存时用当前工作线程短暂试注册新增组合。常驻窗口已有的绑定不受影响。
+pub fn check_hotkeys(old: Hotkeys, new: Hotkeys) -> Result<(), Shortcut> {
+    probe_changes(old, new, |key| {
+        if !register(null_mut(), SELECT, key) {
+            return false;
+        }
+        // SAFETY: 上一步在本线程成功注册，立即撤销相同的标识。
+        unsafe { UnregisterHotKey(null_mut(), SELECT) != 0 }
+    })
+}
+
+fn probe_changes(
+    old: Hotkeys,
+    new: Hotkeys,
+    mut available: impl FnMut(Shortcut) -> bool,
+) -> Result<(), Shortcut> {
+    new.additions(old)
+        .try_for_each(|key| if available(key) { Ok(()) } else { Err(key) })
+}
+
+#[test]
+fn b19_conflict_probes_only_new_shortcuts() {
+    let old = Hotkeys::default();
+    let book = Shortcut::new(true, true, false, "B").unwrap();
+    let next = Hotkeys {
+        vocabulary: Some(book),
+        ..old
+    };
+    let mut seen = Vec::new();
+    assert!(
+        probe_changes(old, next, |key| {
+            seen.push(key);
+            false
+        }) == Err(book)
+    );
+    assert!(seen == [book]);
+    assert!(probe_changes(next, old, |_| panic!("清除绑定不应注册")).is_ok());
+    assert!(probe_changes(old, old, |_| panic!("不应重新注册")).is_ok());
+}
 
 // 警告不接收任何选区、进程路径或剪贴板内容。系统通知关闭时仍可悬停查看提示。
 fn clipboard_warning(hwnd: HWND, tip: &str) -> NOTIFYICONDATAW {
@@ -85,6 +144,8 @@ pub enum Command {
     Input(Input<Foreground>),
     /// 左击托盘，打开可滚动的离线样例。
     Demo,
+    /// 打开或激活生词本。
+    Vocabulary,
     /// 测量脚本主动收起窗口。
     Close,
     /// 中键打开配置目录，不改变当前查询。
@@ -115,7 +176,7 @@ fn install_inputs<H>(
     if !hotkey {
         return Err(io::Error::new(
             io::ErrorKind::AddrInUse,
-            "Alt + Q 注册失败且划词图标不可用，请检查快捷键占用",
+            "翻译快捷键注册失败且划词图标不可用，请检查快捷键占用",
         ));
     }
     if mode == Listening::Off {
@@ -134,6 +195,16 @@ impl Tray {
 
     /// 监听和托盘共用无界控制通道。外部输入单独限流，保留退出和热键。
     pub fn listen(tx: Sender<Command>, status: &'static str, mode: Listening) -> io::Result<Self> {
+        Self::configured(tx, status, mode, Hotkeys::default())
+    }
+
+    /// 为常驻模式注册已验证的用户快捷键。生词本冲突不影响翻译。
+    pub fn configured(
+        tx: Sender<Command>,
+        status: &'static str,
+        mode: Listening,
+        keys: Hotkeys,
+    ) -> io::Result<Self> {
         if mode != Listening::Off && tx.capacity().is_some() {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -178,8 +249,7 @@ impl Tray {
                     DestroyWindow(hwnd);
                     return;
                 }
-                let hotkey =
-                    RegisterHotKey(hwnd, SELECT, MOD_ALT | MOD_NOREPEAT, u32::from(b'Q')) != 0;
+                let hotkey = register(hwnd, SELECT, keys.translate);
                 let hooks =
                     match install_inputs(mode, hotkey, |scope| Hooks::install(scope, tx.clone())) {
                         Ok(hooks) => hooks,
@@ -189,12 +259,17 @@ impl Tray {
                             return;
                         }
                     };
-                let entry = if hotkey {
-                    "Alt+Q 取词"
+                let book = keys.vocabulary.is_some_and(|key| register(hwnd, BOOK, key));
+                let mut entry = if hotkey {
+                    format!("{} 取词", keys.translate)
                 } else {
-                    tracing::warn!("Alt + Q 注册失败，仍可点击划词图标使用当前服务");
-                    "Alt+Q 不可用 · 可点击划词图标"
+                    tracing::warn!("翻译快捷键注册失败，仍可点击划词图标");
+                    format!("{} 不可用 · 可点击划词图标", keys.translate)
                 };
+                if keys.vocabulary.is_some() && !book {
+                    tracing::warn!("生词本快捷键注册失败，请在设置中更换组合");
+                    entry.push_str(" · 生词本快捷键不可用");
+                }
                 let tip =
                     format!("Glosel · {status} · {entry} · 左键示例 · 中键配置目录 · 右键退出");
                 for (slot, ch) in icon.szTip.iter_mut().take(127).zip(tip.encode_utf16()) {
@@ -202,7 +277,12 @@ impl Tray {
                 }
                 if Shell_NotifyIconW(NIM_ADD, &icon) == 0 {
                     let _ = ready.send(Err(io::Error::other("无法添加托盘图标")));
-                    UnregisterHotKey(hwnd, SELECT);
+                    if hotkey {
+                        UnregisterHotKey(hwnd, SELECT);
+                    }
+                    if book {
+                        UnregisterHotKey(hwnd, BOOK);
+                    }
                     DestroyWindow(hwnd);
                     return;
                 }
@@ -237,10 +317,18 @@ impl Tray {
                             }
                             ICON if msg.lParam as u32 == WM_MBUTTONUP => Command::OpenConfig,
                             ICON if msg.lParam as u32 == WM_RBUTTONUP => Command::Quit,
+                            WM_HOTKEY if msg.wParam == BOOK as usize && book => {
+                                Hooks::reset();
+                                Command::Vocabulary
+                            }
                             WM_HOTKEY if msg.wParam == SELECT as usize && hotkey => {
                                 Hooks::reset();
+                                let target = Foreground::capture();
+                                if target.process == std::process::id() {
+                                    continue;
+                                }
                                 Command::Hotkey(
-                                    Foreground::capture(),
+                                    target,
                                     std::time::Instant::now(),
                                     Anchor {
                                         x: msg.pt.x,
@@ -285,7 +373,12 @@ impl Tray {
                 }
                 drop(hooks);
                 Shell_NotifyIconW(NIM_DELETE, &icon);
-                UnregisterHotKey(hwnd, SELECT);
+                if hotkey {
+                    UnregisterHotKey(hwnd, SELECT);
+                }
+                if book {
+                    UnregisterHotKey(hwnd, BOOK);
+                }
                 UnregisterHotKey(hwnd, DISMISS);
                 DestroyWindow(hwnd);
             }

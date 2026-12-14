@@ -42,35 +42,12 @@ pub(super) fn run() -> Result<()> {
         .flatten()
         .map(|config| config.appearance().clone())
         .unwrap_or_default();
-    let directory = glosel_platform::config_dir()?;
-    let book = tokio::runtime::Builder::new_current_thread()
-        .build()?
-        .block_on(Vocabulary::open(directory))?;
+    let book = open_book()?;
     gpui_platform::application()
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(move |cx| {
             crate::theme::install(cx, &appearance);
-            let bounds = Bounds::centered(None, size(px(840.), px(560.)), cx);
-            let opening = cx.open_window(
-                WindowOptions {
-                    window_bounds: Some(WindowBounds::Windowed(bounds)),
-                    window_min_size: Some(size(px(640.), px(410.))),
-                    ..Default::default()
-                },
-                move |window, cx| {
-                    window.set_window_title("生词本 · Glosel");
-                    let entity = cx.new(|cx| Notebook::new(book, cx));
-                    let focus = entity.read(cx).search.read(cx).focus.clone();
-                    window.focus(&focus, cx);
-                    window.on_window_should_close(cx, |window, cx| {
-                        !window
-                            .root::<Notebook>()
-                            .flatten()
-                            .is_some_and(|entity| entity.read(cx).busy())
-                    });
-                    entity
-                },
-            );
+            let opening = open_window(book, cx);
             cx.spawn(async move |cx| {
                 if opening.await.is_err() {
                     tracing::error!("无法打开生词本窗口");
@@ -80,6 +57,62 @@ pub(super) fn run() -> Result<()> {
             .detach();
             cx.activate(true);
         });
+    Ok(())
+}
+
+fn open_book() -> Result<Vocabulary> {
+    let directory = glosel_platform::config_dir()?;
+    Ok(tokio::runtime::Builder::new_current_thread()
+        .build()?
+        .block_on(Vocabulary::open(directory))?)
+}
+
+fn open_window(book: Vocabulary, cx: &mut App) -> Task<Result<WindowHandle<Notebook>>> {
+    let bounds = Bounds::centered(None, size(px(840.), px(560.)), cx);
+    cx.open_window(
+        WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            window_min_size: Some(size(px(640.), px(410.))),
+            ..Default::default()
+        },
+        move |window, cx| {
+            window.set_window_title("生词本 · Glosel");
+            let entity = cx.new(|cx| Notebook::new(book, cx));
+            let focus = entity.read(cx).search.read(cx).focus.clone();
+            window.focus(&focus, cx);
+            window.on_window_should_close(cx, |window, cx| {
+                !window
+                    .root::<Notebook>()
+                    .flatten()
+                    .is_some_and(|entity| entity.read(cx).busy())
+            });
+            entity
+        },
+    )
+}
+
+pub(super) async fn show(
+    current: &mut Option<WindowHandle<Notebook>>,
+    cx: &mut AsyncApp,
+) -> Result<()> {
+    if let Some(window) = current
+        && window
+            .update(cx, |view, window, cx| {
+                window.activate_window();
+                if !view.busy() && view.results.confirm.is_none() {
+                    view.load(0, cx);
+                }
+            })
+            .is_ok()
+    {
+        return Ok(());
+    }
+    let book = cx
+        .background_executor()
+        .spawn(async { open_book() })
+        .await?;
+    *current = Some(cx.update(|cx| open_window(book, cx)).await?);
+    cx.update(|cx| cx.activate(true));
     Ok(())
 }
 
@@ -145,7 +178,7 @@ impl Results {
     }
 }
 
-struct Notebook {
+pub(super) struct Notebook {
     book: Arc<Vocabulary>,
     search: Entity<Field>,
     results: Results,

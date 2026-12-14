@@ -46,6 +46,8 @@ impl Default for Engine<String> {
 pub struct Draft<T> {
     /// 主题、字体与字号。
     pub appearance: super::Appearance,
+    /// 可录制的全局快捷键。
+    pub hotkeys: super::Hotkeys,
     /// 自动划词图标开关。
     pub icon: bool,
     /// 只禁用图标的程序文件名。
@@ -63,6 +65,8 @@ pub struct Draft<T> {
     // 原配置的回环测试设置不能因编辑其他字段而丢失或扩大。
     loopback: Option<std::num::NonZeroU16>,
     legacy: Option<Provider>,
+    // 未配置服务与显式空列表都表示离线，编辑无关字段时保留原表示。
+    explicit_order: bool,
 }
 
 impl Config {
@@ -72,6 +76,7 @@ impl Config {
         Draft {
             icon: file.icon.enabled,
             appearance: file.appearance.clone(),
+            hotkeys: file.hotkeys,
             excluded: file.icon.excluded_apps.clone(),
             copy: file.selection.copy_enabled,
             apps: file
@@ -100,6 +105,7 @@ impl Config {
                 .collect(),
             loopback: file.translation.collins_loopback_port,
             legacy: file.translation.provider,
+            explicit_order: file.translation.order.is_some(),
         }
     }
 }
@@ -110,10 +116,12 @@ impl<T> Draft<T> {
         Draft {
             icon: self.icon,
             appearance: self.appearance.clone(),
+            hotkeys: self.hotkeys,
             copy: self.copy,
             fallback: self.fallback,
             loopback: self.loopback,
             legacy: self.legacy,
+            explicit_order: self.explicit_order,
             excluded: self.excluded.iter().map(&mut field).collect(),
             order: self.order.iter().map(&mut field).collect(),
             apps: self
@@ -159,6 +167,7 @@ impl Draft<String> {
         let file = File {
             version: 1,
             appearance: self.appearance,
+            hotkeys: self.hotkeys,
             icon: Icon {
                 enabled: self.icon,
                 excluded_apps: self.excluded,
@@ -182,7 +191,8 @@ impl Draft<String> {
                 .collect(),
             translation: Translation {
                 provider,
-                order: provider.is_none().then_some(self.order),
+                order: (provider.is_none() && (self.explicit_order || !self.order.is_empty()))
+                    .then_some(self.order),
                 allow_fallback: self.fallback,
                 collins_loopback_port: self.loopback,
                 openai: self
