@@ -100,6 +100,8 @@ $required = [ordered]@{
     '快捷键默认值和配置校验' = 'config::hotkeys::tests::b19_unbound_book_and_duplicate_or_invalid_combinations'
     '快捷键冲突保护' = 'desktop::b19_conflict_probes_only_new_shortcuts'
     '登录启动项归属' = 'startup::b19_unknown_startup_values_are_never_owned'
+    '托盘菜单' = 'desktop::menu::b19_menu_order_toggle_and_cancel'
+    '托盘图标和权限' = 'settings::tests::b19_tray_toggle_preserves_exclusions_and_denials'
 }
 
 $offline = $env:CARGO_NET_OFFLINE

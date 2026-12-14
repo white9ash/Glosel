@@ -20,40 +20,7 @@ pub(super) fn run() -> Result<()> {
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(move |cx| {
             crate::theme::install(cx, config.appearance());
-            let bounds = Bounds::centered(None, size(px(810.), px(640.)), cx);
-            let opening = cx.open_window(
-                WindowOptions {
-                    window_bounds: Some(WindowBounds::Windowed(bounds)),
-                    window_min_size: Some(size(px(630.), px(410.))),
-                    ..Default::default()
-                },
-                move |window, cx| {
-                    window.set_window_title("设置 · Glosel");
-                    window.on_window_should_close(cx, |window, cx| {
-                        !window
-                            .root::<Preferences>()
-                            .flatten()
-                            .is_some_and(|entity| entity.read(cx).busy)
-                    });
-                    cx.new(|cx| Preferences {
-                        settings: Arc::new(settings),
-                        baseline,
-                        draft: config.draft().map(|s| Field::new(s.clone(), "请输入", cx)),
-                        font: Field::new(
-                            config.appearance().font_family.clone(),
-                            "留空使用系统字体",
-                            cx,
-                        ),
-                        autostart,
-                        recorder: cx.focus_handle(),
-                        recording: None,
-                        tab: Tab::Selection,
-                        preview: None,
-                        busy: false,
-                        message: None,
-                    })
-                },
-            );
+            let opening = open_window(settings, baseline, config, autostart, None, cx);
             cx.spawn(async move |cx| {
                 if opening.await.is_err() {
                     tracing::error!("无法打开设置窗口");
@@ -75,7 +42,111 @@ enum Tab {
     Shortcuts,
 }
 
-struct Preferences {
+fn open_window(
+    settings: Settings,
+    baseline: Option<String>,
+    config: Config,
+    autostart: Option<bool>,
+    notify: Option<async_channel::Sender<glosel_platform::Command>>,
+    cx: &mut App,
+) -> Task<Result<WindowHandle<Preferences>>> {
+    let bounds = Bounds::centered(None, size(px(810.), px(640.)), cx);
+    cx.open_window(
+        WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            window_min_size: Some(size(px(630.), px(410.))),
+            ..Default::default()
+        },
+        move |window, cx| {
+            let id = window.window_handle().window_id();
+            crate::theme::preview(cx, id, config.appearance());
+            window.set_window_title("设置 · Glosel");
+            window.on_window_should_close(cx, |window, cx| {
+                !window
+                    .root::<Preferences>()
+                    .flatten()
+                    .is_some_and(|entity| entity.read(cx).busy)
+            });
+            cx.new(|cx| Preferences {
+                window: id,
+                notify,
+                settings: Arc::new(settings),
+                baseline,
+                draft: config.draft().map(|s| Field::new(s.clone(), "请输入", cx)),
+                font: Field::new(
+                    config.appearance().font_family.clone(),
+                    "留空使用系统字体",
+                    cx,
+                ),
+                autostart,
+                recorder: cx.focus_handle(),
+                recording: None,
+                tab: Tab::Selection,
+                preview: None,
+                busy: false,
+                message: None,
+            })
+        },
+    )
+}
+
+pub(super) async fn show(
+    current: &mut Option<WindowHandle<Preferences>>,
+    tx: async_channel::Sender<glosel_platform::Command>,
+    cx: &mut AsyncApp,
+) -> Result<()> {
+    if let Some(window) = current
+        && window
+            .update(cx, |_, window, _| window.activate_window())
+            .is_ok()
+    {
+        return Ok(());
+    }
+    let (settings, baseline, config, autostart) = cx
+        .background_executor()
+        .spawn(async {
+            let settings = Settings::standard()?;
+            let baseline = settings.source()?.context("配置已移除")?;
+            let config = Config::parse(&baseline)?;
+            Ok::<_, anyhow::Error>((
+                settings,
+                baseline,
+                config,
+                glosel_platform::autostart_enabled().ok(),
+            ))
+        })
+        .await?;
+    *current = Some(
+        cx.update(|cx| open_window(settings, Some(baseline), config, autostart, Some(tx), cx))
+            .await?,
+    );
+    cx.update(|cx| cx.activate(true));
+    Ok(())
+}
+
+pub(super) async fn toggle(
+    current: Option<WindowHandle<Preferences>>,
+    enabled: bool,
+    cx: &mut AsyncApp,
+) -> Result<()> {
+    if current.is_some_and(|w| w.update(cx, |view, _, _| view.busy).unwrap_or(false)) {
+        bail!("设置正在保存");
+    }
+    let (before, after) = cx
+        .background_executor()
+        .spawn(async move { Settings::standard()?.change_icon(enabled) })
+        .await?;
+    if let Some(w) = current {
+        let _ = w.update(cx, |view, _, cx| {
+            view.sync_icon(&before, &after, enabled, cx)
+        });
+    }
+    Ok(())
+}
+
+pub(super) struct Preferences {
+    window: WindowId,
+    notify: Option<async_channel::Sender<glosel_platform::Command>>,
     settings: Arc<Settings>,
     baseline: Option<String>,
     draft: Draft<Entity<Field>>,
@@ -85,11 +156,26 @@ struct Preferences {
     autostart: Option<bool>,
     tab: Tab,
     preview: Option<Arc<Config>>,
-    busy: bool,
+    pub(super) busy: bool,
     message: Option<String>,
 }
 
 impl Preferences {
+    pub(super) fn sync_icon(
+        &mut self,
+        old: &str,
+        new: &str,
+        enabled: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if self.baseline.as_deref() == Some(old) {
+            self.draft.icon = enabled;
+            self.preview = None;
+            self.baseline = Some(new.to_owned());
+            self.message = Some("托盘已更新图标开关，其他修改尚未保存。".into());
+            cx.notify();
+        }
+    }
     fn validate(&self, cx: &App) -> Result<Config> {
         let mut composing = false;
         let mut draft = self.draft.map(|field| {
@@ -122,7 +208,7 @@ impl Preferences {
         match self.validate(cx) {
             Ok(config) => {
                 self.message = None;
-                crate::theme::install(cx, config.appearance());
+                crate::theme::preview(cx, self.window, config.appearance());
                 self.preview = Some(Arc::new(config));
             }
             Err(error) => self.message = Some(error.to_string()),
@@ -159,6 +245,10 @@ impl Preferences {
                 this.busy = false;
                 this.message = Some(match result {
                     Ok(text) => {
+                        if let Some(tx) = &this.notify {
+                            let _ =
+                                tx.try_send(glosel_platform::Command::IconSaved(this.draft.icon));
+                        }
                         this.baseline = Some(text);
                         this.preview = None;
                         "已保存。请退出并重新启动 Glosel，使配置生效。".to_owned()

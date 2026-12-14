@@ -149,6 +149,11 @@ impl RunMode {
             _ => CopyScope::Fixed(CopyMode::Off),
         };
         Ok(LaunchPlan {
+            icon: matches!(self, Self::Resident).then(|| {
+                std::sync::Arc::new(std::sync::atomic::AtomicBool::new(
+                    config.as_ref().is_some_and(Config::icon_enabled),
+                ))
+            }),
             listening: match self {
                 Self::Resident if config.as_ref().is_some_and(Config::icon_enabled) => {
                     Listening::Preview
@@ -179,6 +184,7 @@ enum CopyScope {
 }
 
 pub struct LaunchPlan {
+    pub(crate) icon: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     pub listening: Listening,
     config: Option<Config>,
     pub service: Option<Provider>,
@@ -215,12 +221,11 @@ impl Service {
 
 impl LaunchPlan {
     pub fn allow_preview(&self, path: Option<&str>) -> bool {
-        self.listening == Listening::Preview
-            && self
-                .config
-                .as_ref()
-                .and_then(|c| c.access(Trigger::Preview, path))
-                .is_some()
+        self.icon.as_ref().is_some_and(|switch| {
+            self.config.as_ref().is_some_and(|c| {
+                c.preview_allowed(path, switch.load(std::sync::atomic::Ordering::Acquire))
+            })
+        })
     }
 
     // 完整路径授权通过后，才把进程名交给平台核对经典 Edit 控件。

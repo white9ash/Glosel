@@ -7,6 +7,11 @@ use glosel_core::{
 };
 mod icon;
 mod listener;
+mod menu;
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
 mod popup;
 pub use icon::show_icon;
 use listener::Hooks;
@@ -28,6 +33,7 @@ use windows_sys::Win32::{
     },
 };
 
+const CHANGE_ICON: u32 = WM_APP + 6;
 const ICON: u32 = WM_APP + 1;
 const VISIBLE: u32 = WM_APP + 2;
 const EXIT: u32 = WM_APP + 3;
@@ -146,6 +152,14 @@ pub enum Command {
     Demo,
     /// 打开或激活生词本。
     Vocabulary,
+    /// 打开或激活设置。
+    Preferences,
+    /// 显示版本信息。
+    About,
+    /// 请求将图标开关保存到磁盘。
+    ToggleIcon(bool),
+    /// 设置窗口已经完成保存。
+    IconSaved(bool),
     /// 测量脚本主动收起窗口。
     Close,
     /// 中键打开配置目录，不改变当前查询。
@@ -157,6 +171,7 @@ pub enum Command {
 /// 独立的阻塞消息循环。释放时撤销热键和图标。
 pub struct Tray {
     window: isize,
+    enabled: Arc<AtomicBool>,
     visibility: mpsc::Sender<Option<RequestId>>,
     worker: Option<thread::JoinHandle<()>>,
 }
@@ -195,7 +210,7 @@ impl Tray {
 
     /// 监听和托盘共用无界控制通道。外部输入单独限流，保留退出和热键。
     pub fn listen(tx: Sender<Command>, status: &'static str, mode: Listening) -> io::Result<Self> {
-        Self::configured(tx, status, mode, Hotkeys::default())
+        Self::configured(tx, status, mode, Hotkeys::default(), false)
     }
 
     /// 为常驻模式注册已验证的用户快捷键。生词本冲突不影响翻译。
@@ -204,6 +219,7 @@ impl Tray {
         status: &'static str,
         mode: Listening,
         keys: Hotkeys,
+        resident: bool,
     ) -> io::Result<Self> {
         if mode != Listening::Off && tx.capacity().is_some() {
             return Err(io::Error::new(
@@ -212,21 +228,23 @@ impl Tray {
             ));
         }
         let (ready, rx) = mpsc::sync_channel(1);
+        let enabled = Arc::new(AtomicBool::new(mode == Listening::Preview));
+        let requested = enabled.clone();
         let (visibility, changes) = mpsc::channel();
         let worker = thread::Builder::new().name("tray".into()).spawn(move || {
             // SAFETY: 隐藏消息窗口由本线程独占。字符串以零结尾，系统图标为借用，
             // 通知结构和消息在调用期间有效，退出循环后在原线程清理句柄。
             unsafe {
                 let hwnd = CreateWindowExW(
-                    0,
+                    WS_EX_TOOLWINDOW,
                     windows_sys::core::w!("STATIC"),
                     null_mut(),
+                    WS_POPUP,
                     0,
                     0,
                     0,
                     0,
-                    0,
-                    HWND_MESSAGE,
+                    null_mut(),
                     null_mut(),
                     null_mut(),
                     null_mut(),
@@ -250,28 +268,33 @@ impl Tray {
                     return;
                 }
                 let hotkey = register(hwnd, SELECT, keys.translate);
-                let hooks =
-                    match install_inputs(mode, hotkey, |scope| Hooks::install(scope, tx.clone())) {
-                        Ok(hooks) => hooks,
-                        Err(error) => {
-                            let _ = ready.send(Err(error));
-                            DestroyWindow(hwnd);
-                            return;
-                        }
-                    };
+                let mut hooks = match install_inputs(mode, hotkey || resident, |scope| {
+                    Hooks::install(scope, tx.clone())
+                }) {
+                    Ok(hooks) => hooks,
+                    Err(error) => {
+                        let _ = ready.send(Err(error));
+                        DestroyWindow(hwnd);
+                        return;
+                    }
+                };
                 let book = keys.vocabulary.is_some_and(|key| register(hwnd, BOOK, key));
                 let mut entry = if hotkey {
                     format!("{} 取词", keys.translate)
                 } else {
-                    tracing::warn!("翻译快捷键注册失败，仍可点击划词图标");
-                    format!("{} 不可用 · 可点击划词图标", keys.translate)
+                    tracing::warn!("翻译快捷键注册失败，请换用其他组合");
+                    format!("{} 不可用", keys.translate)
                 };
                 if keys.vocabulary.is_some() && !book {
                     tracing::warn!("生词本快捷键注册失败，请在设置中更换组合");
                     entry.push_str(" · 生词本快捷键不可用");
                 }
-                let tip =
-                    format!("Glosel · {status} · {entry} · 左键示例 · 中键配置目录 · 右键退出");
+                let controls = if resident {
+                    "左键生词本 · 右键菜单"
+                } else {
+                    "左键示例 · 中键配置目录 · 右键退出"
+                };
+                let tip = format!("Glosel · {status} · {entry} · {controls}");
                 for (slot, ch) in icon.szTip.iter_mut().take(127).zip(tip.encode_utf16()) {
                     *slot = ch;
                 }
@@ -301,6 +324,19 @@ impl Tray {
                         }
                         let action = match msg.message {
                             EXIT => break,
+                            CHANGE_ICON if resident => {
+                                let next = requested.load(Ordering::Acquire);
+                                if let Some(listener) = hooks.as_mut() {
+                                    if listener.set_preview(next).is_err() {
+                                        tracing::warn!("无法更新划词监听，请重启应用");
+                                    }
+                                } else if next {
+                                    hooks = Hooks::install(Listening::Preview, tx.clone())
+                                        .map_err(|_| tracing::warn!("划词监听不可用"))
+                                        .ok();
+                                }
+                                continue;
+                            }
                             CLIPBOARD_WARNING => {
                                 if Shell_NotifyIconW(NIM_MODIFY, &clipboard_warning(hwnd, &tip))
                                     == 0
@@ -313,9 +349,22 @@ impl Tray {
                             }
                             ICON if msg.lParam as u32 == WM_LBUTTONUP => {
                                 Hooks::reset();
-                                Command::Demo
+                                if resident {
+                                    Command::Vocabulary
+                                } else {
+                                    Command::Demo
+                                }
                             }
                             ICON if msg.lParam as u32 == WM_MBUTTONUP => Command::OpenConfig,
+                            ICON if msg.lParam as u32 == WM_RBUTTONUP && resident => {
+                                Hooks::reset();
+                                let Some(action) =
+                                    menu::show(hwnd, requested.load(Ordering::Acquire))
+                                else {
+                                    continue;
+                                };
+                                action
+                            }
                             ICON if msg.lParam as u32 == WM_RBUTTONUP => Command::Quit,
                             WM_HOTKEY if msg.wParam == BOOK as usize && book => {
                                 Hooks::reset();
@@ -397,9 +446,19 @@ impl Tray {
         };
         Ok(Self {
             window,
+            enabled,
             visibility,
             worker: Some(worker),
         })
+    }
+
+    /// 文件成功发布后通知监听线程。状态通过原子变量传递，不信任系统消息的参数。
+    pub fn set_icon(&self, enabled: bool) {
+        self.enabled.store(enabled, Ordering::Release);
+        // SAFETY: 仅唤醒本实例的托盘窗口，不传递指针。
+        if unsafe { PostMessageW(self.window as HWND, CHANGE_ICON, 0, 0) } == 0 {
+            tracing::warn!("无法通知划词监听线程");
+        }
     }
 
     /// 随弹窗代次调整 Esc 的注册范围。已排队的关闭不能作用于新窗口。

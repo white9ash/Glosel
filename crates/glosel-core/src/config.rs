@@ -351,9 +351,24 @@ impl Config {
 
     /// 未知身份、拒绝规则或预览黑名单返回空。未列出的已知进程只允许 UIA。
     pub fn access(&self, trigger: Trigger, path: Option<&str>) -> Option<Access> {
+        self.access_with_icon(trigger, path, self.icon_enabled())
+    }
+
+    /// 托盘修改后的图标开关只替代启动时的开关，不改变应用排除或拒绝规则。
+    pub fn preview_allowed(&self, path: Option<&str>, enabled: bool) -> bool {
+        self.access_with_icon(Trigger::Preview, path, enabled)
+            .is_some()
+    }
+
+    fn access_with_icon(
+        &self,
+        trigger: Trigger,
+        path: Option<&str>,
+        enabled: bool,
+    ) -> Option<Access> {
         let key = normalized(path?)?;
         let preview = trigger == Trigger::Preview;
-        if preview && (!self.icon_enabled() || self.excluded.contains(key.rsplit('\\').next()?)) {
+        if preview && (!enabled || self.excluded.contains(key.rsplit('\\').next()?)) {
             return None;
         }
         let rule = self.paths.get(&key).map(|&index| &self.file.apps[index]);

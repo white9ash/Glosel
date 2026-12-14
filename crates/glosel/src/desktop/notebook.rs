@@ -208,7 +208,7 @@ impl Notebook {
         this
     }
 
-    fn busy(&self) -> bool {
+    pub(super) fn busy(&self) -> bool {
         self.deleting || self.exchanging
     }
 

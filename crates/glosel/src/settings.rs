@@ -101,6 +101,16 @@ impl Settings {
         Ok(text)
     }
 
+    /// 托盘仅改变图标开关，沿用设置窗口的乐观并发检查。
+    pub(crate) fn change_icon(&self, enabled: bool) -> Result<(String, String)> {
+        let before = self.source()?.context("配置已移除")?;
+        let mut draft = Config::parse(&before)?.draft();
+        draft.icon = enabled;
+        let next = draft.validate()?;
+        let after = self.apply(Some(&before), &next, |_| bail!("切换图标不能新增服务"))?;
+        Ok((before, after))
+    }
+
     pub fn initialize(&self) -> Result<()> {
         self.save(TEMPLATE, false)?;
         tracing::info!("已生成离线模板 {LOCATION}，重启后生效");
@@ -212,6 +222,33 @@ mod tests {
         let dir = Sandbox::new();
         let settings = Settings(dir.path().join("配置"));
         (dir, settings)
+    }
+
+    #[test]
+    fn b19_tray_toggle_preserves_exclusions_and_denials() {
+        let (_dir, settings) = sandbox();
+        let original = r#"version=1
+[icon]
+enabled=false
+excluded_apps=["skip.exe"]
+[[apps]]
+path='C:\deny.exe'
+selection="deny"
+[hotkeys]
+vocabulary="Ctrl+Alt+B"
+"#;
+        settings.save(original, false).unwrap();
+        let (before, after) = settings.change_icon(true).unwrap();
+        assert_eq!(before, original);
+        let saved = Config::parse(&after).unwrap();
+        assert!(saved.icon_enabled() && saved.hotkeys().vocabulary.is_some());
+        let config = Config::parse(original).unwrap();
+        assert!(config.preview_allowed(Some("C:/ok.exe"), true));
+        assert!(!config.preview_allowed(Some("C:/skip.exe"), true));
+        assert!(!config.preview_allowed(Some("C:/deny.exe"), true));
+        assert!(!saved.preview_allowed(Some("C:/ok.exe"), false));
+        settings.change_icon(false).unwrap();
+        assert!(settings.load().unwrap().unwrap() == config);
     }
 
     #[test]

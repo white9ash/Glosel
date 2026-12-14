@@ -24,7 +24,7 @@ impl Preferences {
                 button(p,("theme",i),super::theme_name(mode),a.theme==mode).on_click(cx.listener(move |this,_,_,cx|
                     this.edit(cx,|this,cx|{
                         this.draft.appearance.theme=mode;
-                        crate::theme::install(cx,&this.draft.appearance);
+                        crate::theme::preview(cx,this.window,&this.draft.appearance);
                     })))
             })))
             .child(line("字体名称",&self.font))
@@ -34,7 +34,7 @@ impl Preferences {
                     button(p,id,label,false).on_click(cx.listener(move|this,_,_,cx|this.edit(cx,|this,cx|{
                         let a=&mut this.draft.appearance;
                         a.font_size=a.font_size.saturating_add_signed(delta).clamp(12,20);
-                        crate::theme::install(cx,a);
+                        crate::theme::preview(cx,this.window,a);
                     })))
                 )))
             .child(div().bg(p.bg).rounded_md().p_3().text_base().child("Glosel · Good morning!　早上好！"))

@@ -11,6 +11,7 @@ mod icon;
 #[cfg(test)]
 mod loopback;
 mod notebook;
+mod notice;
 mod perf;
 #[cfg(test)]
 mod popup_check;
@@ -290,8 +291,10 @@ fn start_session(
         ),
     }
     let (tx, commands) = async_channel::unbounded();
+    let switch = plan.icon.clone();
     let tray = Arc::new(
-        Tray::configured(tx.clone(), status, plan.listening, keys).context("无法启动托盘")?,
+        Tray::configured(tx.clone(), status, plan.listening, keys, switch.is_some())
+            .context("无法启动托盘")?,
     );
     // 工作线程不延长托盘和全局监听的寿命。退出后仍完成条件恢复并记录无正文警告。
     let notifier = Arc::downgrade(&tray);
@@ -350,7 +353,10 @@ fn start_session(
             let mut updates = updates::Updates::new(rx);
             let (measure_tx, measurements) = async_channel::bounded::<Measurement>(1);
             let mut popup: Option<PopupWindow> = None;
-            let mut icon = icon::IconWindow::default();let mut notebook=None;
+            let mut icon = icon::IconWindow::default();
+            let mut notebook = None;
+            let mut preferences = None;
+            let mut notice = None;
             let mut count = 0;
             let mut created = 0;
             let mut sample_start = None;
@@ -375,8 +381,29 @@ fn start_session(
                                 anchor = Some(point);
                                 Input::Hotkey(target, at)
                             }
+                            Ok(Command::Preferences)=>{
+                                if preferences::show(&mut preferences,close_tx.clone(),cx).await.is_err(){
+                                    notice::show(&mut notice,"无法打开设置，请检查配置文件和读取权限。",cx).await;
+                                }
+                                Input::Close
+                            }
+                            Ok(Command::About)=>{
+                                notice::show(&mut notice,"Windows 划词翻译工具。选中文字后点击「译」或使用翻译快捷键，按 Esc 收起。左击托盘打开生词本，右击调整设置。",cx).await;
+                                Input::Close
+                            }
+                            Ok(Command::ToggleIcon(enabled)) | Ok(Command::IconSaved(enabled)) => {
+                                let Some(switch) = &switch else { continue };
+                                if matches!(command, Ok(Command::ToggleIcon(_)))
+                                    && preferences::toggle(preferences,enabled,cx).await.is_err() {
+                                    notice::show(&mut notice,"图标开关未更改，请检查配置文件和写入权限。",cx).await;
+                                    continue;
+                                }
+                                switch.store(enabled,std::sync::atomic::Ordering::Release);
+                                tray.set_icon(enabled);
+                                Input::Close
+                            }
                             Ok(Command::Vocabulary)=>{
-                                if notebook::show(&mut notebook,cx).await.is_err(){tracing::warn!("无法打开生词本");}
+                                if notebook::show(&mut notebook,cx).await.is_err(){notice::show(&mut notice,"无法打开生词本，请检查数据库和目录权限。",cx).await;}
                                 Input::Close
                             }
                             Ok(Command::OpenConfig) => {
@@ -385,6 +412,11 @@ fn start_session(
                                         tracing::warn!(r"无法打开 %APPDATA%\Glosel，请检查目录权限");
                                     }
                                 }).detach();
+                                continue;
+                            }
+                            Ok(Command::Quit) if preferences.is_some_and(|w| w.update(cx, |view, _, _| view.busy).unwrap_or(false))
+                                || notebook.is_some_and(|w| w.update(cx, |view, _, _| view.busy()).unwrap_or(false)) => {
+                                notice::show(&mut notice,"设置或生词本正在处理操作，请完成后再退出。",cx).await;
                                 continue;
                             }
                             Err(_) | Ok(Command::Quit) => break,

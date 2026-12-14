@@ -358,6 +358,31 @@ impl Hooks {
         Ok(hooks)
     }
 
+    pub(super) fn set_preview(&mut self, enabled: bool) -> io::Result<()> {
+        Self::reset();
+        // SAFETY: 在安装线程变更本对象的键盘钩子，撤销成功后立即清空句柄。
+        unsafe {
+            if enabled && self.keyboard.is_null() {
+                let module = GetModuleHandleW(null_mut());
+                if module.is_null() {
+                    return Err(io::Error::last_os_error());
+                }
+                self.keyboard = SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard), module, 0);
+                if self.keyboard.is_null() {
+                    return Err(io::Error::last_os_error());
+                }
+            }
+            with_listener(|listener| listener.preview = enabled);
+            if !enabled && !self.keyboard.is_null() {
+                if UnhookWindowsHookEx(self.keyboard) == 0 {
+                    return Err(io::Error::last_os_error());
+                }
+                self.keyboard = null_mut();
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn reset() {
         with_listener(|listener| {
             listener.gesture = Gesture::default();

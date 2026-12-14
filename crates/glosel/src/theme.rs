@@ -11,7 +11,17 @@ struct Style {
 }
 impl Global for Style {}
 
+struct Preview(gpui::WindowId, Style);
+impl Global for Preview {}
 pub(crate) fn install(cx: &mut App, appearance: &Appearance) {
+    let style = build(cx, appearance);
+    cx.set_global(style);
+}
+pub(crate) fn preview(cx: &mut App, window: gpui::WindowId, appearance: &Appearance) {
+    let style = build(cx, appearance);
+    cx.set_global(Preview(window, style));
+}
+fn build(cx: &App, appearance: &Appearance) -> Style {
     let family = if appearance.font_family.is_empty() {
         None
     } else {
@@ -20,15 +30,19 @@ pub(crate) fn install(cx: &mut App, appearance: &Appearance) {
             .into_iter()
             .find(|name| name.eq_ignore_ascii_case(&appearance.font_family))
     };
-    cx.set_global(Style {
+    Style {
         mode: appearance.theme,
         family: family.map(Into::into).unwrap_or_else(|| SYSTEM_FONT.into()),
         size: appearance.font_size,
-    });
+    }
 }
 
 pub(crate) fn resolve(window: &mut Window, cx: &App) -> (Palette, SharedString) {
-    let style = cx.try_global::<Style>();
+    let style = cx
+        .try_global::<Preview>()
+        .filter(|v| v.0 == window.window_handle().window_id())
+        .map(|v| &v.1)
+        .or_else(|| cx.try_global::<Style>());
     window.set_rem_size(px(style.map_or(16, |s| s.size) as f32));
     (
         Palette::new(style.map_or(Theme::System, |s| s.mode), window.appearance()),
