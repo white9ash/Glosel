@@ -16,6 +16,9 @@ copy_enabled = false
 # offline 只查本地 ECDICT。google-web 的请求 URL 包含原文。
 # google-cloud 使用 Windows 普通凭据 Glosel/GoogleTranslation/v2，可能计费。
 provider = "offline"
+# 仅联测使用。无参常驻且启用 Google 时，先向受信任的本机端口发送未命中的词或短语。
+# 无结果或失败仍可向 Google 发送原文。默认关闭，详见 README。
+# collins_loopback_port = 8765
 
 # 去掉下列行的注释并换成实际的绝对路径，可以禁用该应用的取词。
 # [[apps]]

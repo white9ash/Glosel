@@ -223,12 +223,44 @@ impl Session {
         runtime: &Handle,
         tx: UnboundedSender<Event>,
     ) -> bool {
+        self.submit_query(
+            id,
+            source,
+            std::future::ready(None),
+            (engines, limit),
+            runtime,
+            tx,
+        )
+    }
+
+    /// 同一个编号和取消句柄覆盖可选的在线词典和普通翻译。词典任务由适配器限制时长。
+    pub fn submit_query(
+        &mut self,
+        id: RequestId,
+        source: &str,
+        dictionary: impl Future<Output = Option<Box<dictionary::DictionaryEntry>>> + Send + 'static,
+        translation: (Vec<impl Translator>, Duration),
+        runtime: &Handle,
+        tx: UnboundedSender<Event>,
+    ) -> bool {
+        let (engines, limit) = translation;
         let text = source.trim();
         if !self.pending(id) || text.is_empty() {
             return false;
         }
         let text = text.to_owned();
         let task = runtime.spawn(async move {
+            let hit = tokio::select! {
+                biased;
+                _ = tx.closed() => return,
+                hit = dictionary => hit,
+            };
+            if let Some(entry) = hit {
+                if tx.send(Event(id, Update::Dictionary(entry))).is_ok() {
+                    let _ = tx.send(Event(id, Update::End(Ok(()))));
+                }
+                return;
+            }
             let mut result = Err(Failure::Unavailable);
             let mut engines = engines.into_iter().peekable();
             while let Some(engine) = engines.next() {

@@ -15,6 +15,8 @@ pub enum EntryKind {
 pub enum DictionarySource {
     /// 本机精简词库。
     Ecdict,
+    /// 开发用本机回环服务，不代表真实 Collins 数据。
+    CollinsLoopback,
 }
 
 /// 各音标独立可缺省，不根据通用音标推断口音。

@@ -47,7 +47,7 @@ cargo run --locked --release -p glosel
 | `google-web` | 本地未命中时可请求 Google 网页翻译，原文进入 URL |
 | `google-cloud` | 本地未命中时可使用个人 Cloud 凭据请求翻译，可能计费 |
 
-常驻启动时只装配一个服务，不发送测试翻译。显式参数 `--dictionary`、`--google-web` 或 `--google` 只覆盖本次服务选择，仍遵守应用拒绝规则。离线与网页模式不读取凭据。Cloud 在启动时读取一次 Windows 普通凭据 `Glosel/GoogleTranslation/v2`，缺失或格式无效时提示[配置方法](docs/google-translation.md)并退出，不会切换到网页服务。
+常驻启动时只装配一个普通翻译服务，不发送测试翻译。显式参数 `--dictionary`、`--google-web` 或 `--google` 只覆盖本次服务选择，仍遵守应用拒绝规则。离线与网页模式不读取凭据。Cloud 在启动时读取一次 Windows 普通凭据 `Glosel/GoogleTranslation/v2`，缺失或格式无效时提示[配置方法](docs/google-translation.md)并退出，不会切换到网页服务。
 
 有配置且无参数启动时，`[icon]` 下的 `enabled` 默认开启。自动预览仅走 UIA，候选暂存在内存，不查词典、不模拟复制、不请求翻译。设为 `false` 或把程序文件名加入 `excluded_apps` 可禁用全部或指定程序的预览，重启后生效。无配置或显式指定 `--dictionary`、`--google-web`、`--google` 时也只按快捷键取词。上述常驻模式都支持外部点击、滚动或切窗收起弹窗。
 
@@ -61,7 +61,13 @@ cargo run --locked --release -p glosel
 
 图标与快捷键共用[文本分类规则](docs/phase-2-tasks.md#p2-12-文本分类与-b02-离线验证)。英语单词和最多 5 词的短语候选查本地词典，先精确匹配，再尝试无歧义的原形。独立标识符按拆分后的词数判断，例如 `user_name` 可查 `user name`。命中才显示词典结果。明显短句、非英语字符组成的文本及超过 5 词的输入跳过词条查询。
 
-已配置在线服务且允许联网时，普通翻译、缺库或正常未命中的查询先查所选服务的内存缓存，缓存未命中才发请求。翻译只去掉原文首尾空白，保留标点和换行。词库打不开、缺表或查询报错时仍会停止查询，不发送选区。安装或修复词库后请重启 Glosel。
+已配置在线服务且允许联网时，进入普通翻译的查询先查所选服务的内存缓存，缓存未命中才发请求。翻译只去掉原文首尾空白，保留标点和换行。词库打不开、缺表或查询报错时仍会停止查询，不发送选区。安装或修复词库后请重启 Glosel。
+
+### 本机模拟 Collins
+
+仅用于联测，默认关闭。无参常驻且选用 Google 时，可在 `[translation]` 中设置 `collins_loopback_port = 8765`，改成受信任的本机服务端口并重启。只在明确查询、允许外发且 ECDICT 缺库或未命中时，将规范化后的英文单词或短语发给该端口。**词典失败、超时或未命中时，普通翻译仍可能向所选 Google 服务发送原文。** 仅做离线联测请运行 `cargo test --locked --offline -p glosel collins`，测试中的翻译服务也在本机。
+
+模拟协议使用 `POST http://127.0.0.1:8765/dictionary`，发送 `{"query":"unknown phrase"}`，示例答复为 `{"headword":"unknown phrase","senses":[{"pos":"n.","meaning":"示例义项"}]}`，可选字段 `uk` 和 `us` 表示音标。弹窗标注「Collins · 本机模拟」。未连接真实 Collins，也不缓存词条。删除端口设置并重启即可关闭。
 
 ### 手动检查和更新本地词库
 

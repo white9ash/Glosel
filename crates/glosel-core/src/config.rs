@@ -65,6 +65,7 @@ struct Capture {
 #[serde(deny_unknown_fields, default)]
 struct Translation {
     provider: Provider,
+    collins_loopback_port: Option<std::num::NonZeroU16>,
 }
 
 #[derive(Deserialize, Serialize, PartialEq, Eq)]
@@ -233,6 +234,11 @@ impl Config {
     /// 取得本次启动选择的服务。
     pub fn provider(&self) -> Provider {
         self.file.translation.provider
+    }
+
+    /// 仅用于明确启用的本机模拟词典，不配置时不增加任何请求。
+    pub fn collins_loopback_port(&self) -> Option<std::num::NonZeroU16> {
+        self.file.translation.collins_loopback_port
     }
 
     /// 配置是否请求自动图标。

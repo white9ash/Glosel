@@ -1,5 +1,7 @@
 //! 普通翻译适配器与离线模拟服务。
+mod collins;
 mod dictionary;
+pub use collins::CollinsLoopback;
 mod google;
 pub mod package;
 pub use dictionary::Dictionary;

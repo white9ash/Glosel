@@ -1,6 +1,6 @@
 use crate::startup::Service;
 use anyhow::{Result, bail};
-use glosel_core::dictionary::{DictionaryEntry, EntryKind};
+use glosel_core::dictionary::{DictionaryEntry, DictionarySource, EntryKind};
 use glosel_core::{Failure, RequestId, Update};
 use gpui::{prelude::*, *};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -25,6 +25,7 @@ pub(super) enum Source {
     #[default]
     Echo,
     Dictionary,
+    CollinsLoopback,
     Google(&'static str),
     Selection,
     Clipboard,
@@ -36,7 +37,7 @@ impl From<&Service> for Source {
         match service {
             Service::Echo { .. } => Self::Echo,
             Service::Dictionary => Self::Dictionary,
-            Service::Google(_) => Self::Google(service.status()),
+            Service::Google(..) => Self::Google(service.status()),
         }
     }
 }
@@ -46,6 +47,7 @@ impl Source {
         match self {
             Self::Echo => "离线原型 · 模拟回显",
             Self::Dictionary => "ECDICT · 本地词典",
+            Self::CollinsLoopback => "Collins · 本机模拟",
             Self::Google(label) => label,
             Self::Selection => "取词",
             Self::Clipboard => "剪贴板",
@@ -208,7 +210,10 @@ impl Popup {
             }
             Update::Chunk(text) => self.text.push_str(&text),
             Update::Dictionary(entry) => {
-                self.begin(Source::Dictionary);
+                self.begin(match entry.source {
+                    DictionarySource::Ecdict => Source::Dictionary,
+                    DictionarySource::CollinsLoopback => Source::CollinsLoopback,
+                });
                 self.mode = DisplayMode::Querying(BodyKind::Entry(entry.kind()));
                 self.text = definitions(&entry);
                 self.entry = Some(entry);

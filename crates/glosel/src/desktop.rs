@@ -28,7 +28,7 @@ use std::{
 };
 use tokio::{runtime::Builder, sync::mpsc::unbounded_channel};
 
-const SAMPLE: &str = "Read at your own pace.\n按自己的节奏阅读。📖\n\n拖动顶部标题可以移动窗口。用鼠标选中部分文字，点击右上角复制。\n\n这是本地示例。--dictionary 仅查本地单词。以 --google-web 或 --google 启动时，未命中的选区可能发送给 Google 翻译。\n\nThe quick brown fox jumps over the lazy dog.\n敏捷的棕色狐狸越过了懒狗。\n\n按 Esc 收起弹窗，右击托盘图标退出。";
+const SAMPLE: &str = "Read at your own pace.\n按自己的节奏阅读。📖\n\n拖动顶部标题可以移动窗口。用鼠标选中部分文字，点击右上角复制。\n\n这是本地示例。--dictionary 仅查本地单词和短语。以 --google-web 或 --google 启动时，未命中的选区可能发送给 Google 翻译。\n\nThe quick brown fox jumps over the lazy dog.\n敏捷的棕色狐狸越过了懒狗。\n\n按 Esc 收起弹窗，右击托盘图标退出。";
 
 const SAMPLES: [(&str, &str); 2] = [("en", "Read at your own pace."), ("ja", "これはペンです。")];
 
@@ -90,7 +90,7 @@ async fn check_google(engine: &Google) -> Result<()> {
 
 // 固定样例入口不接受选区、前台窗口或应用配置，任何装配错误都直接返回。
 async fn run_fixed(mode: &RunMode, service: &Service) -> Result<()> {
-    let Service::Google(engine) = service else {
+    let Service::Google(engine, _) = service else {
         bail!("固定在线样例缺少翻译服务");
     };
     let provider = service.status();
@@ -190,7 +190,7 @@ pub fn run() -> Result<()> {
     match &service {
         Service::Echo { .. } => {}
         Service::Dictionary => tracing::info!("仅查本地英文单词和短语，未命中不联网"),
-        Service::Google(_) if web_window => {
+        Service::Google(..) if web_window => {
             if profiling {
                 tracing::info!(
                     "Alt + Q 仅允许两条公开样例进入 Google 请求 URL，Esc 收起后停止查询，启动 180 秒后退出"
@@ -199,11 +199,11 @@ pub fn run() -> Result<()> {
                 tracing::info!("Alt + Q 仅允许两条公开样例进入 Google 请求 URL，Esc 或 180 秒退出");
             }
         }
-        Service::Google(engine) if engine.is_web() => tracing::info!(
+        Service::Google(engine, _) if engine.is_web() => tracing::info!(
             provider = status,
             "{entry} 优先查本地单词，未命中或未安装时允许外发的原文将进入 Google 请求 URL"
         ),
-        Service::Google(_) => tracing::info!(
+        Service::Google(..) => tracing::info!(
             provider = status,
             "{entry} 优先查本地单词，未命中或未安装时可能将允许外发的原文发送给 Google Cloud 并计费"
         ),

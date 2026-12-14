@@ -18,6 +18,7 @@ use tokio::{
     time::timeout,
 };
 
+mod collins;
 mod submission;
 
 const FILE: &str = "ecdict-p03.sqlite";

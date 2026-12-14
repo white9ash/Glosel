@@ -30,12 +30,16 @@ pub(super) fn finish_lookup(
         Ok(Lookup::Text(text)) if text.trim().is_empty() => Update::EmptySelection,
         Ok(Lookup::Text(text)) => match service {
             Service::Dictionary => Update::End(Err(Failure::DictionaryMiss)),
-            Service::Google(engine) => {
-                return session.submit(
+            Service::Google(engine, dictionary) => {
+                let request = dictionary.clone().map(|client| (client, text.clone()));
+                return session.submit_query(
                     id,
                     &text,
-                    vec![engine.clone()],
-                    Duration::from_secs(10),
+                    async move {
+                        let (client, original) = request?;
+                        client.lookup(original).await
+                    },
+                    (vec![engine.clone()], Duration::from_secs(10)),
                     handle,
                     events.clone(),
                 );

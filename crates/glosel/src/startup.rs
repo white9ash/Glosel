@@ -2,7 +2,7 @@
 use anyhow::{Context as _, Result, bail};
 use glosel_core::Failure;
 use glosel_core::config::{Adapter, Config, Provider, Trigger, valid_executable};
-use glosel_engine::Google;
+use glosel_engine::{CollinsLoopback, Google};
 use glosel_platform::{
     CredentialError, Listening, SelectionError, SelectionSource, copy::CopyMode,
 };
@@ -152,7 +152,7 @@ pub enum Service {
     /// 只允许本地词典查询。
     Dictionary,
     /// 仅持有选定的一个在线适配器。
-    Google(Google),
+    Google(Google, Option<CollinsLoopback>),
 }
 
 impl Service {
@@ -164,8 +164,8 @@ impl Service {
             } => "本地回显 · 受限复制",
             Self::Echo { .. } => "本地回显",
             Self::Dictionary => "本地词典",
-            Self::Google(engine) if engine.is_web() => "Google 网页翻译",
-            Self::Google(_) => "Google Cloud · BYOK",
+            Self::Google(engine, _) if engine.is_web() => "Google 网页翻译",
+            Self::Google(..) => "Google Cloud · BYOK",
         }
     }
 }
@@ -250,12 +250,24 @@ impl LaunchPlan {
         web: impl FnOnce() -> Result<Google, Failure>,
         cloud: impl FnOnce(&str) -> Result<Google, Failure>,
     ) -> Result<Service> {
+        // 仅无参常驻可从配置额外启用模拟词典，专项入口始终保持单一服务。
+        let dictionary = || {
+            if matches!(self.copy, CopyScope::ByApplication) {
+                self.config
+                    .as_ref()
+                    .and_then(Config::collins_loopback_port)
+                    .map(CollinsLoopback::new)
+                    .transpose()
+            } else {
+                Ok(None)
+            }
+        };
         match self.service {
             None => Ok(Service::Echo {
                 restricted_copy: !matches!(self.copy, CopyScope::Fixed(CopyMode::Off)),
             }),
             Some(Provider::Offline) => Ok(Service::Dictionary),
-            Some(Provider::GoogleWeb) => Ok(Service::Google(web()?)),
+            Some(Provider::GoogleWeb) => Ok(Service::Google(web()?, dictionary()?)),
             Some(Provider::GoogleCloud) => {
                 let key = read_key().context(
                     "Google Cloud 需要 Windows 凭据管理器中的普通凭据 Glosel/GoogleTranslation/v2。仅查本地词典可用 --dictionary"
@@ -264,7 +276,7 @@ impl LaunchPlan {
                     Failure::Denied => anyhow::Error::new(CredentialError::Invalid),
                     other => anyhow::Error::new(other),
                 })?;
-                Ok(Service::Google(engine))
+                Ok(Service::Google(engine, dictionary()?))
             }
         }
     }
@@ -276,7 +288,7 @@ mod tests {
 
     fn online(service: Service) -> Option<Google> {
         match service {
-            Service::Google(engine) => Some(engine),
+            Service::Google(engine, _) => Some(engine),
             Service::Dictionary | Service::Echo { .. } => None,
         }
     }
