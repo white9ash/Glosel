@@ -393,7 +393,7 @@ pub fn run() -> Result<()> {
                                 let Some(point) = anchor else { continue };
                                 (id, PopupTrigger::Query(source, Some(point)))
                             }
-                            Some(work::Delivery::Finished(id, triggered, result)) => {
+                            Some(work::Delivery::Finished(id, triggered, access, result)) => {
                                 if web_window && let Ok(Lookup::Text(text)) = &result {
                                     let Some(lang) = public_sample(text).filter(|_| !web_stopped) else {
                                         flow.session.submit_local(id, Update::SelectionFailed("验收已停止或选区不匹配，未发送。".into()), &events);
@@ -401,10 +401,10 @@ pub fn run() -> Result<()> {
                                     };
                                     sample_start = Some((lang, triggered));
                                 }
-                                if let Ok(Lookup::Text(original)) = &result
-                                    && let Some(window) = popup.as_ref().map(|p| p.window)
+                                if let Some(window) = popup.as_ref().map(|p| p.window)
                                 {
-                                    let _ = window.update(cx, |view, _, _| view.remember_original(id, original));
+                                    let original = result.as_ref().ok().and_then(Lookup::original);
+                                    let _ = window.update(cx, |view, _, _| view.remember_query(id, access, original));
                                 }
                                 finish_lookup(&mut flow.session, id, result, &service, &handle, &events);
                                 continue;

@@ -84,13 +84,16 @@ fn resident_keeps_source_and_confines_only_copied_text_to_dictionary() {
                     Lookup::Text(text)
                 },
             );
-            let Some(Delivery::Finished(_, _, Ok(value))) = flow.deliver((query, result), |_| true)
+            let Some(Delivery::Finished(_, _, access, Ok(value))) =
+                flow.deliver((query, result), |_| true)
             else {
                 panic!("请求未完成")
             };
             if source == copied {
+                assert_eq!(access, Access::LocalOnly);
                 assert_eq!(value, Lookup::Failed(Failure::CopyLocalOnly));
             } else {
+                assert_eq!(access, Access::AllowConfigured);
                 assert_eq!(value, Lookup::Text(" bilingual\r\n".into()));
             }
             assert!(rx.is_empty());
@@ -220,7 +223,7 @@ fn authorized_app_icon_is_read_only_and_hotkey_copy_can_hit_locally() {
         },
     );
     assert!(matches!(flow.deliver((query, output), |_| true),
-        Some(Delivery::Finished(_, _, Ok(Lookup::Local(entry)))) if entry.senses[0].meaning == "双语的"));
+        Some(Delivery::Finished(_, _, Access::LocalOnly, Ok(Lookup::Local(entry)))) if entry.senses[0].meaning == "双语的"));
 }
 
 #[test]
@@ -250,5 +253,8 @@ fn explicit_copy_still_echoes_locally_without_a_config() {
         |_| panic!(),
         |text, _| Lookup::Text(text),
     );
-    assert!(matches!(output, Ok(Output::Result(Lookup::Text(_)))));
+    assert!(matches!(
+        output,
+        Ok(Output::Result(Lookup::Text(_), Access::LocalOnly))
+    ));
 }

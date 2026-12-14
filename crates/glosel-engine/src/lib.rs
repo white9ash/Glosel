@@ -35,7 +35,7 @@ impl Translator for Mock {
         &self,
         text: &str,
         mut emit: impl FnMut(&str) + Send,
-    ) -> Result<(), Failure> {
+    ) -> Result<Option<glosel_core::speech::Language>, Failure> {
         if self.chunks.is_empty() {
             tokio::time::sleep(self.delay).await;
             emit(text);
@@ -47,7 +47,7 @@ impl Translator for Mock {
         if self.interrupt {
             Err(Failure::Interrupted)
         } else {
-            Ok(())
+            Ok(None)
         }
     }
 }

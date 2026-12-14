@@ -46,6 +46,7 @@ $required = [ordered]@{
     '词库升级' = 'desktop::dictionary_update::tests::b04_activate_only_complete_versions_and_refresh_the_reader'
     '回环词典取消' = 'desktop::work::queries::collins::collins_cancel_drops_pending_socket_and_forbids_fallback'
     '三种结果布局' = 'popup::tests::b06_dictionary_headings_are_separate_from_the_selectable_body'
+    '手动发音请求' = 'popup::tests::b07_only_explicit_actions_on_the_visible_complete_result_can_request_speech'
 }
 
 $offline = $env:CARGO_NET_OFFLINE

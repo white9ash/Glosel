@@ -116,8 +116,10 @@ fn cleanup_and_warning_survive_cancellation_but_only_current_request_gets_an_err
                 Keep => {
                     let delivery = flow.deliver(replies.try_recv().unwrap(), |_| true);
                     if warn {
-                        assert!(matches!(delivery, Some(Delivery::Finished(current, _,
-                            Err(SelectionError::Copy(CopyError::RestoreFailed)))) if current == id));
+                        assert!(
+                            matches!(delivery, Some(Delivery::Finished(current, _, Access::LocalOnly,
+                            Err(SelectionError::Copy(CopyError::RestoreFailed)))) if current == id)
+                        );
                     } else if success {
                         assert!(
                             matches!(delivery, Some(Delivery::Querying(current, None)) if current == id)
@@ -127,8 +129,10 @@ fn cleanup_and_warning_survive_cancellation_but_only_current_request_gets_an_err
                             Work::Lookup { .. }
                         ));
                     } else {
-                        assert!(matches!(delivery, Some(Delivery::Finished(current, _,
-                            Err(SelectionError::Copy(CopyError::Changed)))) if current == id));
+                        assert!(
+                            matches!(delivery, Some(Delivery::Finished(current, _, Access::LocalOnly,
+                            Err(SelectionError::Copy(CopyError::Changed)))) if current == id)
+                        );
                     }
                 }
                 Replace => {

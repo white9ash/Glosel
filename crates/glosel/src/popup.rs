@@ -1,6 +1,7 @@
 use crate::startup::Service;
 use anyhow::{Result, bail};
 use glosel_core::dictionary::{DictionaryEntry, DictionarySource, EntryKind};
+use glosel_core::speech::{Access, Language, Offer};
 use glosel_core::{Failure, RequestId, Update};
 use gpui::{prelude::*, *};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -102,6 +103,9 @@ pub struct Popup {
     text: String,
     entry: Option<Box<DictionaryEntry>>,
     original: Option<String>,
+    access: Access,
+    language: Option<Language>,
+    speech: Option<Offer>,
     scroll: ScrollHandle,
     anchor: Option<usize>,
     selection: Range<usize>,
@@ -165,10 +169,11 @@ impl Popup {
         self.begin(source);
     }
 
-    /// 普通译文隐藏原文。只保留本轮确认过的文本供手动朗读，复用窗口时清空。
-    pub(super) fn remember_original(&mut self, id: RequestId, original: &str) {
+    /// 保存本轮选区的外发上限和普通翻译的隐藏原文，复用窗口时清空。
+    pub(super) fn remember_query(&mut self, id: RequestId, access: Access, original: Option<&str>) {
         if self.id == Some(id) && !self.can_copy() {
-            self.original = Some(original.to_owned());
+            self.access = access;
+            self.original = original.map(str::to_owned);
         }
     }
 
@@ -204,16 +209,21 @@ impl Popup {
         match update {
             Update::Reset => {
                 let original = self.original.take();
+                let access = self.access;
                 self.begin(self.source);
+                self.access = access;
                 self.original = original;
                 self.mode = DisplayMode::Querying(BodyKind::Text);
             }
             Update::Chunk(text) => self.text.push_str(&text),
+            Update::Language(language) => self.language = Some(language),
             Update::Dictionary(entry) => {
+                let access = self.access;
                 self.begin(match entry.source {
                     DictionarySource::Ecdict => Source::Dictionary,
                     DictionarySource::CollinsLoopback => Source::CollinsLoopback,
                 });
+                self.access = access;
                 self.mode = DisplayMode::Querying(BodyKind::Entry(entry.kind()));
                 self.text = definitions(&entry);
                 self.entry = Some(entry);
@@ -232,6 +242,20 @@ impl Popup {
                     && !self.text.trim().is_empty()
                 {
                     self.mode = DisplayMode::Ready(kind);
+                    self.speech = self.id.and_then(|id| match kind {
+                        BodyKind::Entry(_) => {
+                            Offer::dictionary(id, self.entry.as_deref()?, self.access)
+                        }
+                        BodyKind::Text if matches!(self.source, Source::Google(_)) => {
+                            Offer::translation(
+                                id,
+                                self.original.take()?.as_str(),
+                                self.language.take()?,
+                                self.access,
+                            )
+                        }
+                        BodyKind::Text => None,
+                    });
                 } else {
                     self.fail(Failure::InvalidResponse);
                 }

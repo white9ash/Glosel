@@ -1,4 +1,5 @@
 use super::{BodyKind, DisplayMode, Measurement, Popup, Source, Update};
+use glosel_core::speech::{Access, Action, Language};
 use glosel_core::{Event, Failure, Session};
 use gpui::px;
 
@@ -12,6 +13,7 @@ impl Popup {
     }
 
     pub(crate) fn assert_no_write(&mut self) {
+        assert!(self.speech.is_none());
         assert!(!self.can_copy());
         assert!(!self.copy_to(|_| panic!("等待或失败时写入了剪贴板")));
     }
@@ -219,15 +221,85 @@ fn b06_dictionary_headings_are_separate_from_the_selectable_body() {
     let next = session.begin();
     popup.reset(Some(next), WEB);
     popup.assert_cleared();
-    popup.remember_original(next, "It works.");
-    popup.remember_original(id, "过期文本");
+    popup.remember_query(next, Access::LocalOnly, Some("It works."));
+    popup.remember_query(id, Access::AllowConfigured, Some("过期文本"));
     popup.apply(Update::Reset);
     popup.apply(Update::Chunk("它有效。".into()));
+    popup.apply(Update::Language(Language::parse("en").unwrap()));
     popup.apply(Update::End(Ok(())));
     popup.assert_result(WEB, "它有效。");
-    assert_eq!(popup.original.as_deref(), Some("It works."));
+    let read = popup
+        .speech
+        .as_ref()
+        .unwrap()
+        .request(Some(next), Action::Read)
+        .unwrap();
+    assert_eq!(&*read.original, "It works.");
+    assert_eq!(read.access, Access::LocalOnly);
     popup.reset(None, WEB);
     popup.assert_cleared();
+}
+
+#[test]
+fn b07_only_explicit_actions_on_the_visible_complete_result_can_request_speech() {
+    let mut session = Session::default();
+    let mut popup = Popup::default();
+    let first = session.begin();
+    popup.reset(Some(first), WEB);
+    popup.remember_query(first, Access::LocalOnly, None);
+    popup.apply(Update::Reset);
+    let mut word = super::sample_entry("双语的");
+    word.original = "bilingual".into();
+    word.headword.clone_from(&word.original);
+    popup.apply(Update::Dictionary(word));
+    assert!(popup.speech.is_none());
+    popup.apply(Update::End(Ok(())));
+    let offer = popup.speech.as_ref().unwrap();
+    assert_eq!(offer.actions(), &[Action::British, Action::American]);
+    for accent in offer.actions() {
+        let request = offer.request(popup.id, *accent).unwrap();
+        assert_eq!(request.action, *accent);
+        assert_eq!(request.access, Access::LocalOnly);
+        assert_eq!(&*request.original, "bilingual");
+        assert_eq!(request.language.tag(), "en");
+        assert_eq!(request.id, first);
+    }
+    assert!(offer.request(popup.id, Action::Read).is_none());
+    assert!(offer.request(None, Action::American).is_none());
+    let second = session.begin();
+    assert!(offer.request(Some(second), Action::British).is_none());
+    popup.reset(Some(second), WEB);
+    popup.remember_query(second, Access::AllowConfigured, None);
+    let mut phrase = super::sample_entry("考虑");
+    phrase.original = "take into account".into();
+    phrase.headword.clone_from(&phrase.original);
+    popup.apply(Update::Dictionary(phrase));
+    popup.apply(Update::End(Ok(())));
+    let offer = popup.speech.as_ref().unwrap();
+    assert_eq!(offer.actions(), &[Action::Read]);
+    let request = offer.request(popup.id, Action::Read).unwrap();
+    assert_eq!(&*request.original, "take into account");
+    assert_eq!(request.access, Access::AllowConfigured);
+    assert!(offer.request(popup.id, Action::British).is_none());
+    popup.reset(None, WEB);
+    popup.assert_cleared();
+}
+
+#[test]
+fn failed_or_retried_attempts_cannot_supply_a_language_to_the_next_result() {
+    let mut popup = Popup::default();
+    let id = Session::default().begin();
+    popup.reset(Some(id), WEB);
+    popup.remember_query(id, Access::AllowConfigured, Some("これはペンです。"));
+    popup.apply(Update::Reset);
+    popup.apply(Update::Chunk("部分".into()));
+    popup.apply(Update::Language(Language::parse("en").unwrap()));
+    assert!(popup.speech.is_none());
+    popup.apply(Update::Reset);
+    popup.apply(Update::Chunk("这是一支笔。".into()));
+    popup.apply(Update::End(Ok(())));
+    assert!(popup.speech.is_none());
+    assert!(popup.can_copy());
 }
 
 #[test]

@@ -13,6 +13,16 @@ pub(super) enum Lookup {
     Failed(Failure),
 }
 
+impl Lookup {
+    // 词条自带原选区，只有普通翻译需要额外保留隐藏原文。
+    pub(super) fn original(&self) -> Option<&str> {
+        match self {
+            Self::Text(text) => Some(text),
+            _ => None,
+        }
+    }
+}
+
 pub(super) type LocalDb = Result<Option<Dictionary>, Failure>;
 
 // 查询结束后唯一的提交入口。词典命中、权限限制和取词失败均不创建网络任务。

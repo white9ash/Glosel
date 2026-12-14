@@ -6,6 +6,7 @@ use glosel_core::{
     Failure, RequestId, Session,
     config::Provider,
     interaction::{Action, Anchor, Input, Interaction, READ_LIMIT},
+    speech::Access,
 };
 use glosel_platform::{
     Foreground, SelectionError, SelectionSnapshot,
@@ -28,7 +29,7 @@ enum Work {
 
 pub(super) enum Output {
     Read(SelectionSnapshot),
-    Result(Lookup),
+    Result(Lookup, Access),
 }
 
 pub(super) struct Job<T> {
@@ -124,13 +125,21 @@ fn execute<T>(
         let restricted = plan.copy_local_only(path, selection.source);
         let local = restricted || plan.service == Some(Provider::Offline);
         let result = query(std::mem::take(&mut selection.text), local);
-        return Ok(Output::Result(match result {
-            Lookup::Text(_) | Lookup::Failed(Failure::DictionaryMiss) if restricted => {
-                Lookup::Failed(Failure::CopyLocalOnly)
-            }
-            Lookup::Text(_) if local => Lookup::Failed(Failure::DictionaryMiss),
-            value => value,
-        }));
+        let access = if local || plan.service.is_none() {
+            Access::LocalOnly
+        } else {
+            Access::AllowConfigured
+        };
+        return Ok(Output::Result(
+            match result {
+                Lookup::Text(_) | Lookup::Failed(Failure::DictionaryMiss) if restricted => {
+                    Lookup::Failed(Failure::CopyLocalOnly)
+                }
+                Lookup::Text(_) if local => Lookup::Failed(Failure::DictionaryMiss),
+                value => value,
+            },
+            access,
+        ));
     }
     let selection = read(&mode)?;
     if !mode.allows_source(selection.source) {
@@ -238,7 +247,7 @@ struct Candidate<T> {
 pub(super) enum Delivery {
     // 图标复核后才打开窗口，快捷键沿用取词中的窗口。
     Querying(RequestId, Option<Anchor>),
-    Finished(RequestId, Instant, Result<Lookup, SelectionError>),
+    Finished(RequestId, Instant, Access, Result<Lookup, SelectionError>),
 }
 
 pub(super) struct Coordinator<T> {
@@ -386,12 +395,15 @@ impl<T: Copy + PartialEq> Coordinator<T> {
                 self.apply(Input::Close);
                 return None;
             }
-            (Work::Lookup { .. }, Ok(Output::Result(value))) => Ok(value),
+            (Work::Lookup { .. }, Ok(Output::Result(value, access))) => {
+                self.ticket = None;
+                return Some(Delivery::Finished(id, at, access, Ok(value)));
+            }
             (_, Err(error)) => Err(error),
             _ => Err(SelectionError::Changed),
         };
         self.ticket = None;
-        Some(Delivery::Finished(id, at, outcome))
+        Some(Delivery::Finished(id, at, Access::LocalOnly, outcome))
     }
 }
 
@@ -502,7 +514,7 @@ mod tests {
                     }
                 },
             );
-            let Some(Delivery::Finished(current, _, Ok(value))) =
+            let Some(Delivery::Finished(current, _, _, Ok(value))) =
                 flow.deliver((job, output), |_| true)
             else {
                 panic!()
@@ -628,7 +640,7 @@ mod tests {
             );
             assert!(matches!(
                 flow.deliver((lookup, result), |_| true),
-                Some(Delivery::Finished(_, _, Ok(Lookup::Text(_))))
+                Some(Delivery::Finished(_, _, _, Ok(Lookup::Text(_))))
             ));
             assert!(rx.is_empty());
         }
@@ -722,7 +734,7 @@ mod tests {
                     Lookup::Text(text)
                 },
             );
-            if let Some(Delivery::Finished(_, _, Ok(Lookup::Text(value)))) =
+            if let Some(Delivery::Finished(_, _, _, Ok(Lookup::Text(value)))) =
                 flow.deliver((job, output), |_| true)
             {
                 assert_eq!(value, "GloselBravo");
@@ -788,7 +800,13 @@ mod tests {
         assert!(!queued.live());
         assert!(
             flow.deliver(
-                (queued, Ok(Output::Result(Lookup::Text("late".into())))),
+                (
+                    queued,
+                    Ok(Output::Result(
+                        Lookup::Text("late".into()),
+                        Access::LocalOnly
+                    ))
+                ),
                 |_| true
             )
             .is_none()

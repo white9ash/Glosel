@@ -462,6 +462,7 @@ async fn session_fallback_sends_only_selection_and_emits_one_complete_result() {
             Update::Reset,
             Update::Reset,
             Update::Chunk("按自己的节奏阅读。\n📖".into()),
+            Update::Language(glosel_core::speech::Language::parse("en").unwrap()),
             Update::End(Ok(())),
         ] {
             assert_eq!(
@@ -510,6 +511,7 @@ async fn web_session_releases_pending_request_on_replace_close_and_timeout() {
         for update in [
             Update::Reset,
             Update::Chunk("测试译文".into()),
+            Update::Language(glosel_core::speech::Language::parse("ja").unwrap()),
             Update::End(Ok(())),
         ] {
             let event = rx.recv().await.unwrap();

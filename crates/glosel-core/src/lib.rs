@@ -3,6 +3,7 @@ pub mod config;
 pub mod dictionary;
 pub mod filter;
 pub mod interaction;
+pub mod speech;
 pub mod text;
 use std::{future::Future, time::Duration};
 use thiserror::Error;
@@ -97,12 +98,12 @@ pub trait Translator: Send + Sync + 'static {
         true
     }
 
-    /// 输入已去除首尾空白。被取消时丢弃整个 Future。
+    /// 输入已去除首尾空白。成功后可返回识别到的原文语言。取消时丢弃整个 Future。
     fn translate(
         &self,
         text: &str,
         emit: impl FnMut(&str) + Send,
-    ) -> impl Future<Output = Result<(), Failure>> + Send;
+    ) -> impl Future<Output = Result<Option<speech::Language>, Failure>> + Send;
 }
 
 /// 每次取词（含模拟样例）获得独立编号。
@@ -116,7 +117,9 @@ pub enum Update {
     Reset,
     /// 追加一段译文。
     Chunk(String),
-    /// 单词或短语命中本地词典，替换正文并标明来源。
+    /// 成功的翻译尝试识别出的原文语言，不据此自动朗读。
+    Language(speech::Language),
+    /// 单词或短语命中词典，替换正文并标明来源。
     Dictionary(Box<dictionary::DictionaryEntry>),
     /// 取词结束，没有有效选区。
     EmptySelection,
@@ -274,17 +277,22 @@ impl Session {
                     received |= !chunk.trim().is_empty();
                     let _ = tx.send(Event(id, Update::Chunk(chunk.to_owned())));
                 });
-                result = tokio::select! {
+                let outcome = tokio::select! {
                     biased;
                     _ = tx.closed() => return,
                     outcome = timeout(limit, attempt) => outcome.unwrap_or(Err(Failure::Timeout)),
                 };
-                if result.is_ok() && received {
-                    break;
-                }
-                if result.is_ok() {
-                    result = Err(Failure::Interrupted);
-                }
+                result = match outcome {
+                    Ok(language) if received => {
+                        if let Some(language) = language {
+                            let _ = tx.send(Event(id, Update::Language(language)));
+                        }
+                        result = Ok(());
+                        break;
+                    }
+                    Ok(_) => Err(Failure::Interrupted),
+                    Err(error) => Err(error),
+                };
                 // 仅对临时服务故障尝试已授权的下一项。输入、权限、暂停等错误到此结束。
                 if !matches!(
                     result,

@@ -190,7 +190,7 @@ impl Endpoints {
         let service = self.assemble(plan, || Ok("fixture".into())).unwrap();
         let (events, mut updates) = unbounded_channel();
         let mut requests = 0;
-        if let Some(Delivery::Finished(id, _, result)) = delivery {
+        if let Some(Delivery::Finished(id, _, _, result)) = delivery {
             let submit = |session: &mut Session, value| {
                 finish_lookup(session, id, value, &service, &Handle::current(), &events)
             };
@@ -203,6 +203,7 @@ impl Endpoints {
                     for expected in [
                         Update::Reset,
                         Update::Chunk("ok".into()),
+                        Update::Language(glosel_core::speech::Language::parse("en").unwrap()),
                         Update::End(Ok(())),
                     ] {
                         let event = updates.recv().await.unwrap();

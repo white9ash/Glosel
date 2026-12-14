@@ -287,10 +287,10 @@ impl Translator for Google {
         &self,
         text: &str,
         mut emit: impl FnMut(&str) + Send,
-    ) -> Result<(), Failure> {
-        let (translated, _) = self.translate_detected(text).await?;
+    ) -> Result<Option<glosel_core::speech::Language>, Failure> {
+        let (translated, source) = self.translate_detected(text).await?;
         emit(&translated);
-        Ok(())
+        Ok(glosel_core::speech::Language::parse(&source))
     }
 }
 

@@ -159,10 +159,12 @@ impl<'a> Queries<'a> {
     }
 
     fn submit(&mut self) -> (RequestId, bool, UnboundedReceiver<Event>) {
-        let Some(Delivery::Finished(id, _, result)) = self.step("") else {
+        let Some(Delivery::Finished(id, _, access, result)) = self.step("") else {
             panic!("查询未完成")
         };
         self.consume(Event(id, Update::Reset), Some(Update::Reset));
+        self.popup
+            .remember_query(id, access, result.as_ref().ok().and_then(Lookup::original));
         assert!(self.jobs.is_empty());
         let (events, updates) = unbounded_channel();
         let submitted = finish_lookup(
@@ -241,9 +243,15 @@ impl<'a> Queries<'a> {
 }
 
 fn translated(text: &str) -> Vec<Update> {
+    let language = if text == "这是一支笔。" {
+        "ja"
+    } else {
+        "en"
+    };
     vec![
         Update::Reset,
         Update::Chunk(text.into()),
+        Update::Language(glosel_core::speech::Language::parse(language).unwrap()),
         Update::End(Ok(())),
     ]
 }
