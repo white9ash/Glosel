@@ -3,7 +3,7 @@ use super::Popup;
 use async_channel::{Receiver, Sender, bounded};
 use glosel_core::speech::{Action, Request};
 use glosel_platform::speech::{AudioCache, SpeechError, play};
-use gpui::{Context, Div, div, prelude::*, rgb};
+use gpui::{Context, Div, div, prelude::*};
 
 type Outcome = Result<(), SpeechError>;
 struct Job(Request, Sender<Outcome>);
@@ -91,7 +91,11 @@ impl Popup {
         cx.notify();
     }
 
-    pub(super) fn speech_bar(&self, cx: &mut Context<Self>) -> Option<Div> {
+    pub(super) fn speech_bar(
+        &self,
+        p: crate::theme::Palette,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
         let offer = self.speech.as_ref()?;
         let id = self.id;
         let mut bar = div()
@@ -114,10 +118,10 @@ impl Popup {
                     .px_2()
                     .py_1()
                     .rounded_md()
-                    .bg(rgb(0xe2f4ed))
-                    .text_color(rgb(0x096a58))
+                    .bg(p.tint)
+                    .text_color(p.accent)
                     .cursor_pointer()
-                    .hover(|s| s.bg(rgb(0xc9ebdf)))
+                    .hover(move |s| s.bg(p.hover))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if this.id == id
                             && let Some(request) = this
@@ -136,7 +140,7 @@ impl Popup {
                 div()
                     .id("stop-speech")
                     .cursor_pointer()
-                    .text_color(rgb(0x096a58))
+                    .text_color(p.accent)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if this.id == id {
                             this.pending = None;
@@ -148,14 +152,9 @@ impl Popup {
             );
         }
         Some(
-            bar.child(div().text_xs().text_color(rgb(0x657578)).child("系统合成"))
+            bar.child(div().text_xs().text_color(p.muted).child("系统合成"))
                 .when_some(self.speech_error, |bar, reason| {
-                    bar.child(
-                        div()
-                            .text_xs()
-                            .text_color(rgb(0x985123))
-                            .child(reason.to_string()),
-                    )
+                    bar.child(div().text_xs().text_color(p.warn).child(reason.to_string()))
                 }),
         )
     }

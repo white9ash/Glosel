@@ -8,6 +8,8 @@ mod sandbox;
 mod settings;
 #[cfg(windows)]
 mod startup;
+#[cfg(windows)]
+mod theme;
 
 #[cfg(windows)]
 fn subscriber(perf: bool) -> impl tracing::Subscriber + Send + Sync {

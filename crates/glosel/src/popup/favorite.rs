@@ -6,7 +6,7 @@ use glosel_core::{
     dictionary::DictionarySource,
     vocabulary::{Record, Vocabulary, VocabularyError as Error},
 };
-use gpui::{Context, Div, Global, div, prelude::*, rgb};
+use gpui::{Context, Div, Global, div, prelude::*};
 use std::{io, path::PathBuf, time::SystemTime};
 use tokio::sync::oneshot;
 
@@ -91,14 +91,14 @@ pub(super) struct State {
 }
 
 impl State {
-    pub(super) fn feedback(&self) -> Option<Div> {
+    pub(super) fn feedback(&self, p: crate::theme::Palette) -> Option<Div> {
         let text = self.message.clone()?;
         Some(
             div()
                 .flex_none()
                 .pt_1()
                 .text_xs()
-                .text_color(rgb(if self.failed { 0x985123 } else { 0x096a58 }))
+                .text_color(if self.failed { p.warn } else { p.accent })
                 .child(text),
         )
     }
@@ -168,7 +168,11 @@ impl Popup {
         }
     }
 
-    pub(super) fn favorite_button(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+    pub(super) fn favorite_button(
+        &self,
+        p: crate::theme::Palette,
+        cx: &mut Context<Self>,
+    ) -> Option<impl IntoElement> {
         let id = self.favorite_target()?;
         let queue = cx.try_global::<Queue>()?.clone();
         let revision = self.revision;
@@ -192,12 +196,12 @@ impl Popup {
                 .py_1()
                 .rounded_md()
                 .text_sm()
-                .bg(rgb(0xf8f1dd))
-                .text_color(rgb(0x805516))
+                .bg(p.favorite)
+                .text_color(p.warn)
                 .when(!pending, |button| {
                     button
                         .cursor_pointer()
-                        .hover(|s| s.bg(rgb(0xf5e7bc)))
+                        .hover(move |s| s.bg(p.favorite_hover))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             let reply = this.submit_favorite(id, revision, &queue);
                             cx.notify();

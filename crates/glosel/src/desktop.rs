@@ -244,6 +244,9 @@ fn start_session(
             tracing::info!("受限复制结果仅可本地查询");
         }
     }
+    if let Some(config) = &config {
+        crate::theme::install(cx, config.appearance());
+    }
     let plan = mode.plan(config)?;
     let service = plan.assemble(glosel_platform::google_api_key)?;
     let status = service.status();

@@ -95,6 +95,8 @@ $required = [ordered]@{
     '设置权限边界' = 'b18_exclusion_and_deny_are_distinct_and_invalid_copy_is_never_applied'
     '设置服务顺序授权' = 'b18_engine_order_never_implies_permission_to_forward'
     '设置保存失败保护' = 'settings::tests::b18_failed_credential_check_and_stale_editor_preserve_disk'
+    '外观配置兼容' = 'config::appearance::tests::b20_appearance_defaults_round_trip_and_invalid_values_are_rejected'
+    '主题配色' = 'theme::tests::b20_fixed_themes_override_system_and_keep_text_readable'
 }
 
 $offline = $env:CARGO_NET_OFFLINE

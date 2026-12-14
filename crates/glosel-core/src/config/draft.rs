@@ -44,6 +44,8 @@ impl Default for Engine<String> {
 
 /// 可编辑值可用普通字符串或界面输入框表示。不持有密钥或客户端。
 pub struct Draft<T> {
+    /// 主题、字体与字号。
+    pub appearance: super::Appearance,
     /// 自动划词图标开关。
     pub icon: bool,
     /// 只禁用图标的程序文件名。
@@ -69,6 +71,7 @@ impl Config {
         let file = &self.file;
         Draft {
             icon: file.icon.enabled,
+            appearance: file.appearance.clone(),
             excluded: file.icon.excluded_apps.clone(),
             copy: file.selection.copy_enabled,
             apps: file
@@ -106,6 +109,7 @@ impl<T> Draft<T> {
     pub fn map<U>(&self, mut field: impl FnMut(&T) -> U) -> Draft<U> {
         Draft {
             icon: self.icon,
+            appearance: self.appearance.clone(),
             copy: self.copy,
             fallback: self.fallback,
             loopback: self.loopback,
@@ -154,6 +158,7 @@ impl Draft<String> {
         };
         let file = File {
             version: 1,
+            appearance: self.appearance,
             icon: Icon {
                 enabled: self.icon,
                 excluded_apps: self.excluded,

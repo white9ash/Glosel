@@ -174,7 +174,8 @@ impl Field {
     }
 }
 impl Render for Field {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let (p, _) = crate::theme::resolve(window, cx);
         let focus = self.focus.clone();
         let entity = cx.entity();
         let field = &mut self.search;
@@ -191,7 +192,7 @@ impl Render for Field {
         let styled = StyledText::new(content).with_highlights((!range.is_empty()).then_some((
             range,
             HighlightStyle {
-                background_color: Some(rgb(0xccefe4).into()),
+                background_color: Some(p.highlight.into()),
                 ..Default::default()
             },
         )));
@@ -202,11 +203,11 @@ impl Render for Field {
             .flex_1()
             .min_w_0()
             .border_1()
-            .border_color(rgb(0x9ebfb5))
+            .border_color(p.border)
             .rounded_md()
             .px_3()
             .py_1()
-            .bg(rgb(0xffffff))
+            .bg(p.panel)
             .cursor_text()
             .track_focus(&focus)
             .on_key_down(cx.listener(Self::key))
@@ -234,7 +235,7 @@ impl Render for Field {
                     .relative()
                     .overflow_hidden()
                     .when(self.is_search, |field| field.whitespace_nowrap())
-                    .text_color(rgb(if empty { 0x708583 } else { 0x192f35 }))
+                    .text_color(if empty { p.muted } else { p.text })
                     .child(styled)
                     .child(
                         canvas(
@@ -250,7 +251,7 @@ impl Render for Field {
                                 {
                                     window.paint_quad(fill(
                                         Bounds::new(pos, size(px(1.5), px(22.))),
-                                        rgb(0x116b5b),
+                                        p.accent,
                                     ));
                                 }
                             },

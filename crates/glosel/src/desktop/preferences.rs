@@ -17,6 +17,7 @@ pub(super) fn run() -> Result<()> {
     gpui_platform::application()
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(move |cx| {
+            crate::theme::install(cx, config.appearance());
             let bounds = Bounds::centered(None, size(px(810.), px(640.)), cx);
             let opening = cx.open_window(
                 WindowOptions {
@@ -36,6 +37,11 @@ pub(super) fn run() -> Result<()> {
                         settings: Arc::new(settings),
                         baseline,
                         draft: config.draft().map(|s| Field::new(s.clone(), "请输入", cx)),
+                        font: Field::new(
+                            config.appearance().font_family.clone(),
+                            "留空使用系统字体",
+                            cx,
+                        ),
                         tab: Tab::Selection,
                         preview: None,
                         busy: false,
@@ -60,12 +66,14 @@ enum Tab {
     Selection,
     Translation,
     Dictionary,
+    Appearance,
 }
 
 struct Preferences {
     settings: Arc<Settings>,
     baseline: Option<String>,
     draft: Draft<Entity<Field>>,
+    font: Entity<Field>,
     tab: Tab,
     preview: Option<Arc<Config>>,
     busy: bool,
@@ -75,7 +83,7 @@ struct Preferences {
 impl Preferences {
     fn validate(&self, cx: &App) -> Result<Config> {
         let mut composing = false;
-        let draft = self.draft.map(|field| {
+        let mut draft = self.draft.map(|field| {
             field
                 .read(cx)
                 .value()
@@ -88,6 +96,12 @@ impl Preferences {
         if composing {
             bail!("请先完成输入法选字");
         }
+        draft.appearance.font_family = self
+            .font
+            .read(cx)
+            .value()
+            .context("请先完成输入法选字")?
+            .to_owned();
         Ok(draft.validate()?)
     }
 
@@ -98,6 +112,7 @@ impl Preferences {
         match self.validate(cx) {
             Ok(config) => {
                 self.message = None;
+                crate::theme::install(cx, config.appearance());
                 self.preview = Some(Arc::new(config));
             }
             Err(error) => self.message = Some(error.to_string()),
@@ -226,7 +241,7 @@ impl Preferences {
         cx.notify();
     }
 
-    fn summary(&self, config: &Config, cx: &mut Context<Self>) -> Div {
+    fn summary(&self, p: crate::theme::Palette, config: &Config, cx: &mut Context<Self>) -> Div {
         let order = config.services().map(|s| s.id()).collect::<Vec<_>>();
         let route = if order.is_empty() {
             "仅查本地词典"
@@ -238,11 +253,11 @@ impl Preferences {
             "只调用首位 Google 服务，不转交其他服务。网页请求 URL 包含原文，Cloud 可能计费。"
         };
         let draft = config.draft();
-        section().child(title("核对设置"))
+        section(p,).child(title("核对设置")).child(format!("外观　{}　{}　{} px",theme_name(draft.appearance.theme),if draft.appearance.font_family.is_empty() {"系统字体"}else{&draft.appearance.font_family},draft.appearance.font_size))
             .child(format!("自动图标{}　排除 {} 个程序　应用规则 {} 条　模拟复制{}　允许复制外发 {} 条",
                 yes(draft.icon),draft.excluded.len(),draft.apps.len(),yes(draft.copy),config.upload_rule_count()))
             .children(draft.apps.iter().map(|app|div().text_xs().child(format!("{}　{}　复制 {:?}　外发{}",app.path,if app.deny {"禁止取词"}else{"UIA"},app.copy,yes(app.upload)))))
-            .child(div().text_color(rgb(0x8a5419)).child(route))
+            .child(div().text_color(p.warn).child(route))
             .child("测试只向所选服务发送一次公开样例，不使用选区，不回退。请先核对地址，个人密钥服务可能计费。")
             .children(config.services().enumerate().map(|(index,service)|{
                 let id=service.id().to_owned();
@@ -252,14 +267,14 @@ impl Preferences {
                     TranslationService::OpenAi(ai)=>format!("{}　{}",ai.base_url(),ai.model()),
                 };
                 let target=CredentialTarget::for_service(service);
-                section().bg(rgb(0xf5f8f7))
+                section(p,).bg(p.bg)
                     .child(row().child(format!("{}. {id}",index+1))
-                    .child(button(("test",index),"测试连接",false).on_click(cx.listener(move |this,_,_,cx|this.probe(id.clone(),cx)))))
+                    .child(button(p,("test",index),"测试连接",false).on_click(cx.listener(move |this,_,_,cx|this.probe(id.clone(),cx)))))
                     .child(address)
                     .when_some(target, |card,target| {
                         let name=target.name().to_owned();
                         card.child(div().text_xs().child(format!("Windows 普通凭据地址　{name}")))
-                            .child(button(("target",index),"复制凭据地址",false)
+                            .child(button(p,("target",index),"复制凭据地址",false)
                                 .on_click(cx.listener(move |this,_,_,cx| {
                                     cx.write_to_clipboard(ClipboardItem::new_string(name.clone()));
                                     this.message=Some("已复制凭据地址，未读取密码".into());
@@ -271,19 +286,28 @@ impl Preferences {
     }
 }
 
+fn theme_name(mode: glosel_core::config::Theme) -> &'static str {
+    use glosel_core::config::Theme;
+    match mode {
+        Theme::System => "跟随系统",
+        Theme::Light => "浅色",
+        Theme::Dark => "深色",
+    }
+}
+
 fn yes(active: bool) -> &'static str {
     if active { "开启" } else { "关闭" }
 }
 fn row() -> Div {
     div().flex().items_center().gap_2().flex_wrap()
 }
-fn section() -> Div {
+fn section(p: crate::theme::Palette) -> Div {
     div()
         .flex()
         .flex_col()
         .gap_3()
         .p_4()
-        .bg(rgb(0xffffff))
+        .bg(p.panel)
         .rounded_lg()
 }
 fn title(label: &'static str) -> Div {
@@ -292,7 +316,12 @@ fn title(label: &'static str) -> Div {
         .font_weight(FontWeight::SEMIBOLD)
         .child(label)
 }
-fn button(id: impl Into<ElementId>, label: &'static str, active: bool) -> Stateful<Div> {
+fn button(
+    p: crate::theme::Palette,
+    id: impl Into<ElementId>,
+    label: &'static str,
+    active: bool,
+) -> Stateful<Div> {
     div()
         .id(id)
         .flex_none()
@@ -300,23 +329,24 @@ fn button(id: impl Into<ElementId>, label: &'static str, active: bool) -> Statef
         .py_1()
         .cursor_pointer()
         .rounded_md()
-        .bg(rgb(if active { 0x116b5b } else { 0xe3f0ec }))
-        .text_color(rgb(if active { 0xffffff } else { 0x155549 }))
+        .bg(if active { p.primary } else { p.tint })
+        .text_color(if active { p.on_primary } else { p.accent })
         .hover(|s| s.opacity(0.85))
         .child(label)
 }
 
 impl Render for Preferences {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let (p, font) = crate::theme::resolve(window, cx);
         let editing = self.preview.is_none();
         let content=match &self.preview {
-            Some(config)=>self.summary(config,cx),
+            Some(config)=>self.summary(p,config,cx),
             None=>match self.tab {
-                Tab::Selection=>self.selection(cx),
-                Tab::Translation=>self.translation(cx),
-                Tab::Dictionary=>section().child(title("本机 ECDICT"))
+                Tab::Appearance=>self.appearance(p,cx),Tab::Selection=>self.selection(p,cx),
+                Tab::Translation=>self.translation(p,cx),
+                Tab::Dictionary=>section(p,).child(title("本机 ECDICT"))
                     .child("选择包含 manifest.json 与 ecdict-p03.sqlite 的目录。校验通过后启用新词库，不会改写收藏。此操作独立于配置保存。")
-                    .child(row().child(button("install","选择目录并更新",true).on_click(cx.listener(|this,_,_,cx|this.install(cx))))),
+                    .child(row().child(button(p,"install","选择目录并更新",true).on_click(cx.listener(|this,_,_,cx|this.install(cx))))),
             },
         };
         let tabs = row().children(
@@ -324,16 +354,19 @@ impl Render for Preferences {
                 (Tab::Selection, "selection", "取词与权限"),
                 (Tab::Translation, "translation", "翻译服务"),
                 (Tab::Dictionary, "dictionary", "词库"),
+                (Tab::Appearance, "appearance", "外观"),
             ]
             .into_iter()
             .map(|(tab, id, label)| {
-                button(id, label, self.tab == tab).on_click(cx.listener(move |this, _, _, cx| {
-                    if !this.busy {
-                        this.tab = tab;
-                        this.message = None;
-                        cx.notify();
-                    }
-                }))
+                button(p, id, label, self.tab == tab).on_click(cx.listener(
+                    move |this, _, _, cx| {
+                        if !this.busy {
+                            this.tab = tab;
+                            this.message = None;
+                            cx.notify();
+                        }
+                    },
+                ))
             }),
         );
         div()
@@ -342,11 +375,11 @@ impl Render for Preferences {
             .flex_col()
             .gap_3()
             .p_5()
-            .font_family("Microsoft YaHei UI")
-            .bg(rgb(0xf3f7f6))
-            .text_color(rgb(0x19342f))
+            .font_family(font)
+            .bg(p.bg)
+            .text_color(p.text)
             .text_sm()
-            .line_height(px(23.))
+            .line_height(rems(1.4375))
             .child(
                 row()
                     .justify_between()
@@ -365,6 +398,7 @@ impl Render for Preferences {
                             Tab::Selection => "selection-body",
                             Tab::Translation => "translation-body",
                             Tab::Dictionary => "package-body",
+                            Tab::Appearance => "appearance-body",
                         }
                     } else {
                         "review-body"
@@ -375,7 +409,7 @@ impl Render for Preferences {
                     .child(content),
             )
             .when_some(self.message.clone(), |body, msg| {
-                body.child(div().text_color(rgb(0x835125)).child(msg))
+                body.child(div().text_color(p.warn).child(msg))
             })
             .child(
                 row()
@@ -383,12 +417,12 @@ impl Render for Preferences {
                     .child("配置保存后重启生效")
                     .when(editing, |bar| {
                         bar.child(
-                            button("review", "校验并预览", true)
+                            button(p, "review", "校验并预览", true)
                                 .on_click(cx.listener(|this, _, _, cx| this.review(cx))),
                         )
                     })
                     .when(!editing, |bar| {
-                        bar.child(button("return", "返回编辑", false).on_click(cx.listener(
+                        bar.child(button(p, "return", "返回编辑", false).on_click(cx.listener(
                             |this, _, _, cx| {
                                 if !this.busy {
                                     this.preview = None;
@@ -398,7 +432,7 @@ impl Render for Preferences {
                             },
                         )))
                         .child(
-                            button("save", "确认保存", true)
+                            button(p, "save", "确认保存", true)
                                 .on_click(cx.listener(|this, _, _, cx| this.save(cx))),
                         )
                     }),

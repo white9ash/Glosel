@@ -36,6 +36,12 @@ use gpui::{prelude::*, *};
 use std::sync::Arc;
 
 pub(super) fn run() -> Result<()> {
+    let appearance = crate::settings::Settings::standard()?
+        .load()
+        .ok()
+        .flatten()
+        .map(|config| config.appearance().clone())
+        .unwrap_or_default();
     let directory = glosel_platform::config_dir()?;
     let book = tokio::runtime::Builder::new_current_thread()
         .build()?
@@ -43,6 +49,7 @@ pub(super) fn run() -> Result<()> {
     gpui_platform::application()
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(move |cx| {
+            crate::theme::install(cx, &appearance);
             let bounds = Bounds::centered(None, size(px(840.), px(560.)), cx);
             let opening = cx.open_window(
                 WindowOptions {
@@ -284,13 +291,13 @@ impl Notebook {
         cx.notify();
     }
 
-    fn panel(&self, cx: &mut Context<Self>) -> Div {
+    fn panel(&self, p: crate::theme::Palette, cx: &mut Context<Self>) -> Div {
         let body = div().flex().flex_1().min_h_0().mt_3().gap_4();
         let Some(item) = self.results.current().filter(|_| !self.results.loading) else {
             return body
                 .justify_center()
                 .items_center()
-                .text_color(rgb(0x627675))
+                .text_color(p.muted)
                 .child(self.results.empty_label());
         };
         let generation = self.results.generation;
@@ -309,12 +316,12 @@ impl Notebook {
                     .mb_1()
                     .rounded_md()
                     .cursor_pointer()
-                    .bg(rgb(if self.results.selected == Some(id) {
-                        0xdaf1e9
+                    .bg(if self.results.selected == Some(id) {
+                        p.tint
                     } else {
-                        0xffffff
-                    }))
-                    .hover(|s| s.bg(rgb(0xe5f4ef)))
+                        p.panel
+                    })
+                    .hover(move |s| s.bg(p.hover))
                     .child(
                         div()
                             .truncate()
@@ -322,7 +329,7 @@ impl Notebook {
                             .child(row.saved.record.original.trim().to_owned()),
                     )
                     .child(
-                        div().text_xs().text_color(rgb(0x556d69)).truncate().child(
+                        div().text_xs().text_color(p.muted).truncate().child(
                             row.saved
                                 .record
                                 .definition
@@ -357,13 +364,13 @@ impl Notebook {
             .flex_col()
             .flex_1()
             .min_w_0()
-            .bg(rgb(0xffffff))
+            .bg(p.panel)
             .p_4()
             .rounded_lg()
             .child(
                 div()
                     .text_xs()
-                    .text_color(rgb(0x52736c))
+                    .text_color(p.muted)
                     .child(format!("{kind}   ·   {source}   ·   {} UTC", item.utc)),
             )
             .child(
@@ -381,7 +388,11 @@ impl Notebook {
                             .mb_3()
                             .child(record.original.clone()),
                     )
-                    .child(div().line_height(px(26.)).child(record.definition.clone())),
+                    .child(
+                        div()
+                            .line_height(rems(1.625))
+                            .child(record.definition.clone()),
+                    ),
             )
             .child(
                 div()
@@ -389,7 +400,7 @@ impl Notebook {
                     .gap_2()
                     .justify_end()
                     .when(confirm, |bar| {
-                        bar.child(button("cancel", "取消").on_click(cx.listener(
+                        bar.child(button(p, "cancel", "取消").on_click(cx.listener(
                             |this, _, _, cx| {
                                 this.results.confirm = None;
                                 cx.notify();
@@ -398,6 +409,7 @@ impl Notebook {
                     })
                     .child(
                         button(
+                            p,
                             "delete",
                             if self.deleting {
                                 "正在删除…"
@@ -407,8 +419,8 @@ impl Notebook {
                                 "删除"
                             },
                         )
-                        .text_color(rgb(0x9b412f))
-                        .bg(rgb(0xffefea))
+                        .text_color(p.danger)
+                        .bg(p.danger_bg)
                         .on_click(cx.listener(move |this, _, _, cx| {
                             if this.results.generation == generation
                                 && confirm == (this.results.confirm == Some(id))
@@ -422,7 +434,7 @@ impl Notebook {
     }
 }
 
-fn button(id: &'static str, label: &'static str) -> Stateful<Div> {
+fn button(p: crate::theme::Palette, id: &'static str, label: &'static str) -> Stateful<Div> {
     div()
         .id(id)
         .flex_none()
@@ -431,14 +443,15 @@ fn button(id: &'static str, label: &'static str) -> Stateful<Div> {
         .px_3()
         .rounded_md()
         .text_sm()
-        .bg(rgb(0xe0f1eb))
-        .text_color(rgb(0x116b5b))
-        .hover(|s| s.bg(rgb(0xcfe9df)))
+        .bg(p.tint)
+        .text_color(p.accent)
+        .hover(move |s| s.bg(p.hover))
         .child(label)
 }
 
 impl Render for Notebook {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let (p, font) = crate::theme::resolve(window, cx);
         let field = self.search.clone();
         let page = &self.results.page;
         let index = page.index;
@@ -449,11 +462,11 @@ impl Render for Notebook {
             .flex()
             .flex_col()
             .p_5()
-            .bg(rgb(0xf5f8f7))
-            .font_family("Microsoft YaHei UI")
+            .bg(p.bg)
+            .font_family(font)
             .text_base()
-            .text_color(rgb(0x192f35))
-            .line_height(px(24.))
+            .text_color(p.text)
+            .line_height(rems(1.5))
             .child(
                 div()
                     .flex()
@@ -471,19 +484,19 @@ impl Render for Notebook {
                             .flex()
                             .gap_2()
                             .child(
-                                button("import", "导入").on_click(
+                                button(p, "import", "导入").on_click(
                                     cx.listener(|this, _, _, cx| this.exchange(None, cx)),
                                 ),
                             )
-                            .child(button("csv", "导出全部 CSV").on_click(
+                            .child(button(p, "csv", "导出全部 CSV").on_click(
                                 cx.listener(|this, _, _, cx| this.exchange(Some("glosel.csv"), cx)),
                             ))
-                            .child(button("json", "导出全部 JSON").on_click(
+                            .child(button(p, "json", "导出全部 JSON").on_click(
                                 cx.listener(|this, _, _, cx| {
                                     this.exchange(Some("glosel.json"), cx)
                                 }),
                             ))
-                            .child(button("refresh", "刷新").on_click(cx.listener(
+                            .child(button(p, "refresh", "刷新").on_click(cx.listener(
                                 |this, _, _, cx| this.load(this.results.page.index, cx),
                             ))),
                     ),
@@ -495,16 +508,17 @@ impl Render for Notebook {
                     .gap_2()
                     .child(field)
                     .child(
-                        button("find", "搜索")
+                        button(p, "find", "搜索")
                             .on_click(cx.listener(|this, _, _, cx| this.submit(cx))),
                     )
-                    .child(button("clear", "清空搜索").on_click(cx.listener(
+                    .child(button(p, "clear", "清空搜索").on_click(cx.listener(
                         |this, _, window, cx| {
                             this.search.update(cx, |field, cx| field.clear(window, cx))
                         },
                     )))
                     .child(
                         button(
+                            p,
                             "order",
                             if oldest {
                                 "最早优先"
@@ -528,14 +542,14 @@ impl Render for Notebook {
                     div()
                         .mt_2()
                         .text_sm()
-                        .text_color(rgb(0xa0442c))
+                        .text_color(p.danger)
                         .child(e.to_string()),
                 )
             })
             .when_some(self.notice.clone(), |body, text| {
-                body.child(div().mt_2().text_sm().text_color(rgb(0x405f5c)).child(text))
+                body.child(div().mt_2().text_sm().text_color(p.muted).child(text))
             })
-            .child(self.panel(cx))
+            .child(self.panel(p, cx))
             .child(
                 div()
                     .flex()
@@ -543,22 +557,24 @@ impl Render for Notebook {
                     .mt_3()
                     .gap_2()
                     .text_sm()
-                    .text_color(rgb(0x526965))
+                    .text_color(p.muted)
                     .when(!self.results.loading, |bar| {
                         bar.child(format!("共 {} 条", page.count))
                             .when(pages > 1, |bar| {
                                 bar.child(format!("第 {} / {} 页", index + 1, pages))
                                     .when(index > 0, |bar| {
-                                        bar.child(button("previous", "上一页").on_click(
+                                        bar.child(button(p, "previous", "上一页").on_click(
                                             cx.listener(move |this, _, _, cx| {
                                                 this.load(index - 1, cx)
                                             }),
                                         ))
                                     })
                                     .when(index + 1 < pages, |bar| {
-                                        bar.child(button("next", "下一页").on_click(cx.listener(
-                                            move |this, _, _, cx| this.load(index + 1, cx),
-                                        )))
+                                        bar.child(button(p, "next", "下一页").on_click(
+                                            cx.listener(move |this, _, _, cx| {
+                                                this.load(index + 1, cx)
+                                            }),
+                                        ))
                                     })
                             })
                     }),

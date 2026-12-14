@@ -29,22 +29,23 @@ impl Icon {
 }
 
 impl Render for Icon {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let (p, font) = crate::theme::resolve(window, cx);
         div()
             .id("translate-selection")
             .size_full()
             .flex()
             .items_center()
             .justify_center()
-            .bg(rgb(0x096a58))
-            .text_color(rgb(0xffffff))
-            .font_family("Microsoft YaHei UI")
+            .bg(p.primary)
+            .text_color(p.on_primary)
+            .font_family(font)
             .font_weight(FontWeight::BOLD)
             .text_size(px(15.))
             .line_height(px(20.))
             .cursor_pointer()
-            .hover(|s| s.bg(rgb(0x07826a)))
-            .active(|s| s.bg(rgb(0x064e43)))
+            .hover(move |s| s.bg(p.accent))
+            .active(move |s| s.bg(p.hover).text_color(p.text))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|view, _, _, _| view.pressed = view.id),

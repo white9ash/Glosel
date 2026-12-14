@@ -209,7 +209,12 @@ impl Welcome {
     }
 }
 
-fn control(id: &'static str, label: &'static str, active: bool) -> Stateful<Div> {
+fn control(
+    p: crate::theme::Palette,
+    id: &'static str,
+    label: &'static str,
+    active: bool,
+) -> Stateful<Div> {
     div()
         .id(id)
         .flex_none()
@@ -218,14 +223,15 @@ fn control(id: &'static str, label: &'static str, active: bool) -> Stateful<Div>
         .py_2()
         .rounded_md()
         .text_sm()
-        .bg(rgb(if active { 0x106b58 } else { 0xe0efe9 }))
-        .text_color(rgb(if active { 0xffffff } else { 0x16594d }))
+        .bg(if active { p.primary } else { p.tint })
+        .text_color(if active { p.on_primary } else { p.accent })
         .hover(|s| s.opacity(0.85))
         .child(label)
 }
 
 impl Render for Welcome {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let (p, font) = crate::theme::resolve(window, cx);
         let provider = self.choices.provider;
         let detail = match provider {
             Provider::Offline => "仅查本地英语单词与短语，不联网。未安装词库时会提示安装。",
@@ -245,7 +251,7 @@ impl Render for Welcome {
             ]
             .into_iter()
             .map(|(option, key, label)| {
-                control(key, label, provider == option).on_click(cx.listener(
+                control(p, key, label, provider == option).on_click(cx.listener(
                     move |this, _, _, cx| {
                         if !this.busy && this.saved.is_none() {
                             this.choices.provider = option;
@@ -283,7 +289,7 @@ impl Render for Welcome {
             .child("选中英文后，点击「译」或按 Alt + Q。仅划词不会提交查询，模拟复制默认关闭。")
             .child(div().font_weight(FontWeight::BOLD).child("选择查询服务"))
             .child(providers.opacity(if locked { 0.65 } else { 1. }))
-            .child(div().text_color(rgb(0x4e655e)).child(detail))
+            .child(div().text_color(p.muted).child(detail))
             .child(
                 div()
                     .font_weight(FontWeight::BOLD)
@@ -293,17 +299,20 @@ impl Render for Welcome {
                 div()
                     .flex()
                     .gap_2()
-                    .child(control("skip", "跳过安装", !selected).on_click(cx.listener(
-                        |this, _, _, cx| {
-                            if !this.busy && this.saved.is_none() {
-                                this.choices.package = None;
-                                this.error = None;
-                                cx.notify();
-                            }
-                        },
-                    )))
+                    .child(
+                        control(p, "skip", "跳过安装", !selected).on_click(cx.listener(
+                            |this, _, _, cx| {
+                                if !this.busy && this.saved.is_none() {
+                                    this.choices.package = None;
+                                    this.error = None;
+                                    cx.notify();
+                                }
+                            },
+                        )),
+                    )
                     .child(
                         control(
+                            p,
                             "package",
                             if selected {
                                 "重新选择目录"
@@ -316,7 +325,7 @@ impl Render for Welcome {
                     ),
             )
             .child(
-                div().text_color(rgb(0x4e655e)).child(
+                div().text_color(p.muted).child(
                     self.choices
                         .package
                         .as_ref()
@@ -327,7 +336,7 @@ impl Render for Welcome {
                 ),
             )
             .child(
-                control("autostart", login_label, self.choices.autostart).on_click(cx.listener(
+                control(p, "autostart", login_label, self.choices.autostart).on_click(cx.listener(
                     |this, _, _, cx| {
                         if !this.busy && this.saved.is_none() {
                             this.choices.autostart = !this.choices.autostart;
@@ -337,11 +346,11 @@ impl Render for Welcome {
                 )),
             )
             .when_some(self.error.clone(), |body, error| {
-                body.child(div().text_color(rgb(0x9e3c27)).child(error))
+                body.child(div().text_color(p.danger).child(error))
             })
             .child(
                 div().flex().justify_end().child(
-                    control("save", save_label, true)
+                    control(p, "save", save_label, true)
                         .on_click(cx.listener(|this, _, _, cx| this.save(cx))),
                 ),
             );
@@ -349,11 +358,11 @@ impl Render for Welcome {
             .id("welcome")
             .size_full()
             .overflow_y_scroll()
-            .bg(rgb(0xf6faf8))
-            .font_family("Microsoft YaHei UI")
-            .text_color(rgb(0x19342f))
+            .bg(p.bg)
+            .font_family(font)
+            .text_color(p.text)
             .text_sm()
-            .line_height(px(23.))
+            .line_height(rems(1.4375))
             .child(body)
     }
 }

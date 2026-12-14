@@ -3,7 +3,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use thiserror::Error;
 
+mod appearance;
 pub mod draft;
+pub use appearance::{Appearance, Theme};
 mod translation;
 use translation::Translation;
 pub use translation::{OpenAiService, TranslationService};
@@ -82,6 +84,8 @@ struct Rule {
 #[serde(deny_unknown_fields)]
 struct File {
     version: u32,
+    #[serde(default, skip_serializing_if = "Appearance::is_default")]
+    appearance: Appearance,
     #[serde(default)]
     icon: Icon,
     #[serde(default)]
@@ -104,6 +108,9 @@ pub struct Config {
 /// 固定的字段提示与序号，不引用反序列化错误链。
 #[derive(Debug, Error)]
 pub enum ConfigError {
+    /// 字体或字号超出界面可用范围。
+    #[error("appearance.font_family 需填写字体名或留空，font_size 应为 12 到 20 的整数")]
+    Appearance,
     /// 解析失败。仅使用字节位置计算行号。
     #[error("配置第 {0} 行附近存在语法、未知字段、缺失字段或值类型错误，请检查 version 和各项取值")]
     Parse(usize),
@@ -206,6 +213,7 @@ impl Config {
         if file.version != 1 {
             return Err(ConfigError::Version);
         }
+        file.appearance.validate()?;
         file.translation.validate()?;
         let mut excluded = HashSet::new();
         for (i, name) in file.icon.excluded_apps.iter().enumerate() {
@@ -238,6 +246,11 @@ impl Config {
             paths,
             excluded,
         })
+    }
+
+    /// 所有窗口共用的外观偏好。
+    pub fn appearance(&self) -> &Appearance {
+        &self.file.appearance
     }
 
     /// 序列化已校验的配置。不会产生凭据字段。

@@ -374,11 +374,12 @@ impl Popup {
 }
 
 impl Render for Popup {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let (p, font) = crate::theme::resolve(window, cx);
         let id = self.id;
         let revision = self.revision;
         let highlight = HighlightStyle {
-            background_color: Some(rgb(0xbde8db).into()),
+            background_color: Some(p.highlight.into()),
             ..Default::default()
         };
         let badge = self.google_badge();
@@ -404,7 +405,7 @@ impl Render for Popup {
             .flex_none()
             .pb_3()
             .border_b_1()
-            .border_color(rgb(0xe4e9ea))
+            .border_color(p.border)
             .child(
                 div()
                     .flex()
@@ -418,7 +419,7 @@ impl Render for Popup {
                     .window_control_area(WindowControlArea::Drag)
                     .child(
                         div()
-                            .text_color(rgb(0x096a58))
+                            .text_color(p.accent)
                             .font_weight(FontWeight::BOLD)
                             .child("Glosel"),
                     )
@@ -426,18 +427,13 @@ impl Render for Popup {
                         title.child(img(Arc::clone(&GOOGLE_BADGE)).w(px(176.)).h(px(16.)))
                     })
                     .when_some(self.visible_source().filter(|_| !badge), |title, source| {
-                        title.child(
-                            div()
-                                .text_xs()
-                                .text_color(rgb(0x657578))
-                                .child(source.label()),
-                        )
+                        title.child(div().text_xs().text_color(p.muted).child(source.label()))
                     }),
             )
             .when(self.streaming(), |header| {
-                header.child(div().text_xs().text_color(rgb(0x096a58)).child("翻译中…"))
+                header.child(div().text_xs().text_color(p.accent).child("翻译中…"))
             })
-            .children(self.favorite_button(cx))
+            .children(self.favorite_button(p, cx))
             .when(self.can_copy(), |header| {
                 header.child(
                     div()
@@ -445,11 +441,11 @@ impl Render for Popup {
                         .px_2()
                         .py_1()
                         .rounded_md()
-                        .bg(rgb(0xe2f4ed))
+                        .bg(p.tint)
                         .text_sm()
-                        .text_color(rgb(0x096a58))
+                        .text_color(p.accent)
                         .cursor_pointer()
-                        .hover(|s| s.bg(rgb(0xc9ebdf)))
+                        .hover(move |s| s.bg(p.hover))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             if this.id != id || this.revision != revision {
                                 return;
@@ -508,7 +504,7 @@ impl Render for Popup {
             .w_full()
             .flex_none()
             .when_some(self.entry.as_deref(), |content, entry| {
-                content.child(entry_heading(entry))
+                content.child(entry_heading(p, entry))
             })
             .child(definitions);
         let body = div()
@@ -527,16 +523,16 @@ impl Render for Popup {
             .flex()
             .flex_col()
             .p_4()
-            .bg(rgb(0xfcfdfd))
+            .bg(p.bg)
             .border_1()
-            .border_color(rgb(0xd6e1df))
-            .text_color(rgb(0x192f35))
-            .font_family("Microsoft YaHei UI")
+            .border_color(p.border)
+            .text_color(p.text)
+            .font_family(font)
             .text_base()
-            .line_height(px(25.))
+            .line_height(rems(1.5625))
             .child(header)
-            .children(self.favorite.feedback())
-            .children(self.speech_bar(cx))
+            .children(self.favorite.feedback(p))
+            .children(self.speech_bar(p, cx))
             .child(body)
             .on_children_prepainted(move |_, window, _| {
                 // 滚动容器把子项布局保存在 ScrollHandle 中，滚动偏移不改变其高度。
@@ -590,15 +586,15 @@ fn word_details(entry: &DictionaryEntry) -> Vec<String> {
     details
 }
 
-fn entry_heading(entry: &DictionaryEntry) -> Div {
+fn entry_heading(p: crate::theme::Palette, entry: &DictionaryEntry) -> Div {
     let word = entry.kind() == EntryKind::Word;
     let heading = div().flex().flex_col().w_full().mb_2().gap_1().child(
         div()
             .w_full()
             .font_weight(FontWeight::SEMIBOLD)
-            .text_color(rgb(0x103f36))
-            .text_size(px(if word { 22. } else { 18. }))
-            .line_height(px(if word { 30. } else { 26. }))
+            .text_color(p.text)
+            .text_size(rems(if word { 1.375 } else { 1.125 }))
+            .line_height(rems(if word { 1.875 } else { 1.625 }))
             .child(entry.original.trim().to_owned()),
     );
     let details = word_details(entry);
@@ -609,7 +605,7 @@ fn entry_heading(entry: &DictionaryEntry) -> Div {
                 .flex_wrap()
                 .gap_3()
                 .text_sm()
-                .text_color(rgb(0x526963))
+                .text_color(p.muted)
                 .children(details.into_iter().map(|item| div().child(item))),
         )
     })
