@@ -2,6 +2,7 @@
 pub mod config;
 pub mod filter;
 pub mod interaction;
+pub mod text;
 use std::{future::Future, time::Duration};
 use thiserror::Error;
 use tokio::sync::mpsc::UnboundedSender;

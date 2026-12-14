@@ -1,4 +1,5 @@
 //! 只读查询可选的 P0-3 精简库。常驻模式在取词工作线程上执行。
+use glosel_core::text::PreparedText;
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use std::path::Path;
 
@@ -26,9 +27,21 @@ impl Dictionary {
 
     /// 只对英文单词尝试精确查询和无歧义的原形查询。未命中保留整个选区供后续翻译。
     pub fn lookup(&self, selection: &str) -> rusqlite::Result<Option<String>> {
-        let word = selection.trim().trim_matches([
-            '"', '“', '”', '‘', '’', '\'', '(', ')', ',', '.', '!', '?', ':', ';',
-        ]);
+        let Some(text) = PreparedText::new(selection) else {
+            return Ok(None);
+        };
+        let literal = text.literal();
+        if let Some(entry) = self.lookup_word(literal)? {
+            return Ok(Some(entry));
+        }
+        let query = text.query();
+        if query == literal {
+            return Ok(None);
+        }
+        self.lookup_word(&query)
+    }
+
+    fn lookup_word(&self, word: &str) -> rusqlite::Result<Option<String>> {
         if !word
             .split(['-', '\''])
             .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphabetic()))

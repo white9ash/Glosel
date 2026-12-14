@@ -317,6 +317,28 @@ async fn only_explicit_queries_open_the_dictionary_and_local_hits_never_submit()
 }
 
 #[tokio::test]
+async fn prepared_words_use_local_spelling_and_misses_keep_the_original_selection() {
+    use Expected::*;
+    let servers = Endpoints::bind().await;
+    let dir = Sandbox::new();
+    install(&dir)
+        .execute_batch(
+            "INSERT INTO entries VALUES ('well-known','','知名的'), ('wellknown','','错误拼写')",
+        )
+        .unwrap();
+    let plan = plan("google-web");
+    let resolve = query::resolver(&plan, || query::open_in(dir.path()));
+    let mut q = Queries::new(&plan, &servers, &resolve);
+    q.click("【run-\r\nning】");
+    q.finish(Entry("running\n跑步")).await;
+    q.hotkey("run\u{ad}ning", Entry("running\n跑步")).await;
+    q.hotkey("well-\nknown", Entry("well-known\n知名的")).await;
+    q.click(WRAPPED);
+    q.finish(Request(Sample::Wrapped, "带标点")).await;
+    q.hotkey(WRAPPED, Cached("带标点")).await;
+}
+
+#[tokio::test]
 async fn online_misses_preserve_text_and_reuse_cache_only_after_dictionary_lookup() {
     use Expected::*;
     let servers = Endpoints::bind().await;
