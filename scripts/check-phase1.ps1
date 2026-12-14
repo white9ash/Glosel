@@ -74,6 +74,7 @@ try {
     }
     Write-Output "工作区通过 $($passed.Count) 项，覆盖全部 $($required.Count) 组代表用例。"
     & "$PSScriptRoot/check-phase0.ps1"
+    & "$PSScriptRoot/check-mvp.ps1"
 } finally {
     $env:CARGO_NET_OFFLINE = $offline
     Pop-Location
