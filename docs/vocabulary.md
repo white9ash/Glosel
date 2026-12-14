@@ -1,6 +1,6 @@
 # 生词本数据约定
 
-P2-4.1 已实现[收藏快照与后台队列](../crates/glosel-core/src/vocabulary.rs)、[SQLite 存储与迁移](../crates/glosel-core/src/vocabulary/store.rs)和建库检查。P2-4.2 已接入[弹窗收藏和移除](../crates/glosel/src/popup/favorite.rs)。列表和文件交换分别由 P2-4.3 和 P2-4.4 接入。
+P2-4.1 已实现[收藏快照与后台队列](../crates/glosel-core/src/vocabulary.rs)、[SQLite 存储与迁移](../crates/glosel-core/src/vocabulary/store.rs)和建库检查。P2-4.2 已接入[弹窗收藏和移除](../crates/glosel/src/popup/favorite.rs)。P2-4.3 提供[独立列表和详情](../crates/glosel/src/desktop/notebook.rs)。
 
 ## 保存范围
 
@@ -24,6 +24,12 @@ P2-4.1 已实现[收藏快照与后台队列](../crates/glosel-core/src/vocabula
 - 独立线程按队列顺序处理请求。SQLite 用 `application_id` 标识 Glosel 生词本，`user_version` 记录结构版本。只初始化空库。结构更改和版本更新在同一个事务内完成，失败时保留原版本和记录。遇到其他数据库、结构不兼容或版本过高时停止，不覆盖文件。
 - 当前版本只读时可以查看，不能保存、删除或导入。需要迁移的只读库须先恢复写权限。写锁等待上限设为 250 ms，占用时提示稍后重试。删除使用不复用的内部编号，防止迟到的删除操作影响重新收藏的条目。
 - 数据库内的编号和规范化键不参与导出。收藏没有指向词库的外键，替换或移除 ECDICT 不会更新旧释义。数据库文件与导出文件都含用户内容，请妥善保管。
+
+## 检索与整理
+
+使用 `glosel.exe --vocabulary` 打开可输入的独立窗口，无需先启动托盘。搜索按原文或释义的字面片段匹配，英文不区分大小写。原文沿用去重时的空白规则，百分号和下划线均无通配含义。空查询显示全部。每页 40 条，时间相同按编号同向排序，详情显示 UTC 时间。
+
+计数与当前页使用同一读事务。窗口只接受最近一次检索的结果。删除需要确认，以内部编号为准，成功后重新执行当前筛选并将空末页退回上一页。其他进程的修改可通过「刷新」重新读取。
 
 ## 文件交换约定
 

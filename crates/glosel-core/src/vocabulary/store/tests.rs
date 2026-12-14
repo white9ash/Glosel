@@ -1,5 +1,82 @@
 use super::*;
 
+#[test]
+fn b15_literal_search_order_and_refresh_follow_the_same_snapshot() {
+    let mut db = Connection::open_in_memory().unwrap();
+    migrate(&mut db, MIGRATIONS).unwrap();
+    assert!(
+        search(&mut db, "", Order::Newest, 0)
+            .unwrap()
+            .items
+            .is_empty()
+    );
+    for (text, meaning, time) in [
+        ("Bilingual", "双语的 100%", 2000),
+        ("take   into account", "考虑到", 2000),
+        ("earlier", "更早", 1000),
+    ] {
+        add(
+            &db,
+            &Record {
+                kind: if text.contains(' ') {
+                    EntryKind::Phrase
+                } else {
+                    EntryKind::Word
+                },
+                definition: meaning.into(),
+                created_at_ms: time,
+                ..word(text)
+            },
+        )
+        .unwrap();
+    }
+    let mut list = |order| {
+        search(&mut db, "", order, 0)
+            .unwrap()
+            .items
+            .into_iter()
+            .map(|i| i.saved.id)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(list(Order::Newest), [2, 1, 3]);
+    assert_eq!(list(Order::Oldest), [3, 1, 2]);
+    for (query, expected) in [
+        ("LiNg", 1),
+        ("TAKE\t INTO", 2),
+        ("考虑", 2),
+        ("%", 1),
+        ("_", 0),
+        ("' OR 1=1", 0),
+    ] {
+        let page = search(&mut db, query, Order::Newest, 0).unwrap();
+        assert_eq!(page.count, u64::from(expected != 0));
+        if expected != 0 {
+            assert_eq!(page.items[0].saved.id, expected);
+            assert_eq!(page.items[0].utc, "1970-01-01 00:00:02");
+        }
+    }
+    assert!(remove(&db, 2).unwrap());
+    assert_eq!(search(&mut db, "考虑", Order::Oldest, 0).unwrap().count, 0);
+    assert_eq!(search(&mut db, "", Order::Oldest, 0).unwrap().count, 2);
+}
+
+#[test]
+fn b15_deleting_last_page_returns_to_the_previous_page() {
+    let mut db = Connection::open_in_memory().unwrap();
+    migrate(&mut db, MIGRATIONS).unwrap();
+    for i in 0..=PAGE_SIZE {
+        add(&db, &word(&"a".repeat(i as usize + 1))).unwrap();
+    }
+    let last = search(&mut db, "", Order::Newest, u64::MAX).unwrap();
+    assert_eq!(last.index, 1);
+    assert_eq!(last.items.len(), 1);
+    assert_eq!(last.items[0].saved.id, 1);
+    assert!(remove(&db, 1).unwrap());
+    let page = search(&mut db, "", Order::Newest, 1).unwrap();
+    assert_eq!(page.index, 0);
+    assert_eq!(page.items.len() as u64, PAGE_SIZE);
+}
+
 fn word(text: &str) -> Record {
     Record {
         kind: EntryKind::Word,

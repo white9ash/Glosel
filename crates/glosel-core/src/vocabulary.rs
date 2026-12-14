@@ -106,6 +106,38 @@ pub struct SavedRecord {
     pub record: Record,
 }
 
+/// 生词本每页最多加载的快照数。
+pub const PAGE_SIZE: u64 = 40;
+
+/// 时间相同时使用记录编号作第二排序键。
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+pub enum Order {
+    /// 后收藏的优先。
+    #[default]
+    Newest,
+    /// 先收藏的优先。
+    Oldest,
+}
+
+/// 列表和详情共用的快照，时间由 SQLite 按 UTC 转换。
+pub struct Item {
+    /// 已保存的完整内容和编号。
+    pub saved: SavedRecord,
+    /// 供界面显示的 UTC 日期和时间。
+    pub utc: String,
+}
+
+/// 同一读事务内取得的检索结果。页号从零开始。
+#[derive(Default)]
+pub struct Page {
+    /// 匹配的总条数。
+    pub count: u64,
+    /// 删除末页最后一项时自动退回有效页。
+    pub index: u64,
+    /// 当前页记录。
+    pub items: Vec<Item>,
+}
+
 /// 只在事务提交成功后返回统计。重复记录不覆盖已有值。
 #[derive(Default, Debug, PartialEq, Eq)]
 pub struct ImportSummary {
@@ -233,6 +265,17 @@ impl Vocabulary {
         original: String,
     ) -> Result<Option<SavedRecord>, VocabularyError> {
         self.run(move |db| store::get(db, kind, &original)).await
+    }
+
+    /// 按原文或释义的字面片段检索，英文不区分大小写，空查询返回所有收藏。
+    pub async fn search(
+        &self,
+        query: String,
+        order: Order,
+        index: u64,
+    ) -> Result<Page, VocabularyError> {
+        self.run(move |db| store::search(db, &query, order, index))
+            .await
     }
 
     /// 按内部编号删除。旧编号不能删除后续重新收藏的记录。

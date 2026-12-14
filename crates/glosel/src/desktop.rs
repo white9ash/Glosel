@@ -8,6 +8,7 @@ mod dictionary_update;
 mod icon;
 #[cfg(test)]
 mod loopback;
+mod notebook;
 mod perf;
 #[cfg(test)]
 mod popup_check;
@@ -138,6 +139,7 @@ pub fn run() -> Result<()> {
             return services::run(&mode);
         }
         RunMode::CheckDictionary => return query::check_dictionary(),
+        RunMode::OpenVocabulary => return notebook::run(),
         RunMode::CheckVocabulary => {
             let directory = glosel_platform::config_dir().context("无法定位生词本目录")?;
             return Builder::new_current_thread().build()?.block_on(async move {

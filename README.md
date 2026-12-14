@@ -127,7 +127,9 @@ AI 检查向配置的 Base URL 追加 `/chat/completions`，用配置的模型�
 
 本机 ECDICT 的单词或短语显示完整释义后，点击「收藏」即可保存。再次查词时点击「收藏」会核对已有记录，重复项保留首次释义和时间。看到收藏成功或重复提示后，可点「取消收藏」移除该记录。改选或关闭弹窗不撤销已提交的写入。普通翻译和回环词典不显示此入口。
 
-运行 `.\target\release\glosel.exe --check-vocabulary` 会创建或迁移 `%APPDATA%\Glosel\vocabulary.sqlite`，报告结构版本、条数和只读状态。该命令不联网，不读取配置或输出词条。普通查询不会创建生词本。列表和文件导入导出尚未开放，详见[生词本数据约定](docs/vocabulary.md)。
+运行 `.\target\release\glosel.exe --vocabulary` 打开独立生词本。输入英文片段或中文释义后按 Enter 或点「搜索」，按 Esc 清空搜索。点击「最新优先」切换时间顺序。选择词条查看详情，点「删除」后还需确认。在另一个进程收藏后，点「刷新」可更新当前页。
+
+运行 `.\target\release\glosel.exe --check-vocabulary` 会创建或迁移 `%APPDATA%\Glosel\vocabulary.sqlite`，报告结构版本、条数和只读状态。该命令不联网，不读取配置或输出词条。普通查询不会创建生词本。详见[生词本数据约定](docs/vocabulary.md)。
 
 ### Windows 系统朗读
 

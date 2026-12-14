@@ -83,6 +83,8 @@ $required = [ordered]@{
     '生词本按需自检' = 'b14_check_command_reports_counts_without_reading_settings_or_printing_content'
     '收藏快照与改选隔离' = 'popup::favorite::tests::b14_reselection_keeps_writes_but_discards_old_feedback'
     '收藏来源与结果限制' = 'popup::favorite::tests::b14_only_complete_local_entries_can_be_saved'
+    '生词本筛选、排序与删除' = 'vocabulary::store::tests::b15_literal_search_order_and_refresh_follow_the_same_snapshot'
+    '生词本末页刷新' = 'vocabulary::store::tests::b15_deleting_last_page_returns_to_the_previous_page'
 }
 
 $offline = $env:CARGO_NET_OFFLINE

@@ -1,6 +1,7 @@
 //! 所有 SQL 和文件操作只在生词本工作线程执行。
 #[cfg(test)]
 mod tests;
+use super::{Item, Order, PAGE_SIZE, Page};
 
 use super::{
     EntryKind, ImportSummary, Record, SavedRecord, Source, Status, VocabularyError as Error,
@@ -29,7 +30,7 @@ const MIGRATIONS: &[&str] = &["
 const INSERT: &str = "INSERT INTO favorites
     (kind, original, normalized, definition, source, created_at_ms) VALUES (?,?,?,?,?,?)
     ON CONFLICT(kind, normalized) DO NOTHING";
-const FIND: &str = "SELECT id, original, definition, source, created_at_ms FROM favorites
+const FIND: &str = "SELECT id, original, definition, source, created_at_ms, kind FROM favorites
     WHERE kind=? AND normalized=?";
 
 impl From<rusqlite::Error> for Error {
@@ -192,25 +193,80 @@ pub(super) fn get(
 ) -> Result<Option<SavedRecord>, Error> {
     let found = db
         .prepare_cached(FIND)?
-        .query_row(params![kind_name(kind), normalize(original)], |row| {
-            let source = match row.get::<_, String>(3)?.as_str() {
-                "ecdict" => Source::Ecdict,
-                "user" => Source::User,
-                _ => return Err(rusqlite::Error::InvalidQuery),
-            };
-            Ok(SavedRecord {
-                id: row.get(0)?,
-                record: Record {
-                    kind,
-                    original: row.get(1)?,
-                    definition: row.get(2)?,
-                    source,
-                    created_at_ms: row.get(4)?,
-                },
-            })
-        })
+        .query_row(params![kind_name(kind), normalize(original)], saved_record)
         .optional()?;
     Ok(found)
+}
+
+fn saved_record(row: &rusqlite::Row<'_>) -> rusqlite::Result<SavedRecord> {
+    let kind = match row.get::<_, String>(5)?.as_str() {
+        "word" => EntryKind::Word,
+        "phrase" => EntryKind::Phrase,
+        _ => return Err(rusqlite::Error::InvalidQuery),
+    };
+    let source = match row.get::<_, String>(3)?.as_str() {
+        "ecdict" => Source::Ecdict,
+        "user" => Source::User,
+        _ => return Err(rusqlite::Error::InvalidQuery),
+    };
+    Ok(SavedRecord {
+        id: row.get(0)?,
+        record: Record {
+            kind,
+            original: row.get(1)?,
+            definition: row.get(2)?,
+            source,
+            created_at_ms: row.get(4)?,
+        },
+    })
+}
+
+pub(super) fn search(
+    db: &mut Connection,
+    query: &str,
+    order: Order,
+    index: u64,
+) -> Result<Page, Error> {
+    let snapshot = db.transaction()?;
+    let term = normalize(query);
+    // 只拼接固定的排序方向。instr 把 %、_ 和引号都视为普通字符。
+    let direction = match order {
+        Order::Newest => "DESC",
+        Order::Oldest => "ASC",
+    };
+    let filter =
+        "FROM favorites WHERE ?1='' OR instr(normalized,?1)>0 OR instr(lower(definition),?2)>0";
+    let meaning = query.trim().to_ascii_lowercase();
+    let count: i64 = snapshot.query_row(
+        &format!("SELECT count(*) {filter}"),
+        params![term, meaning],
+        |row| row.get(0),
+    )?;
+    let count = count as u64;
+    let index = index.min(count.saturating_sub(1) / PAGE_SIZE);
+    let sql = format!(
+        "SELECT id,original,definition,source,created_at_ms,kind,
+        datetime(created_at_ms / 1000, 'unixepoch') {filter}
+        ORDER BY created_at_ms {direction}, id {direction} LIMIT ?3 OFFSET ?4"
+    );
+    let items = snapshot
+        .prepare(&sql)?
+        .query_map(
+            params![term, meaning, PAGE_SIZE as i64, (index * PAGE_SIZE) as i64],
+            |row| {
+                Ok(Item {
+                    saved: saved_record(row)?,
+                    utc: row.get(6)?,
+                })
+            },
+        )?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    snapshot.commit()?;
+    Ok(Page {
+        count,
+        index,
+        items,
+    })
 }
 
 pub(super) fn remove(db: &Connection, id: i64) -> Result<bool, Error> {

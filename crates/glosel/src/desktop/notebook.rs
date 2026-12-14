@@ -1,0 +1,483 @@
+//! 可独立打开的生词本。检索和删除都经同一个 SQLite 工作线程执行。
+mod input;
+
+#[cfg(test)]
+mod tests {
+    use super::Results;
+    use glosel_core::vocabulary::{Page, VocabularyError};
+
+    #[test]
+    fn b15_late_search_and_errors_cannot_replace_the_latest_filter() {
+        let mut state = Results::default();
+        let empty = state.empty_label();
+        let first = state.begin();
+        state.query = "双语".into();
+        let latest = state.begin();
+        assert!(state.finish(latest, Ok(Page::default())));
+        assert_ne!(state.empty_label(), empty);
+        assert!(!state.finish(first, Err(VocabularyError::Busy)));
+        assert!(state.error.is_none());
+        assert!(state.current().is_none());
+        state.confirm = Some(8);
+        let generation = state.begin();
+        assert!(state.confirm.is_none());
+        assert!(state.finish(generation, Err(VocabularyError::Busy)));
+        assert!(state.error.is_some());
+    }
+}
+
+use anyhow::Result;
+use glosel_core::{
+    dictionary::EntryKind,
+    vocabulary::{Item, Order, PAGE_SIZE, Page, Source, Vocabulary, VocabularyError},
+};
+use gpui::{prelude::*, *};
+use input::Search;
+use std::rc::Rc;
+
+pub(super) fn run() -> Result<()> {
+    let directory = glosel_platform::config_dir()?;
+    let book = tokio::runtime::Builder::new_current_thread()
+        .build()?
+        .block_on(Vocabulary::open(directory))?;
+    gpui_platform::application()
+        .with_quit_mode(QuitMode::LastWindowClosed)
+        .run(move |cx| {
+            let bounds = Bounds::centered(None, size(px(840.), px(560.)), cx);
+            let opening = cx.open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(bounds)),
+                    window_min_size: Some(size(px(640.), px(410.))),
+                    ..Default::default()
+                },
+                move |window, cx| {
+                    window.set_window_title("生词本 · Glosel");
+                    let entity = cx.new(|cx| Notebook::new(book, cx));
+                    let focus = entity.read(cx).focus.clone();
+                    window.focus(&focus, cx);
+                    window.on_window_should_close(cx, |window, cx| {
+                        !window
+                            .root::<Notebook>()
+                            .flatten()
+                            .is_some_and(|entity| entity.read(cx).deleting)
+                    });
+                    entity
+                },
+            );
+            cx.spawn(async move |cx| {
+                if opening.await.is_err() {
+                    tracing::error!("无法打开生词本窗口");
+                    cx.update(|cx| cx.quit());
+                }
+            })
+            .detach();
+            cx.activate(true);
+        });
+    Ok(())
+}
+
+#[derive(Default)]
+struct Results {
+    page: Page,
+    query: String,
+    order: Order,
+    selected: Option<i64>,
+    confirm: Option<i64>,
+    generation: u64,
+    loading: bool,
+    error: Option<VocabularyError>,
+}
+
+impl Results {
+    fn begin(&mut self) -> u64 {
+        self.generation += 1;
+        self.loading = true;
+        self.confirm = None;
+        self.error = None;
+        self.generation
+    }
+
+    fn finish(&mut self, generation: u64, page: Result<Page, VocabularyError>) -> bool {
+        if self.generation != generation {
+            return false;
+        }
+        self.loading = false;
+        match page {
+            Ok(page) => {
+                self.page = page;
+                if self.current().is_none() {
+                    self.selected = self.page.items.first().map(|item| item.saved.id);
+                }
+            }
+            Err(error) => {
+                self.error = Some(error);
+                self.page = Page::default();
+                self.selected = None;
+            }
+        }
+        true
+    }
+
+    fn current(&self) -> Option<&Item> {
+        self.page
+            .items
+            .iter()
+            .find(|item| Some(item.saved.id) == self.selected)
+    }
+
+    fn empty_label(&self) -> &'static str {
+        if self.loading {
+            "正在读取…"
+        } else if self.error.is_some() {
+            "读取失败，请刷新重试"
+        } else if self.query.is_empty() {
+            "还没有收藏。在单词或短语弹窗中点击「收藏」即可添加。"
+        } else {
+            "没有匹配项，试试其他原文或释义。"
+        }
+    }
+}
+
+struct Notebook {
+    book: Rc<Vocabulary>,
+    focus: FocusHandle,
+    search: Search,
+    results: Results,
+    deleting: bool,
+    list: ScrollHandle,
+    detail: ScrollHandle,
+}
+
+impl Notebook {
+    fn new(book: Vocabulary, cx: &mut Context<Self>) -> Self {
+        let mut this = Self {
+            book: Rc::new(book),
+            focus: cx.focus_handle(),
+            search: Search::default(),
+            results: Results::default(),
+            deleting: false,
+            list: ScrollHandle::new(),
+            detail: ScrollHandle::new(),
+        };
+        this.load(0, cx);
+        this
+    }
+
+    fn load(&mut self, index: u64, cx: &mut Context<Self>) {
+        if self.deleting {
+            return;
+        }
+        let generation = self.results.begin();
+        let query = self.results.query.clone();
+        let order = self.results.order;
+        let book = self.book.clone();
+        cx.spawn(async move |this, cx| {
+            let page = book.search(query, order, index).await;
+            let _ = this.update(cx, |this, cx| {
+                if this.results.finish(generation, page) {
+                    this.list = ScrollHandle::new();
+                    this.detail = ScrollHandle::new();
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn submit(&mut self, cx: &mut Context<Self>) {
+        if self.deleting || self.search.marked.is_some() {
+            return;
+        }
+        self.results.query = self.search.text.trim().to_owned();
+        self.load(0, cx);
+    }
+
+    fn delete(&mut self, id: i64, cx: &mut Context<Self>) {
+        if self.deleting || self.results.loading || self.results.selected != Some(id) {
+            return;
+        }
+        if self.results.confirm != Some(id) {
+            self.results.confirm = Some(id);
+            cx.notify();
+            return;
+        }
+        self.deleting = true;
+        self.results.confirm = None;
+        let book = self.book.clone();
+        cx.spawn(async move |this, cx| {
+            let outcome = book.remove(id).await;
+            let _ = this.update(cx, |this, cx| {
+                this.deleting = false;
+                match outcome {
+                    Ok(_) => this.load(this.results.page.index, cx),
+                    Err(error) => {
+                        this.results.error = Some(error);
+                        cx.notify();
+                    }
+                }
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn panel(&self, cx: &mut Context<Self>) -> Div {
+        let body = div().flex().flex_1().min_h_0().mt_3().gap_4();
+        let Some(item) = self.results.current().filter(|_| !self.results.loading) else {
+            return body
+                .justify_center()
+                .items_center()
+                .text_color(rgb(0x627675))
+                .child(self.results.empty_label());
+        };
+        let generation = self.results.generation;
+        let list = div()
+            .id("items")
+            .w(px(250.))
+            .flex_none()
+            .overflow_y_scroll()
+            .track_scroll(&self.list)
+            .children(self.results.page.items.iter().map(|row| {
+                let id = row.saved.id;
+                div()
+                    .id(("word", id as u64))
+                    .px_3()
+                    .py_2()
+                    .mb_1()
+                    .rounded_md()
+                    .cursor_pointer()
+                    .bg(rgb(if self.results.selected == Some(id) {
+                        0xdaf1e9
+                    } else {
+                        0xffffff
+                    }))
+                    .hover(|s| s.bg(rgb(0xe5f4ef)))
+                    .child(
+                        div()
+                            .truncate()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(row.saved.record.original.trim().to_owned()),
+                    )
+                    .child(
+                        div().text_xs().text_color(rgb(0x556d69)).truncate().child(
+                            row.saved
+                                .record
+                                .definition
+                                .lines()
+                                .next()
+                                .unwrap_or_default()
+                                .to_owned(),
+                        ),
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if !this.deleting && this.results.generation == generation {
+                            this.results.selected = Some(id);
+                            this.results.confirm = None;
+                            this.detail = ScrollHandle::new();
+                            cx.notify();
+                        }
+                    }))
+            }));
+        let record = &item.saved.record;
+        let id = item.saved.id;
+        let kind = match record.kind {
+            EntryKind::Word => "单词",
+            EntryKind::Phrase => "短语",
+        };
+        let source = match record.source {
+            Source::Ecdict => "ECDICT",
+            Source::User => "用户导入",
+        };
+        let confirm = self.results.confirm == Some(id);
+        let details = div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w_0()
+            .bg(rgb(0xffffff))
+            .p_4()
+            .rounded_lg()
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(rgb(0x52736c))
+                    .child(format!("{kind}   ·   {source}   ·   {} UTC", item.utc)),
+            )
+            .child(
+                div()
+                    .id("detail")
+                    .flex_1()
+                    .min_h_0()
+                    .my_3()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.detail)
+                    .child(
+                        div()
+                            .text_xl()
+                            .font_weight(FontWeight::BOLD)
+                            .mb_3()
+                            .child(record.original.clone()),
+                    )
+                    .child(div().line_height(px(26.)).child(record.definition.clone())),
+            )
+            .child(
+                div()
+                    .flex()
+                    .gap_2()
+                    .justify_end()
+                    .when(confirm, |bar| {
+                        bar.child(button("cancel", "取消").on_click(cx.listener(
+                            |this, _, _, cx| {
+                                this.results.confirm = None;
+                                cx.notify();
+                            },
+                        )))
+                    })
+                    .child(
+                        button(
+                            "delete",
+                            if self.deleting {
+                                "正在删除…"
+                            } else if confirm {
+                                "确认删除"
+                            } else {
+                                "删除"
+                            },
+                        )
+                        .text_color(rgb(0x9b412f))
+                        .bg(rgb(0xffefea))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if this.results.generation == generation
+                                && confirm == (this.results.confirm == Some(id))
+                            {
+                                this.delete(id, cx);
+                            }
+                        })),
+                    ),
+            );
+        body.child(list).child(details)
+    }
+}
+
+fn button(id: &'static str, label: &'static str) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex_none()
+        .cursor_pointer()
+        .py_1()
+        .px_3()
+        .rounded_md()
+        .text_sm()
+        .bg(rgb(0xe0f1eb))
+        .text_color(rgb(0x116b5b))
+        .hover(|s| s.bg(rgb(0xcfe9df)))
+        .child(label)
+}
+
+impl Render for Notebook {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let field = self.search_field(cx);
+        let page = &self.results.page;
+        let index = page.index;
+        let pages = page.count.div_ceil(PAGE_SIZE);
+        let oldest = self.results.order == Order::Oldest;
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .p_5()
+            .bg(rgb(0xf5f8f7))
+            .font_family("Microsoft YaHei UI")
+            .text_base()
+            .text_color(rgb(0x192f35))
+            .line_height(px(24.))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .mb_3()
+                    .child(
+                        div()
+                            .text_xl()
+                            .font_weight(FontWeight::BOLD)
+                            .child("生词本"),
+                    )
+                    .child(button("refresh", "刷新").on_click(
+                        cx.listener(|this, _, _, cx| this.load(this.results.page.index, cx)),
+                    )),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(field)
+                    .child(
+                        button("find", "搜索")
+                            .on_click(cx.listener(|this, _, _, cx| this.submit(cx))),
+                    )
+                    .child(
+                        button("clear", "清空搜索")
+                            .on_click(cx.listener(|this, _, window, cx| this.clear(window, cx))),
+                    )
+                    .child(
+                        button(
+                            "order",
+                            if oldest {
+                                "最早优先"
+                            } else {
+                                "最新优先"
+                            },
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            if !this.deleting {
+                                this.results.order = match this.results.order {
+                                    Order::Oldest => Order::Newest,
+                                    Order::Newest => Order::Oldest,
+                                };
+                                this.load(0, cx);
+                            }
+                        })),
+                    ),
+            )
+            .when_some(self.results.error.as_ref(), |body, e| {
+                body.child(
+                    div()
+                        .mt_2()
+                        .text_sm()
+                        .text_color(rgb(0xa0442c))
+                        .child(e.to_string()),
+                )
+            })
+            .child(self.panel(cx))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .mt_3()
+                    .gap_2()
+                    .text_sm()
+                    .text_color(rgb(0x526965))
+                    .when(!self.results.loading, |bar| {
+                        bar.child(format!("共 {} 条", page.count))
+                            .when(pages > 1, |bar| {
+                                bar.child(format!("第 {} / {} 页", index + 1, pages))
+                                    .when(index > 0, |bar| {
+                                        bar.child(button("previous", "上一页").on_click(
+                                            cx.listener(move |this, _, _, cx| {
+                                                this.load(index - 1, cx)
+                                            }),
+                                        ))
+                                    })
+                                    .when(index + 1 < pages, |bar| {
+                                        bar.child(button("next", "下一页").on_click(cx.listener(
+                                            move |this, _, _, cx| this.load(index + 1, cx),
+                                        )))
+                                    })
+                            })
+                    }),
+            )
+    }
+}

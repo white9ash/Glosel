@@ -1,0 +1,340 @@
+//! 单行原文与释义检索。GPUI/Windows 的输入法坐标用 UTF-16，内部选区用 UTF-8 字节。
+use super::Notebook;
+use gpui::{prelude::*, *};
+use std::ops::Range;
+
+#[derive(Default)]
+pub(super) struct Search {
+    pub(super) text: String,
+    pub(super) marked: Option<Range<usize>>,
+    selection: Range<usize>,
+    layout: Option<TextLayout>,
+}
+
+fn byte(text: &str, units: usize) -> usize {
+    let mut offset = 0;
+    for (index, ch) in text.char_indices() {
+        offset += ch.len_utf16();
+        if offset > units {
+            return index;
+        }
+    }
+    text.len()
+}
+
+impl Search {
+    fn bytes(&self, r: Range<usize>) -> Range<usize> {
+        byte(&self.text, r.start)..byte(&self.text, r.end.max(r.start))
+    }
+
+    fn units(&self, range: Range<usize>) -> Range<usize> {
+        let offset = |end| self.text[..end].encode_utf16().count();
+        offset(range.start)..offset(range.end)
+    }
+
+    fn replace(
+        &mut self,
+        range: Option<Range<usize>>,
+        value: &str,
+        composing: bool,
+        selected: Option<Range<usize>>,
+    ) {
+        let target = range
+            .map(|r| self.bytes(r))
+            .or_else(|| self.marked.clone())
+            .unwrap_or_else(|| self.selection.clone());
+        let value = value.replace(['\r', '\n', '\t'], " ");
+        let start = target.start;
+        let end = start + value.len();
+        self.text.replace_range(target, &value);
+        self.marked = (composing && start < end).then_some(start..end);
+        self.selection = selected.map_or(end..end, |r| {
+            start + byte(&value, r.start)..start + byte(&value, r.end.max(r.start))
+        });
+    }
+
+    fn navigate(&mut self, key: &str) -> bool {
+        let Range { start, end } = self.selection.clone();
+        let prev = self.text[..start]
+            .char_indices()
+            .next_back()
+            .map_or(0, |(i, _)| i);
+        let next = self.text[end..]
+            .chars()
+            .next()
+            .map_or(end, |ch| end + ch.len_utf8());
+        let cursor = match key {
+            "home" => 0,
+            "end" => self.text.len(),
+            "left" => {
+                if start == end {
+                    prev
+                } else {
+                    start
+                }
+            }
+            "right" => {
+                if start == end {
+                    next
+                } else {
+                    end
+                }
+            }
+            "backspace" | "delete" => {
+                if start == end {
+                    self.selection = if key == "backspace" {
+                        prev..end
+                    } else {
+                        start..next
+                    };
+                }
+                self.replace(None, "", false, None);
+                return true;
+            }
+            _ => return false,
+        };
+        self.selection = cursor..cursor;
+        true
+    }
+}
+
+impl Notebook {
+    fn changed(&self, window: &mut Window, cx: &mut Context<Self>) {
+        window.notify_text_input_changed(&self.focus);
+        cx.notify();
+    }
+
+    pub(super) fn clear(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.deleting {
+            return;
+        }
+        self.search = Search::default();
+        self.changed(window, cx);
+        self.submit(cx);
+    }
+
+    fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if self.search.marked.is_some() {
+            return;
+        }
+        let key = event.keystroke.key.as_str();
+        if event.keystroke.modifiers.control {
+            match key {
+                "a" => self.search.selection = 0..self.search.text.len(),
+                "v" => {
+                    if let Some(value) = cx.read_from_clipboard().and_then(|item| item.text()) {
+                        self.search.replace(None, &value, false, None);
+                    }
+                }
+                _ => return,
+            }
+        } else {
+            match key {
+                "enter" => self.submit(cx),
+                "escape" => self.clear(window, cx),
+                _ => {
+                    if !self.search.navigate(key) {
+                        return;
+                    }
+                }
+            }
+        }
+        cx.stop_propagation();
+        window.prevent_default();
+        self.changed(window, cx);
+    }
+
+    pub(super) fn search_field(&mut self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let focus = self.focus.clone();
+        let entity = cx.entity();
+        let field = &mut self.search;
+        let empty = field.text.is_empty();
+        let content = if empty {
+            "搜索原文或中文释义".to_owned()
+        } else {
+            field.text.clone()
+        };
+        let range = field
+            .marked
+            .clone()
+            .unwrap_or_else(|| field.selection.clone());
+        let styled = StyledText::new(content).with_highlights((!range.is_empty()).then_some((
+            range,
+            HighlightStyle {
+                background_color: Some(rgb(0xccefe4).into()),
+                ..Default::default()
+            },
+        )));
+        let layout = styled.layout().clone();
+        field.layout = Some(layout.clone());
+        let cursor = field.selection.end;
+        div()
+            .flex_1()
+            .min_w_0()
+            .border_1()
+            .border_color(rgb(0x9ebfb5))
+            .rounded_md()
+            .px_3()
+            .py_1()
+            .bg(rgb(0xffffff))
+            .cursor_text()
+            .track_focus(&focus)
+            .on_key_down(cx.listener(Self::key))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                    window.focus(&this.focus, cx);
+                    if let Some(layout) = &this.search.layout
+                        && this.search.marked.is_none()
+                    {
+                        let i = layout
+                            .index_for_position(event.position)
+                            .unwrap_or_else(|i| i)
+                            .min(this.search.text.len());
+                        if this.search.text.is_char_boundary(i) {
+                            this.search.selection = i..i;
+                            window.notify_text_selection_changed(&this.focus);
+                            cx.notify();
+                        }
+                    }
+                }),
+            )
+            .child(
+                div()
+                    .relative()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_color(rgb(if empty { 0x708583 } else { 0x192f35 }))
+                    .child(styled)
+                    .child(
+                        canvas(
+                            |_, _, _| (),
+                            move |bounds, _, window, cx| {
+                                window.handle_input(
+                                    &focus,
+                                    ElementInputHandler::new(bounds, entity),
+                                    cx,
+                                );
+                                if focus.is_focused(window)
+                                    && let Some(pos) = layout.position_for_index(cursor)
+                                {
+                                    window.paint_quad(fill(
+                                        Bounds::new(pos, size(px(1.5), px(22.))),
+                                        rgb(0x116b5b),
+                                    ));
+                                }
+                            },
+                        )
+                        .absolute()
+                        .inset_0(),
+                    ),
+            )
+    }
+}
+
+impl EntityInputHandler for Notebook {
+    fn text_for_range(
+        &mut self,
+        range: Range<usize>,
+        adjusted: &mut Option<Range<usize>>,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) -> Option<String> {
+        let r = self.search.bytes(range);
+        *adjusted = Some(self.search.units(r.clone()));
+        Some(self.search.text[r].to_owned())
+    }
+    fn selected_text_range(
+        &mut self,
+        _: bool,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) -> Option<UTF16Selection> {
+        Some(UTF16Selection {
+            range: self.search.units(self.search.selection.clone()),
+            reversed: false,
+        })
+    }
+    fn marked_text_range(&self, _: &mut Window, _: &mut Context<Self>) -> Option<Range<usize>> {
+        self.search.marked.clone().map(|r| self.search.units(r))
+    }
+    fn unmark_text(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.search.marked = None;
+        self.changed(window, cx);
+    }
+    fn replace_text_in_range(
+        &mut self,
+        range: Option<Range<usize>>,
+        text: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.search.replace(range, text, false, None);
+        self.changed(window, cx);
+    }
+    fn replace_and_mark_text_in_range(
+        &mut self,
+        range: Option<Range<usize>>,
+        text: &str,
+        selection: Option<Range<usize>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.search.replace(range, text, true, selection);
+        self.changed(window, cx);
+    }
+    fn bounds_for_range(
+        &mut self,
+        r: Range<usize>,
+        bounds: Bounds<Pixels>,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) -> Option<Bounds<Pixels>> {
+        let range = self.search.bytes(r);
+        let layout = self.search.layout.as_ref()?;
+        let start = layout
+            .position_for_index(range.start)
+            .unwrap_or(bounds.origin);
+        let end = layout.position_for_index(range.end).unwrap_or(start);
+        Some(Bounds::new(
+            start,
+            size((end.x - start.x).max(px(1.)), bounds.size.height),
+        ))
+    }
+    fn character_index_for_point(
+        &mut self,
+        point: Point<Pixels>,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) -> Option<usize> {
+        let index = self
+            .search
+            .layout
+            .as_ref()?
+            .index_for_position(point)
+            .ok()?
+            .min(self.search.text.len());
+        Some(self.search.text.get(..index)?.encode_utf16().count())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Search;
+
+    #[test]
+    fn b15_composition_and_editing_respect_utf16_and_utf8_boundaries() {
+        let mut field = Search::default();
+        field.replace(None, "A📚", false, None);
+        field.replace(None, "shuang", true, Some(6..6));
+        field.replace(None, "双语", false, None);
+        assert_eq!(field.text, "A📚双语");
+        assert_eq!(field.units(field.selection.clone()), 5..5);
+        assert_eq!(field.bytes(2..3), 1..5);
+        field.navigate("left");
+        field.navigate("backspace");
+        assert_eq!(field.text, "A📚语");
+        field.replace(Some(1..3), "中文\n", false, None);
+        assert_eq!(field.text, "A中文 语");
+    }
+}
