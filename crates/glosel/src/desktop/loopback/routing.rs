@@ -112,8 +112,8 @@ async fn b12_ordered_stream_switch_clears_partial_source_and_ends_once() {
         let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let google = Endpoints::bind().await;
         let plan = RunMode::Resident.plan(Some(config(&server, "'a','b','google-web'", true))).unwrap();
-        let service = assemble(plan.ordered_config().unwrap(), &google);
         for success in [true, false] {
+            let service = assemble(plan.ordered_config().unwrap(), &google);
             let mut session = Session::default();
             let id = session.begin();
             let (tx, mut rx) = unbounded_channel();

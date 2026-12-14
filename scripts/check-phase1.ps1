@@ -65,6 +65,8 @@ $required = [ordered]@{
     '按序转交授权' = 'b12_fallback_requires_nonempty_order_and_preserves_copy_permissions'
     '回退来源与正文' = 'desktop::loopback::routing::b12_ordered_stream_switch_clears_partial_source_and_ends_once'
     '跨服务转交限制' = 'desktop::loopback::routing::b12_restrictions_stop_and_google_modes_cannot_bridge_through_ai'
+    'AI 译文缓存隔离' = 'openai::tests::cache::b13_complete_results_are_shared_only_within_one_configuration'
+    'AI 缓存淘汰与限额' = 'openai::tests::cache::b13_cache_evicts_least_recent_and_never_stores_an_oversized_prefix'
 }
 
 $offline = $env:CARGO_NET_OFFLINE

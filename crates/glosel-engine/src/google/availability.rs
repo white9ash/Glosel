@@ -1,10 +1,8 @@
 //! 每个服务实例独立管理成功缓存、连续失败和冷却。没有后台重试任务。
+use crate::cache::Cache;
 use glosel_core::{Failure, PauseReason};
 use reqwest::{Response, header::RETRY_AFTER};
-use std::{
-    collections::VecDeque,
-    time::{Duration, SystemTime},
-};
+use std::time::{Duration, SystemTime};
 use tokio::time::Instant;
 
 type Translation = (String, String);
@@ -22,19 +20,15 @@ fn paused(reason: PauseReason, wait: Duration) -> Failure {
 
 #[derive(Default)]
 pub(super) struct State {
-    cache: VecDeque<(String, Translation)>,
+    cache: Cache<Translation>,
     pause: Option<(Instant, Duration, PauseReason)>,
     failures: u8,
 }
 
 impl State {
     pub(super) fn lookup(&mut self, text: &str) -> Result<Option<Translation>, Failure> {
-        if let Some(index) = self.cache.iter().position(|(key, _)| key == text)
-            && let Some(entry) = self.cache.remove(index)
-        {
-            let hit = entry.1.clone();
-            self.cache.push_front(entry);
-            return Ok(Some(hit));
+        if let Some(hit) = self.cache.get(text) {
+            return Ok(Some(hit.clone()));
         }
         self.check_cooldown()?;
         Ok(None)
@@ -54,8 +48,7 @@ impl State {
     pub(super) fn remember(&mut self, text: &str, result: &Translation) {
         self.failures = 0;
         if result.0.len() + result.1.len() <= 32 * 1024 {
-            self.cache.push_front((text.to_owned(), result.clone()));
-            self.cache.truncate(32);
+            self.cache.insert(text, result.clone());
         }
     }
 

@@ -1,6 +1,9 @@
 //! OpenAI 兼容的 Chat Completions 翻译与固定样例检查。
 mod stream;
-use crate::http::{read_limited, transport};
+use crate::{
+    cache::Cache,
+    http::{read_limited, transport},
+};
 use glosel_core::{Failure, Translator, config::OpenAiService, speech::Language};
 use reqwest::{
     Client, Response,
@@ -8,13 +11,15 @@ use reqwest::{
     redirect::Policy,
 };
 use serde_json::{Value, json};
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
+use tokio::sync::Mutex;
 
 const SAMPLE: &str = "Read at your own pace.";
 const PROMPT: &str = "请将用户提供的原文翻译为简体中文，只输出译文。";
 
 const REQUEST_LIMIT: Duration = Duration::from_secs(9);
 const MAX_REPLY: usize = 1024 * 1024;
+const MAX_ENTRY: usize = 32 * 1024;
 
 #[cfg(test)]
 mod tests;
@@ -41,6 +46,8 @@ pub struct OpenAi {
     model: String,
     prompt: String,
     stream: bool,
+    // 实例配置不可变。端点、凭据、模型、提示词（含目标语）或模式变化时重新装配。
+    cache: Arc<Mutex<Cache<String>>>,
 }
 
 impl OpenAi {
@@ -84,6 +91,7 @@ impl OpenAi {
             model: service.model().to_owned(),
             prompt: prompt.to_owned(),
             stream,
+            cache: Arc::default(),
         })
     }
 
@@ -126,8 +134,15 @@ impl Translator for OpenAi {
         if text.trim().is_empty() {
             return Err(Failure::InvalidRequest);
         }
+        // 同一实例串行查询，后到的同文请求可直接复用完整结果。取消会释放锁与暂存片段。
+        let mut cache = self.cache.lock().await;
+        if let Some(hit) = cache.get(text) {
+            emit(hit);
+            return Ok(None);
+        }
         let response = self.request(text).await?;
-        if self.stream {
+        let budget = MAX_ENTRY.saturating_sub(text.len());
+        let result = if self.stream {
             // 有些兼容服务在 HTTP 200 下直接返回 JSON 拒绝或限额错误。
             // 不能把这种完整的错误响应当作 SSE 断流转交给下一服务。
             if response
@@ -140,9 +155,27 @@ impl Translator for OpenAi {
                 complete(response, MAX_REPLY).await?;
                 return Err(Failure::InvalidResponse);
             }
-            stream::read(response, emit).await?;
+            let mut pending = Some(String::new());
+            stream::read(response, |part| {
+                if let Some(output) = &mut pending {
+                    if output.len() + part.len() <= budget {
+                        output.push_str(part);
+                    } else {
+                        // 超限仍可完整显示，禁止缓存截断后的前缀。
+                        pending = None;
+                    }
+                }
+                emit(part);
+            })
+            .await?;
+            pending
         } else {
-            emit(&complete(response, MAX_REPLY).await?);
+            let output = complete(response, MAX_REPLY).await?;
+            emit(&output);
+            (output.len() <= budget).then_some(output)
+        };
+        if let Some(output) = result {
+            cache.insert(text, output);
         }
         Ok(None)
     }

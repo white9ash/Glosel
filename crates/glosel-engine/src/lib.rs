@@ -1,4 +1,5 @@
 //! 普通翻译适配器与离线模拟服务。
+mod cache;
 mod collins;
 mod dictionary;
 pub use collins::CollinsLoopback;

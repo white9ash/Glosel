@@ -1,4 +1,5 @@
 use super::*;
+mod cache;
 use glosel_core::config::{Config, TranslationService};
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
@@ -385,6 +386,7 @@ async fn b11_truncated_http_body_preserves_only_provisional_output() {
     .unwrap();
     assert_eq!(provisional, "你好");
     assert_eq!(result, Err(Failure::Interrupted));
+    assert!(engine.cache.lock().await.get(INPUT).is_none());
 }
 
 #[tokio::test]
@@ -419,6 +421,7 @@ async fn b11_slow_stream_does_not_extend_request_deadline() {
     .unwrap();
     assert!(parts > 1);
     assert_eq!(result, Err(Failure::Timeout));
+    assert!(engine.cache.lock().await.get(INPUT).is_none());
 }
 
 #[tokio::test]
@@ -433,7 +436,8 @@ async fn b11_session_delivers_before_eof_and_cancels_pending_read() {
             Err(Failure::InvalidRequest)
         );
         let mut session = Session::default();
-        for cancel in [false, true] {
+        // 取消后同文必须重新请求，不能命中未完成的片段。
+        for cancel in [true, false] {
             let (tx, mut rx) = unbounded_channel();
             let id = session.begin();
             assert!(session.submit(
