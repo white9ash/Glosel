@@ -1,0 +1,29 @@
+[package]
+name = "glosel-engine"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[features]
+# 供应用层离线联测使用。普通构建不包含回环入口。
+loopback-tests = []
+
+[[example]]
+name = "dictionary_probe"
+test = true
+
+[dependencies]
+tracing.workspace = true
+glosel-core.workspace = true
+tokio.workspace = true
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-webpki-roots"] }
+serde_json = "1"
+percent-encoding = "2"
+httpdate = "1"
+rusqlite = { version = "0.44", features = ["bundled"] }
+
+[dev-dependencies]
+anyhow = "1"
+csv = "1.4"
+sha2 = "0.11"
+tokio = { workspace = true, features = ["test-util", "net", "io-util"] }

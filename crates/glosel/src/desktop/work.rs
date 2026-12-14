@@ -1,0 +1,839 @@
+//! 阻塞线程只执行一项工作，下一步必须由界面核对编号、时限和焦点后提交。
+use super::{Lookup, query};
+use crate::startup::LaunchPlan;
+use async_channel::{Receiver, Sender};
+use glosel_core::{
+    Failure, RequestId, Session,
+    config::Provider,
+    interaction::{Action, Anchor, Input, Interaction, READ_LIMIT},
+};
+use glosel_platform::{
+    Foreground, SelectionError, SelectionSnapshot,
+    copy::{CopyError, CopyMode},
+};
+use std::{
+    sync::{Arc, Weak},
+    time::Instant,
+};
+
+enum Work {
+    Preview(Anchor),
+    Verify,
+    Hotkey,
+    Lookup {
+        selection: SelectionSnapshot,
+        from_icon: bool,
+    },
+}
+
+pub(super) enum Output {
+    Read(SelectionSnapshot),
+    Result(Lookup),
+}
+
+pub(super) struct Job<T> {
+    work: Work,
+    id: RequestId,
+    target: T,
+    identity: Option<String>,
+    triggered: Instant,
+    ticket: Weak<()>,
+}
+
+impl<T> Job<T> {
+    fn live(&self) -> bool {
+        self.ticket.strong_count() != 0
+            && (matches!(self.work, Work::Lookup { .. }) || self.triggered.elapsed() < READ_LIMIT)
+    }
+
+    // 工作线程结束到 UI 收取结果之间仍可能切换窗口、关闭或超时。
+    // 只拦截旧成功结果，保留恢复失败等需要用户知道的错误。
+    fn validate<R>(
+        &self,
+        result: Result<R, SelectionError>,
+        focused: impl FnOnce() -> bool,
+    ) -> Result<R, SelectionError> {
+        if result.is_ok() && (!self.live() || !focused()) {
+            return Err(SelectionError::Changed);
+        }
+        result
+    }
+}
+
+pub(super) type Reply<T, R> = (Job<T>, Result<R, SelectionError>);
+
+fn serve<T, R>(
+    incoming: async_channel::Receiver<Job<T>>,
+    results: async_channel::Sender<Reply<T, R>>,
+    mut warn_clipboard: impl FnMut(),
+    mut read: impl FnMut(&mut Job<T>) -> Result<R, SelectionError>,
+) {
+    while let Ok(mut job) = incoming.recv_blocking() {
+        if job.ticket.strong_count() == 0 {
+            continue;
+        }
+        let result = if job.live() {
+            read(&mut job)
+        } else {
+            Err(SelectionError::Changed)
+        };
+        // 清理状态独立于会话。先发无载荷通知，再决定结果能否交付给原请求。
+        if matches!(result, Err(SelectionError::Copy(CopyError::RestoreFailed))) {
+            tracing::warn!(stage = "restore", "未能确认剪贴板恢复，请检查剪贴板");
+            warn_clipboard();
+        }
+        if job.ticket.strong_count() != 0 && results.send_blocking((job, result)).is_err() {
+            break;
+        }
+    }
+}
+
+fn execute<T>(
+    job: &mut Job<T>,
+    plan: &LaunchPlan,
+    path: Option<&str>,
+    read: impl FnOnce(&CopyMode) -> Result<SelectionSnapshot, SelectionError>,
+    query: impl FnOnce(String, bool) -> Lookup,
+) -> Result<Output, SelectionError> {
+    // 复核、查库时重新解析的进程路径必须与取词时一致，即使两个路径都获准。
+    if matches!(job.work, Work::Verify | Work::Lookup { .. }) && job.identity.as_deref() != path {
+        return Err(SelectionError::Changed);
+    }
+    let from_icon = matches!(
+        job.work,
+        Work::Preview(_)
+            | Work::Verify
+            | Work::Lookup {
+                from_icon: true,
+                ..
+            }
+    );
+    let mode = if from_icon {
+        if !plan.allow_preview(path) {
+            return Err(SelectionError::Denied);
+        }
+        CopyMode::Off
+    } else {
+        plan.copy_for(path)?
+    };
+    if let Work::Lookup { selection, .. } = &mut job.work {
+        if !mode.allows_source(selection.source) {
+            return Err(SelectionError::Denied);
+        }
+        // 图标和热键的 UIA 结果共用所选服务。复制结果仍需独立授权。
+        let restricted = plan.copy_local_only(path, selection.source);
+        let local = restricted || plan.service == Some(Provider::Offline);
+        let result = query(std::mem::take(&mut selection.text), local);
+        return Ok(Output::Result(match result {
+            Lookup::Text(_) | Lookup::Failed(Failure::DictionaryMiss) if restricted => {
+                Lookup::Failed(Failure::CopyLocalOnly)
+            }
+            Lookup::Text(_) if local => Lookup::Failed(Failure::DictionaryMiss),
+            value => value,
+        }));
+    }
+    let selection = read(&mode)?;
+    if !mode.allows_source(selection.source) {
+        return Err(SelectionError::Denied);
+    }
+    if selection.text.trim().is_empty()
+        || (matches!(job.work, Work::Preview(_))
+            && !glosel_core::filter::icon_allowed(&selection.text))
+    {
+        return Err(SelectionError::Empty);
+    }
+    job.identity = path.map(str::to_owned);
+    Ok(Output::Read(selection))
+}
+
+pub(super) fn worker(
+    incoming: Receiver<Job<Foreground>>,
+    results: Sender<Reply<Foreground, Output>>,
+    plan: LaunchPlan,
+    check: bool,
+    warn_clipboard: impl FnMut(),
+) {
+    let resolve = query::resolver(&plan, query::local_dictionary);
+    serve(incoming, results, warn_clipboard, |job| {
+        let start = Instant::now();
+        let target = job.target;
+        let identity = if plan.configured() {
+            Some(target.app_path().ok_or(SelectionError::Denied)?)
+        } else {
+            None
+        };
+        let ticket = job.ticket.clone();
+        let triggered = job.triggered;
+        let current = || {
+            ticket.strong_count() != 0
+                && triggered.elapsed() < READ_LIMIT
+                && (!plan.configured() || target.app_path() == identity)
+        };
+        if !job.live() || !target.is_current() {
+            return Err(SelectionError::Changed);
+        }
+        let preview = matches!(job.work, Work::Preview(_) | Work::Verify);
+        let output = execute(
+            job,
+            &plan,
+            identity.as_deref(),
+            |copy| {
+                if preview {
+                    return target.read_preview(current);
+                }
+                let (text, source) = if check
+                    || tracing::enabled!(target: "glosel_perf", tracing::Level::DEBUG)
+                {
+                    let (result, timing) = target.measure_hotkey(copy, current);
+                    tracing::info!(stage = "timing", queue_us = start.duration_since(triggered).as_micros(), ok = result.is_ok(), %timing);
+                    result
+                } else {
+                    target.read_for_hotkey(copy, current)
+                }?;
+                Ok(SelectionSnapshot {
+                    text,
+                    source,
+                    bounds: Vec::new(),
+                })
+            },
+            |text, local| {
+                let started = Instant::now();
+                let result = resolve(text, local);
+                tracing::debug!(target: "glosel_perf", stage = "resolve", elapsed_us = started.elapsed().as_micros());
+                result
+            },
+        )?;
+        if !job.live()
+            || !target.is_current()
+            || (plan.configured() && target.app_path() != identity)
+        {
+            return Err(SelectionError::Changed);
+        }
+        if let Output::Read(selection) = &output {
+            tracing::info!(
+                source = ?selection.source,
+                preview,
+                verify = matches!(job.work, Work::Verify),
+                elapsed_ms = start.elapsed().as_millis(),
+                "取词成功"
+            );
+        }
+        Ok(output)
+    });
+}
+
+// 原文仅在当前预览存活期间留在内存。
+struct Candidate<T> {
+    id: RequestId,
+    target: T,
+    identity: Option<String>,
+    point: Anchor,
+    original: SelectionSnapshot,
+}
+
+pub(super) enum Delivery {
+    // 图标复核后才打开窗口，快捷键沿用取词中的窗口。
+    Querying(RequestId, Option<Anchor>),
+    Finished(RequestId, Instant, Result<Lookup, SelectionError>),
+}
+
+pub(super) struct Coordinator<T> {
+    pub session: Session,
+    input: Interaction,
+    ticket: Option<Arc<()>>,
+    candidate: Option<Candidate<T>>,
+    jobs: Sender<Job<T>>,
+}
+
+impl<T: Copy + PartialEq> Coordinator<T> {
+    pub fn new(jobs: Sender<Job<T>>) -> Self {
+        Self {
+            session: Session::default(),
+            input: Interaction::default(),
+            ticket: None,
+            candidate: None,
+            jobs,
+        }
+    }
+
+    pub fn apply(&mut self, event: Input<T>) -> Action<T> {
+        let action = self.input.apply(&mut self.session, event);
+        if matches!(action, Action::Ignore) {
+            return action;
+        }
+        self.ticket = None;
+        if !matches!(action, Action::Verify(..)) {
+            self.candidate = None;
+        }
+        let (id, target, triggered, work) = match action {
+            Action::Preview(id, target, point, at) => (id, target, at, Work::Preview(point)),
+            Action::Verify(id, at) => {
+                let Some(original) = self.candidate.as_ref().filter(|c| c.id == id) else {
+                    return self.apply(Input::Close);
+                };
+                (id, original.target, at, Work::Verify)
+            }
+            Action::Query(id, target, at) => (id, target, at, Work::Hotkey),
+            _ => return action,
+        };
+        let guard = Arc::new(());
+        let job = Job {
+            id,
+            target,
+            identity: self.candidate.as_ref().and_then(|c| c.identity.clone()),
+            triggered,
+            work,
+            ticket: Arc::downgrade(&guard),
+        };
+        self.ticket = Some(guard);
+        if self.jobs.force_send(job).is_err() {
+            return self.apply(Input::Close);
+        }
+        action
+    }
+
+    pub fn popup_id(&self) -> Option<RequestId> {
+        self.input.popup_id()
+    }
+
+    pub fn icon_deadline(&self) -> Option<(RequestId, Instant)> {
+        self.input.icon_deadline()
+    }
+
+    pub fn icon_target(&mut self, id: RequestId, now: Instant) -> Option<(T, Anchor)> {
+        let candidate = self.candidate.as_ref()?;
+        if candidate.id != id || !self.session.accepts(id) || !self.input.show_icon(id, now) {
+            return None;
+        }
+        Some((candidate.target, candidate.point))
+    }
+
+    pub fn reading(&self) -> Option<(RequestId, Instant)> {
+        self.input.reading()
+    }
+
+    pub fn expire(&mut self, now: Instant) -> Option<RequestId> {
+        let id = self.input.expire(&mut self.session, now)?;
+        self.ticket = None;
+        self.candidate = None;
+        self.session.accepts(id).then_some(id)
+    }
+
+    // 点击复核只比较当前值，查库始终使用原候选。任何不一致都静默放弃。
+    pub fn deliver(
+        &mut self,
+        (mut job, result): Reply<T, Output>,
+        focused: impl FnOnce(T) -> bool,
+    ) -> Option<Delivery> {
+        let id = job.id;
+        let at = job.triggered;
+        if !self.session.accepts(id) || job.ticket.strong_count() == 0 {
+            return None;
+        }
+        if !matches!(job.work, Work::Lookup { .. }) && !self.input.finish_read(id, Instant::now()) {
+            return None;
+        }
+        let result = job.validate(result, || focused(job.target));
+        let outcome = match (&job.work, result) {
+            (Work::Preview(point), Ok(Output::Read(original))) => {
+                self.candidate = Some(Candidate {
+                    id,
+                    target: job.target,
+                    identity: job.identity,
+                    point: *point,
+                    original,
+                });
+                self.ticket = None;
+                return None;
+            }
+            (Work::Verify | Work::Hotkey, Ok(Output::Read(current))) => {
+                let (selection, anchor) = if matches!(job.work, Work::Verify) {
+                    let Some(candidate) = self.candidate.take().filter(|candidate| {
+                        candidate.id == id
+                            && candidate.target == job.target
+                            && candidate.original == current
+                    }) else {
+                        self.apply(Input::Close);
+                        return None;
+                    };
+                    if !self.input.verified(id) {
+                        self.apply(Input::Close);
+                        return None;
+                    }
+                    (candidate.original, Some(candidate.point))
+                } else {
+                    (current, None)
+                };
+                // 两种入口沿用取词编号和票据。保留入口供工作线程再次核验应用权限。
+                job.work = Work::Lookup {
+                    selection,
+                    from_icon: anchor.is_some(),
+                };
+                if self.jobs.force_send(job).is_ok() {
+                    return Some(Delivery::Querying(id, anchor));
+                }
+                if anchor.is_some() {
+                    self.apply(Input::Close);
+                    return None;
+                }
+                Err(SelectionError::Changed)
+            }
+            (Work::Preview(_) | Work::Verify, _) => {
+                self.apply(Input::Close);
+                return None;
+            }
+            (Work::Lookup { .. }, Ok(Output::Result(value))) => Ok(value),
+            (_, Err(error)) => Err(error),
+            _ => Err(SelectionError::Changed),
+        };
+        self.ticket = None;
+        Some(Delivery::Finished(id, at, outcome))
+    }
+}
+
+#[cfg(test)]
+use glosel_platform::SelectionSource;
+
+#[cfg(test)]
+mod cleanup;
+
+#[cfg(test)]
+mod upload;
+
+#[cfg(test)]
+mod queries;
+
+#[cfg(test)]
+mod permissions;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{thread, time::Duration};
+
+    fn snapshot(text: &str) -> SelectionSnapshot {
+        SelectionSnapshot {
+            text: text.to_string(),
+            source: SelectionSource::Focused,
+            bounds: vec![Some([1.; 8])],
+        }
+    }
+
+    const POINT: Anchor = Anchor { x: -20, y: 180 };
+
+    fn online_plan() -> LaunchPlan {
+        let config = glosel_core::config::Config::parse("version=1\ntranslation.provider='google-web'\nicon.excluded_apps=['skip.exe']\n[[apps]]\npath='C:/deny.exe'\nselection='deny'").unwrap();
+        crate::startup::RunMode::Resident
+            .plan(Some(config))
+            .unwrap()
+    }
+
+    fn visible(plan: &LaunchPlan) -> (Coordinator<u8>, Receiver<Job<u8>>, RequestId) {
+        let (tx, rx) = async_channel::bounded(1);
+        let mut flow = Coordinator::new(tx);
+        let at = Instant::now();
+        let Action::Preview(id, ..) = flow.apply(Input::Release(7, POINT, at)) else {
+            panic!()
+        };
+        let mut job = rx.try_recv().unwrap();
+        let output = execute(
+            &mut job,
+            plan,
+            Some("C:/ok.exe"),
+            |mode| {
+                assert!(matches!(mode, CopyMode::Off));
+                Ok(snapshot("GloselAlpha"))
+            },
+            |_, _| panic!("预览不能查库"),
+        );
+        assert!(flow.deliver((job, output), |_| true).is_none());
+        assert_eq!(flow.icon_target(id, at + Duration::from_millis(199)), None);
+        assert_eq!(
+            flow.icon_target(id, at + Duration::from_millis(200)),
+            Some((7, POINT))
+        );
+        assert!(flow.icon_deadline().is_none());
+        assert!(rx.is_empty());
+        (flow, rx, id)
+    }
+
+    #[test]
+    fn verified_click_queries_once_and_uses_the_selected_service_on_miss() {
+        let plan = online_plan();
+        for hit in [true, false] {
+            let (mut flow, rx, id) = visible(&plan);
+            let click = Input::Click(id, Instant::now());
+            assert!(matches!(flow.apply(click), Action::Verify(..)));
+            assert_eq!(flow.apply(click), Action::Ignore);
+            let mut job = rx.try_recv().unwrap();
+            let output = execute(
+                &mut job,
+                &plan,
+                Some("C:/ok.exe"),
+                |mode| {
+                    assert!(matches!(mode, CopyMode::Off));
+                    Ok(snapshot("GloselAlpha"))
+                },
+                |_, _| panic!("复核时不能查库"),
+            );
+            assert!(matches!(flow.deliver((job, output), |_| true),
+                Some(Delivery::Querying(current, Some(POINT))) if current == id));
+            assert!(flow.candidate.is_none());
+            assert_eq!(flow.apply(click), Action::Ignore);
+            let mut calls = 0;
+            let mut job = rx.try_recv().unwrap();
+            let output = execute(
+                &mut job,
+                &plan,
+                Some("C:/ok.exe"),
+                |_| panic!("无需第三次取词"),
+                |text, local| {
+                    calls += 1;
+                    assert!(!local);
+                    assert_eq!(text, "GloselAlpha");
+                    if hit {
+                        Lookup::Local("词条".into())
+                    } else {
+                        Lookup::Text(text)
+                    }
+                },
+            );
+            let Some(Delivery::Finished(current, _, Ok(value))) =
+                flow.deliver((job, output), |_| true)
+            else {
+                panic!()
+            };
+            assert_eq!(current, id);
+            assert_eq!(
+                value,
+                if hit {
+                    Lookup::Local("词条".into())
+                } else {
+                    Lookup::Text("GloselAlpha".into())
+                }
+            );
+            assert_eq!(calls, 1);
+            assert!(rx.is_empty());
+        }
+    }
+
+    #[test]
+    fn recheck_rejects_changed_text_bounds_source_focus_policy_and_lost_selection() {
+        let plan = online_plan();
+        for reason in [
+            "text",
+            "bounds",
+            "source",
+            "focus",
+            "denied",
+            "excluded",
+            "empty",
+            "timeout",
+            "protected",
+        ] {
+            let (mut flow, rx, id) = visible(&plan);
+            let click = Instant::now();
+            flow.apply(Input::Click(id, click));
+            let mut job = rx.try_recv().unwrap();
+            let path = match reason {
+                "denied" => "C:/deny.exe",
+                "excluded" => "C:/skip.exe",
+                _ => "C:/ok.exe",
+            };
+            let output = execute(
+                &mut job,
+                &plan,
+                Some(path),
+                |mode| {
+                    assert!(matches!(mode, CopyMode::Off));
+                    let mut current = snapshot("GloselAlpha");
+                    match reason {
+                        "text" => current.text = "GloselBravo".into(),
+                        "bounds" => current.bounds = vec![Some([2.; 8])],
+                        "source" => current.source = SelectionSource::ParentDocument,
+                        "empty" => current.text.clear(),
+                        "denied" | "excluded" => panic!("无权限时不应读取"),
+                        "protected" => return Err(SelectionError::Protected),
+                        _ => {}
+                    }
+                    Ok(current)
+                },
+                |_, _| panic!(),
+            );
+            if reason == "timeout" {
+                assert_eq!(flow.expire(click + READ_LIMIT), None);
+            }
+            assert!(
+                flow.deliver((job, output), |_| reason != "focus").is_none(),
+                "{reason}"
+            );
+            assert!(!flow.session.accepts(id));
+            assert!(flow.candidate.is_none());
+            assert!(rx.is_empty());
+        }
+    }
+
+    #[test]
+    fn hotkey_supersedes_icon_even_while_verifying_and_skips_all_text_filters() {
+        let plan = online_plan();
+        for text in [
+            "中文",
+            "123",
+            "!",
+            "https://example.com",
+            "foo@bar.com",
+            "C:/a.txt",
+        ] {
+            let (mut flow, rx, old) = visible(&plan);
+            flow.apply(Input::Click(old, Instant::now()));
+            let late = rx.try_recv().unwrap();
+            let Action::Query(id, ..) = flow.apply(Input::Hotkey(2, Instant::now())) else {
+                panic!()
+            };
+            assert_eq!(
+                flow.apply(Input::Click(old, Instant::now())),
+                Action::Ignore
+            );
+            assert!(
+                flow.deliver((late, Ok(Output::Read(snapshot("GloselAlpha")))), |_| true)
+                    .is_none()
+            );
+            let mut job = rx.try_recv().unwrap();
+            assert_eq!(job.id, id);
+            let result = execute(
+                &mut job,
+                &plan,
+                Some("C:/skip.exe"),
+                |_| Ok(snapshot(text)),
+                |_, _| panic!(),
+            );
+            assert!(matches!(flow.deliver((job, result), |_| true),
+                Some(Delivery::Querying(current, None)) if current == id));
+            let mut lookup = rx.try_recv().unwrap();
+            assert_eq!(lookup.id, id);
+            let result = execute(
+                &mut lookup,
+                &plan,
+                Some("C:/skip.exe"),
+                |_| panic!(),
+                |value, local| {
+                    assert!(!local);
+                    assert_eq!(value, text);
+                    Lookup::Text(value)
+                },
+            );
+            assert!(matches!(
+                flow.deliver((lookup, result), |_| true),
+                Some(Delivery::Finished(_, _, Ok(Lookup::Text(_))))
+            ));
+            assert!(rx.is_empty());
+        }
+    }
+
+    fn job(session: &mut Session, target: usize) -> (Job<usize>, Arc<()>) {
+        let guard = Arc::new(());
+        (
+            Job {
+                work: Work::Preview(Anchor { x: 0, y: 0 }),
+                id: session.begin(),
+                target,
+                identity: None,
+                triggered: Instant::now(),
+                ticket: Arc::downgrade(&guard),
+            },
+            guard,
+        )
+    }
+
+    #[test]
+    fn burst_while_worker_blocked_only_reads_first_and_last() {
+        let (tx, rx) = async_channel::bounded::<Job<usize>>(1);
+        let (out, replies) = async_channel::unbounded();
+        let (started, ready) = std::sync::mpsc::channel();
+        let (resume, blocked) = std::sync::mpsc::channel();
+        let worker = thread::spawn(move || {
+            serve(
+                rx,
+                out,
+                || panic!(),
+                |task| {
+                    started.send(task.target).unwrap();
+                    if task.target == 0 {
+                        blocked.recv_timeout(Duration::from_secs(5)).unwrap();
+                    }
+                    Ok(Output::Read(snapshot(&format!("word-{}", task.target))))
+                },
+            );
+        });
+        let mut flow = Coordinator::new(tx.clone());
+        let select = |index| Input::Release(index, Anchor { x: -1, y: 20 }, Instant::now());
+        flow.apply(select(0));
+        assert_eq!(ready.recv_timeout(Duration::from_secs(5)).unwrap(), 0);
+        for index in 1..=1000 {
+            flow.apply(select(index));
+            assert_eq!(tx.len(), 1);
+        }
+        tx.close();
+        resume.send(()).unwrap();
+        worker.join().unwrap();
+        assert_eq!(ready.try_iter().collect::<Vec<_>>(), [1000]);
+        let reply = replies.try_recv().unwrap();
+        let id = reply.0.id;
+        assert!(flow.deliver(reply, |_| true).is_none());
+        let last = flow.candidate.as_ref().unwrap();
+        assert_eq!(
+            (last.id, last.target, last.point),
+            (id, 1000, Anchor { x: -1, y: 20 })
+        );
+        assert_eq!(last.original.text, "word-1000");
+        assert!(replies.try_recv().is_err());
+        flow.apply(Input::Close);
+        assert!(flow.candidate.is_none());
+        assert!(!flow.session.accepts(id));
+    }
+
+    #[test]
+    fn preview_never_reaches_copy_dictionary_or_network_and_hotkey_reads_afresh() {
+        use crate::startup::RunMode;
+        use glosel_core::config::Config;
+        let config = Config::parse("version=1\ntranslation.provider='google-web'\nselection.copy_enabled=true\nicon.excluded_apps=['skip.exe']\n[[apps]]\npath='C:/Code.exe'\ncopy='vscode'").unwrap();
+        let plan = RunMode::Resident.plan(Some(config)).unwrap();
+        let (tx, rx) = async_channel::bounded(1);
+        let mut flow = Coordinator::new(tx);
+        let (mut reads, mut copies, mut lookups, mut network) = (0, 0, 0, 0);
+        let point = Anchor { x: -1, y: 20 };
+        let mut step = |flow: &mut Coordinator<u8>, path, text: &str| {
+            let mut job = rx.try_recv().unwrap();
+            let output = execute(
+                &mut job,
+                &plan,
+                Some(path),
+                |mode| {
+                    reads += 1;
+                    copies += usize::from(!matches!(mode, CopyMode::Off));
+                    Ok(snapshot(text))
+                },
+                |text, _| {
+                    lookups += 1;
+                    Lookup::Text(text)
+                },
+            );
+            if let Some(Delivery::Finished(_, _, Ok(Lookup::Text(value)))) =
+                flow.deliver((job, output), |_| true)
+            {
+                assert_eq!(value, "GloselBravo");
+                network += 1;
+            }
+            (reads, copies, lookups, network)
+        };
+        flow.apply(Input::Release(1, point, Instant::now()));
+        assert_eq!(step(&mut flow, "C:/skip.exe", "x"), (0, 0, 0, 0));
+        assert!(flow.candidate.is_none());
+        for (i, text) in ["  ", "GloselAlpha"].into_iter().enumerate() {
+            flow.apply(Input::Release(1, point, Instant::now()));
+            assert_eq!(step(&mut flow, "C:/Code.exe", text), (i + 1, 0, 0, 0));
+            assert_eq!(flow.candidate.is_some(), i == 1);
+            assert!(rx.is_empty());
+        }
+        flow.apply(Input::Hotkey(1, Instant::now()));
+        assert!(flow.candidate.is_none());
+        assert_eq!(step(&mut flow, "C:/skip.exe", "GloselBravo"), (3, 0, 0, 0));
+        assert_eq!(step(&mut flow, "C:/skip.exe", ""), (3, 0, 1, 1));
+        assert!(rx.is_empty());
+    }
+
+    #[test]
+    fn stale_results_after_timeout_overflow_focus_change_or_shutdown_cannot_restart_work() {
+        let (tx, rx) = async_channel::bounded(1);
+        let mut flow = Coordinator::new(tx);
+        let point = Anchor { x: 0, y: 0 };
+        let selected = || Ok(Output::Read(snapshot("GloselAlpha")));
+        for reason in [
+            Input::Overflow,
+            Input::Switch,
+            Input::Close,
+            Input::Hotkey(2, Instant::now()),
+        ] {
+            flow.apply(Input::Release(1, point, Instant::now()));
+            let old = rx.try_recv().unwrap();
+            flow.apply(reason);
+            assert!(!old.live());
+            assert!(flow.deliver((old, selected()), |_| true).is_none());
+            assert!(flow.candidate.is_none());
+        }
+        let manual = rx.try_recv().unwrap();
+        let id = manual.id;
+        assert_eq!(flow.expire(manual.triggered + READ_LIMIT), Some(id));
+        assert!(flow.deliver((manual, selected()), |_| true).is_none());
+        assert!(rx.is_empty());
+        for focused in [false, true] {
+            flow.apply(Input::Release(1, point, Instant::now()));
+            assert!(
+                flow.deliver((rx.try_recv().unwrap(), selected()), |_| focused)
+                    .is_none()
+            );
+            assert_eq!(flow.candidate.is_some(), focused);
+        }
+        flow.apply(Input::Hotkey(2, Instant::now()));
+        assert!(matches!(
+            flow.deliver((rx.try_recv().unwrap(), selected()), |_| true),
+            Some(Delivery::Querying(_, None))
+        ));
+        let queued = rx.try_recv().unwrap();
+        flow.apply(Input::Close);
+        assert!(!queued.live());
+        assert!(
+            flow.deliver(
+                (queued, Ok(Output::Result(Lookup::Text("late".into())))),
+                |_| true
+            )
+            .is_none()
+        );
+        assert!(rx.is_empty());
+    }
+
+    #[test]
+    fn reject_late_success_at_delivery_but_preserve_restore_warning() {
+        let mut session = Session::default();
+        let (mut task, ticket) = job(&mut session, 1);
+        let ok = || Ok("sample".to_owned());
+        assert!(matches!(
+            task.validate(ok(), || false),
+            Err(SelectionError::Changed)
+        ));
+        task.triggered -= READ_LIMIT;
+        assert!(matches!(
+            task.validate(ok(), || true),
+            Err(SelectionError::Changed)
+        ));
+        task.triggered = Instant::now();
+        drop(ticket);
+        assert!(matches!(
+            task.validate(ok(), || true),
+            Err(SelectionError::Changed)
+        ));
+        assert!(matches!(
+            task.validate::<String>(Err(CopyError::RestoreFailed.into()), || false),
+            Err(SelectionError::Copy(CopyError::RestoreFailed))
+        ));
+    }
+
+    #[test]
+    fn expired_and_cancelled_jobs_never_start_a_read() {
+        let (tx, rx) = async_channel::bounded(2);
+        let (out, replies) = async_channel::unbounded();
+        let mut session = Session::default();
+        let (closed, guard) = job(&mut session, 1);
+        tx.force_send(closed).unwrap();
+        drop(guard);
+        let (mut expired, _ticket) = job(&mut session, 2);
+        expired.triggered -= READ_LIMIT;
+        tx.force_send(expired).unwrap();
+        tx.close();
+        serve::<_, String>(rx, out, || panic!(), |_| panic!("过期任务不能发起取词"));
+        let (expired, result) = replies.try_recv().unwrap();
+        assert_eq!(expired.target, 2);
+        assert!(matches!(result, Err(SelectionError::Changed)));
+        assert!(replies.try_recv().is_err());
+    }
+}

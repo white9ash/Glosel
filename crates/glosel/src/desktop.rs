@@ -1,0 +1,602 @@
+use crate::popup::{Measurement, Popup, Source, native};
+use crate::{
+    settings::Settings,
+    startup::{RunMode, Service},
+};
+use anyhow::{Context as _, Result, bail};
+mod icon;
+#[cfg(test)]
+mod loopback;
+mod perf;
+#[cfg(test)]
+mod popup_check;
+mod query;
+mod work;
+use glosel_core::interaction::{Action, Anchor, Input, READ_LIMIT};
+use glosel_core::{Event, Failure, RequestId, Update};
+use glosel_engine::{Google, Mock};
+use glosel_platform::{
+    Command, Foreground, Instance, PopupPlacement, Tray, WindowCheck, hide_popup,
+};
+use gpui::{prelude::*, *};
+use query::{Lookup, finish_lookup};
+use std::{
+    sync::Arc,
+    thread,
+    time::{Duration, Instant},
+};
+use tokio::{runtime::Builder, sync::mpsc::unbounded_channel};
+
+const SAMPLE: &str = "Read at your own pace.\n按自己的节奏阅读。📖\n\n拖动顶部标题可以移动窗口。用鼠标选中部分文字，点击右上角复制。\n\n这是本地示例。--dictionary 仅查本地单词。以 --google-web 或 --google 启动时，未命中的选区可能发送给 Google 翻译。\n\nThe quick brown fox jumps over the lazy dog.\n敏捷的棕色狐狸越过了懒狗。\n\n按 Esc 收起弹窗，右击托盘图标退出。";
+
+const SAMPLES: [(&str, &str); 2] = [("en", "Read at your own pace."), ("ja", "これはペンです。")];
+
+fn public_sample(text: &str) -> Option<&'static str> {
+    SAMPLES
+        .iter()
+        .find(|(_, sample)| text.trim() == *sample)
+        .map(|(lang, _)| *lang)
+}
+
+// 使用实际托盘命令和界面更新路径，长测在同一进程中区分首次绘制与重复开关。
+fn measure(tx: async_channel::Sender<Command>, long: bool) {
+    let idle = |phase: &str, seconds| {
+        tracing::info!(bench = %phase);
+        thread::sleep(Duration::from_secs(seconds));
+    };
+    idle("cold", 10);
+    if long {
+        tracing::info!(bench = "opening");
+        if tx.try_send(Command::Demo).is_err() {
+            return;
+        }
+        thread::sleep(Duration::from_secs(1));
+        let _ = tx.try_send(Command::Close);
+        idle("once", 30);
+    }
+    let pauses: &[u64] = if long { &[30, 30, 60] } else { &[10] };
+    for (index, &seconds) in pauses.iter().enumerate() {
+        let round = index + 1;
+        tracing::info!(bench = %format_args!("load{round}"));
+        for _ in 0..40 {
+            if tx.try_send(Command::Demo).is_err() {
+                return;
+            }
+            thread::sleep(Duration::from_millis(250));
+        }
+        let _ = tx.try_send(Command::Close);
+        idle(&format!("idle{round}"), seconds);
+    }
+    let _ = tx.try_send(Command::Quit);
+}
+
+// 与常驻模式共用同一个适配器，固定公开样例不经过取词和剪贴板。
+async fn check_google(engine: &Google) -> Result<()> {
+    for (lang, text) in SAMPLES {
+        let start = Instant::now();
+        let (translated, detected) = engine.translate_detected(text).await?;
+        if detected != lang || !translated.chars().any(|c| ('一'..='鿿').contains(&c)) {
+            bail!("公开样例未通过语言或中文正文检查");
+        }
+        tracing::info!(
+            source = lang,
+            elapsed_ms = start.elapsed().as_millis(),
+            "Google 样例通过"
+        );
+    }
+    Ok(())
+}
+
+// 固定样例入口不接受选区、前台窗口或应用配置，任何装配错误都直接返回。
+async fn run_fixed(mode: &RunMode, service: &Service) -> Result<()> {
+    let Service::Google(engine) = service else {
+        bail!("固定在线样例缺少翻译服务");
+    };
+    let provider = service.status();
+    match mode {
+        RunMode::CheckGoogle(_) => {
+            tracing::info!(provider, "开始固定样例检查");
+            check_google(engine).await
+        }
+        RunMode::CheckEnglish => {
+            let start = Instant::now();
+            let result = engine.check_web_english().await;
+            let elapsed_ms = start.elapsed().as_millis();
+            let report = result.inspect_err(|reason| {
+                tracing::warn!(elapsed_ms, %reason, "固定英文样例未收到 HTTP 响应");
+            })?;
+            tracing::info!(
+                provider, source = "en-US", target_language = "zh-CN",
+                http = report.status, media = report.media, retry_header = report.retry_header,
+                retry_after_ms = ?report.retry_after.map(|wait| wait.as_millis()),
+                category = report.category, elapsed_ms, "固定英文样例诊断"
+            );
+            report.outcome.map_err(Into::into)
+        }
+        _ => bail!("该模式不支持固定在线样例"),
+    }
+}
+
+pub fn run() -> Result<()> {
+    let startup = Instant::now();
+    let profiling = tracing::enabled!(target: "glosel_perf", tracing::Level::DEBUG);
+    let args = std::env::args_os()
+        .skip(1)
+        .map(|arg| {
+            arg.into_string()
+                .map_err(|_| anyhow::anyhow!("启动参数编码无效"))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let mode = RunMode::parse(&args)?;
+    match mode {
+        RunMode::InitConfig => return Settings::standard()?.initialize(),
+        RunMode::CheckConfig => return Settings::standard()?.check(),
+        RunMode::CheckDictionary => return query::check_dictionary(),
+        _ => {}
+    }
+    // 固定在线检查在创建托盘、监听器及取词线程之前独立结束。
+    if !mode.uses_tray() {
+        let service = mode.plan(None)?.assemble(glosel_platform::google_api_key)?;
+        return Builder::new_current_thread()
+            .enable_all()
+            .build()?
+            .block_on(run_fixed(&mode, &service));
+    }
+    // 在读配置、访问凭据或注册热键之前排除重复实例，工作线程回收后再释放。
+    let _instance = Instance::acquire()
+        .context("无法检查 Glosel 实例")?
+        .context("Glosel 已在当前会话运行，请查看托盘")?;
+    let config = Settings::standard()?.load()?;
+    if matches!(mode, RunMode::Resident) && config.is_none() {
+        tracing::info!(
+            r"未找到 %APPDATA%\Glosel\config.toml，使用本地回显。可用 --init-config 生成离线模板"
+        );
+    }
+    if matches!(mode, RunMode::Resident)
+        && let Some(config) = &config
+    {
+        let copy_upload_rules = config.upload_rule_count();
+        if copy_upload_rules > 0 {
+            tracing::info!(
+                copy_upload_rules,
+                "已启用部分应用的复制结果联网，Alt + Q 在词典未命中或未安装时可能发送选区"
+            );
+        } else {
+            tracing::info!("受限复制结果仅可本地查询");
+        }
+    }
+    let plan = mode.plan(config)?;
+    let service = plan.assemble(glosel_platform::google_api_key)?;
+    let status = service.status();
+    let source = Source::from(&service);
+    let check = matches!(mode, RunMode::CheckUia | RunMode::Copy(_, true));
+    let web_window = matches!(mode, RunMode::WebWindow);
+    let entry = if plan.listening == glosel_platform::Listening::Preview {
+        "左击「译」或按 Alt + Q"
+    } else {
+        "按 Alt + Q"
+    };
+    let runtime = Builder::new_current_thread().enable_all().build()?;
+    match &service {
+        Service::Echo { .. } => {}
+        Service::Dictionary => tracing::info!("仅查本地英文单词，未命中不联网"),
+        Service::Google(_) if web_window => {
+            tracing::info!("Alt + Q 仅允许两条公开样例进入 Google 请求 URL，Esc 或 180 秒退出");
+        }
+        Service::Google(engine) if engine.is_web() => tracing::info!(
+            provider = status,
+            "{entry} 优先查本地单词，未命中或未安装时允许外发的原文将进入 Google 请求 URL"
+        ),
+        Service::Google(_) => tracing::info!(
+            provider = status,
+            "{entry} 优先查本地单词，未命中或未安装时可能将允许外发的原文发送给 Google Cloud 并计费"
+        ),
+    }
+    let (tx, commands) = async_channel::unbounded();
+    let tray = Arc::new(Tray::listen(tx.clone(), status, plan.listening).context("无法启动托盘")?);
+    // 工作线程不延长托盘和全局监听的寿命。退出后仍完成条件恢复并记录无正文警告。
+    let notifier = Arc::downgrade(&tray);
+    let handle = runtime.handle().clone();
+    let (stop, stopped) = tokio::sync::oneshot::channel();
+    let (jobs, incoming) = async_channel::bounded(1);
+    let (results, selections) = async_channel::unbounded();
+    let worker = thread::Builder::new().name("uia".into()).spawn(move || {
+        work::worker(incoming, results, plan, check, || {
+            if let Some(tray) = notifier.upgrade() {
+                tray.warn_clipboard();
+            }
+        })
+    })?;
+    let network = match thread::Builder::new()
+        .name("translations".into())
+        .spawn(move || {
+            let _ = runtime.block_on(stopped);
+        }) {
+        Ok(worker) => worker,
+        Err(err) => {
+            jobs.close();
+            let _ = worker.join();
+            return Err(err.into());
+        }
+    };
+    let app = gpui_platform::application().with_quit_mode(QuitMode::Explicit);
+    app.run(move |cx| {
+        let close_tx = tx.clone();
+        let interactive = matches!(mode, RunMode::CheckWindow);
+        let demo = interactive || matches!(mode, RunMode::Demo);
+        let once = demo || check || web_window;
+        let inspect = if interactive || web_window { WindowCheck::Interactive }
+            else if once || profiling { WindowCheck::Geometry } else { WindowCheck::Off };
+        if demo { let _ = tx.try_send(Command::Demo); }
+        if check || interactive || web_window {
+            let quit = tx.clone();
+            thread::spawn(move || {
+                thread::sleep(Duration::from_secs(if interactive { 300 } else if web_window { 180 } else { 90 }));
+                let _ = quit.try_send(Command::Quit);
+            });
+        }
+        let measuring = matches!(mode, RunMode::Measure(_));
+        if measuring {
+            let long = matches!(mode, RunMode::Measure(true));
+            thread::spawn(move || measure(tx, long));
+        }
+        cx.spawn(async move |cx| {
+            let mut flow = work::Coordinator::new(jobs.clone());
+            let (events, mut updates) = unbounded_channel::<Event>();
+            let (measure_tx, measurements) = async_channel::bounded::<Measurement>(1);
+            let mut popup: Option<PopupWindow> = None;
+            let mut icon = icon::IconWindow::default();
+            let mut count = 0;
+            let mut created = 0;
+            let mut sample_start = None;
+            let mut check_focus = None;
+            let mut web_stopped = false;
+            let mut timeline = perf::Timeline::default();
+            tracing::debug!(target: "glosel_perf", stage = "ready", elapsed_us = startup.elapsed().as_micros());
+            loop {
+                let icon_due = flow.icon_deadline();
+                let deadline = icon_due.or_else(|| flow.reading().map(|(id, start)| (id, start + READ_LIMIT)));
+                let timer = deadline.map(|(_, due)| {
+                    cx.background_executor().timer(due.saturating_duration_since(Instant::now()))
+                });
+                let (id, trigger) = tokio::select! {
+                    biased;
+                    command = commands.recv() => {
+                        let mut anchor = None;
+                        let input = match command {
+                            Ok(Command::Hotkey(target, at, point)) => {
+                                anchor = Some(point);
+                                Input::Hotkey(target, at)
+                            }
+                            Ok(Command::OpenConfig) => {
+                                cx.background_executor().spawn(async {
+                                    if glosel_platform::open_config_dir().is_err() {
+                                        tracing::warn!(r"无法打开 %APPDATA%\Glosel，请检查目录权限");
+                                    }
+                                }).detach();
+                                continue;
+                            }
+                            Err(_) | Ok(Command::Quit) => break,
+                            Ok(Command::Close) => Input::Close,
+                            Ok(Command::Demo) => Input::Demo,
+                            Ok(Command::Input(input)) => input,
+                        };
+                        let visible = flow.popup_id().is_some();
+                        let action = flow.apply(input);
+                        if matches!(action, Action::Ignore) { continue; }
+                        if profiling {
+                            timeline.start(&action);
+                            if visible && matches!(action, Action::Clear | Action::Preview(..)) {
+                                tracing::debug!(target: "glosel_perf", stage = "dismissed");
+                            }
+                        }
+                        icon.hide(cx);
+                        sample_start = None;
+                        match action {
+                            Action::Verify(..) => continue,
+                            Action::Clear if once => {
+                                if let Some(original) = check_focus.take() {
+                                    let reason = match input {
+                                        Input::Dismiss(_) => "dismiss",
+                                        Input::Press => "press",
+                                        Input::Wheel => "wheel",
+                                        Input::Switch => "switch",
+                                        _ => "other",
+                                    };
+                                    tracing::info!(stage = "close", reason, focus_unchanged = Foreground::is_current(original));
+                                }
+                                break;
+                            }
+                            Action::Clear | Action::Preview(..) => {
+                                if visible {
+                                    tray.set_visible(None);
+                                    if let Some(window) = popup.as_ref().map(|p| p.window)
+                                        && let Err(error) = reset_popup(window, cx, None, Source::Echo)
+                                            .and_then(|hwnd| hide_popup(hwnd).map_err(Into::into))
+                                    {
+                                        tracing::warn!(%error, "收起失败，销毁弹窗");
+                                        let _ = window.update(cx, |_, w, _| w.remove_window());
+                                        popup = None;
+                                    }
+                                }
+                                continue;
+                            }
+                            Action::Query(id, ..) => (id, PopupTrigger::Query(source, anchor)),
+                            Action::Demo(id) => {
+                                flow.session.submit(id, SAMPLE, vec![Mock::echo()], Duration::from_secs(2), &handle, events.clone());
+                                (id, PopupTrigger::Demo)
+                            }
+                            Action::Ignore => continue,
+                        }
+                    }
+                    _ = async {
+                        match timer {
+                            Some(timer) => timer.await,
+                            None => std::future::pending().await,
+                        }
+                    } => {
+                        if let Some((id, due)) = icon_due {
+                            if let Err(error) = icon.prepare(cx, close_tx.clone()).await {
+                                tracing::warn!(%error, "无法创建划词图标");
+                                flow.apply(Input::Close);
+                                continue;
+                            }
+                            if !commands.is_empty() { continue; }
+                            let Some((target, point)) = flow.icon_target(id, Instant::now()) else { continue };
+                            if !target.is_current() {
+                                flow.apply(Input::Close);
+                            } else if let Err(error) = icon.show(cx, id, point) {
+                                tracing::warn!(%error, "无法显示划词图标");
+                                icon.destroy(cx);
+                                flow.apply(Input::Close);
+                            } else if !target.is_current() {
+                                icon.hide(cx);
+                                flow.apply(Input::Close);
+                            } else {
+                                tracing::debug!(target: "glosel_perf", stage = "icon", elapsed_us = (due.elapsed() + glosel_core::interaction::ICON_DELAY).as_micros());
+                            }
+                        } else if let Some(id) = flow.expire(Instant::now()) {
+                            flow.session.submit_local(id, Update::End(Err(Failure::Timeout)), &events);
+                        }
+                        continue;
+                    }
+                    selected = selections.recv() => {
+                        let Ok(reply) = selected else { break };
+                        match flow.deliver(reply, Foreground::is_current) {
+                            None => continue,
+                            Some(work::Delivery::Querying(id, anchor)) => {
+                                // 先于查库结果入队，与后续引擎事件共用编号检查。
+                                let _ = events.send(Event(id, Update::Reset));
+                                let Some(point) = anchor else { continue };
+                                (id, PopupTrigger::Query(source, Some(point)))
+                            }
+                            Some(work::Delivery::Finished(id, triggered, result)) => {
+                                if web_window && let Ok(Lookup::Text(text)) = &result {
+                                    let Some(lang) = public_sample(text).filter(|_| !web_stopped) else {
+                                        flow.session.submit_local(id, Update::SelectionFailed("验收已停止或选区不匹配，未发送。".into()), &events);
+                                        continue;
+                                    };
+                                    sample_start = Some((lang, triggered));
+                                }
+                                finish_lookup(&mut flow.session, id, result, &service, &handle, &events);
+                                continue;
+                            }
+                        }
+                    }
+                    event = updates.recv() => {
+                        let Some(event) = event else { break };
+                        let id = event.0;
+                        let Some(update) = flow.session.take_update(event) else { continue };
+                        let Some(window) = popup.as_ref().map(|p| p.window) else { continue };
+                        let end = match &update {
+                            Update::End(result) => Some(*result),
+                            _ => None,
+                        };
+                        if end.is_some() { timeline.end(id); }
+                        if let Some(result) = end
+                            && let Some((lang, start)) = sample_start.take()
+                        {
+                            web_stopped = result.is_err();
+                            tracing::info!(stage = "web_window", source = lang, elapsed_ms = start.elapsed().as_millis(), ?result, "样例从触发到收到结束事件");
+                        }
+                        if window.update(cx, |view, _, cx| {
+                            view.apply(update);
+                            if let Some(result) = end && matches!(mode, RunMode::Resident) {
+                                // 来源只含固定标签，结果只含成功或错误类别，不记录选区和译文。
+                                tracing::info!(stage = "result", source = ?view.visible_source(), ?result);
+                            }
+                            if check {
+                                tracing::info!(stage = "popup", sample = view.sample_status(), "样例比对");
+                            }
+                            cx.notify();
+                        }).is_err() {
+                            flow.apply(Input::Close);
+                            popup = None;
+                            tray.set_visible(None);
+                        } else if end == Some(Ok(())) {
+                            count += 1;
+                        }
+                        continue;
+                    }
+                    measured = measurements.recv() => {
+                        let Ok(size) = measured else { break };
+                        // 成功结束后会话已经封存，但窗口仍可见。以可见编号和正文版本为准。
+                        if flow.popup_id() != Some(size.id) { continue; }
+                        if profiling && let Some(shown) = &popup
+                            && shown.window.read_with(cx, |view, _| view.accepts(size)).unwrap_or(false)
+                        {
+                            timeline.layout(size.id);
+                        }
+                        if let Some(shown) = &mut popup
+                            && let Err(error) = shown.resize(cx, size)
+                        {
+                            flow.apply(Input::Close);
+                            tray.set_visible(None);
+                            let _ = shown.window.update(cx, |_, w, _| w.remove_window());
+                            popup = None;
+                            tracing::error!(%error, "无法调整弹窗");
+                        }
+                        continue;
+                    }
+                };
+                let original = Foreground::capture();
+                let cached = popup.take().map(|p| p.window);
+                match show_popup(cx, cached, close_tx.clone(), id, trigger, inspect, measure_tx.clone()).await {
+                    Ok(window) => {
+                        if cached.is_none() { created += 1; }
+                        let focus_unchanged = original.is_current();
+                        if once || matches!(mode, RunMode::Resident) { tracing::info!(stage = "window", focus_unchanged); }
+                        if interactive { check_focus = Some(original); }
+                        if !focus_unchanged { tracing::warn!("弹窗出现期间前台窗口或焦点发生变化"); }
+                        popup = Some(window);
+                        tray.set_visible(Some(id));
+                    }
+                    Err(error) => {
+                        flow.apply(Input::Close);
+                        tray.set_visible(None);
+                        tracing::error!(%error, "无法显示弹窗");
+                    }
+                }
+            }
+            flow.apply(Input::Close);
+            icon.destroy(cx);
+            if let Some(PopupWindow { window, .. }) = popup {
+                tray.set_visible(None);
+                let _ = window.update(cx, |_, w, _| w.remove_window());
+            }
+            if measuring { tracing::info!(created, "弹窗创建次数"); }
+            tracing::info!(completed = count, "退出原型");
+            jobs.close();
+            drop(tray);
+            cx.update(|cx| cx.quit());
+        }).detach();
+    });
+    let _ = stop.send(());
+    let _ = network.join();
+    // 复制发出后即使退出也应给工作线程机会完成条件恢复。
+    let _ = worker.join();
+    Ok(())
+}
+
+// 收起或改选时清空上次的文本、鼠标选区、复制提示和滚动位置。
+// 新请求的第一帧不能等到后台取词或翻译响应后才重置。
+fn reset_popup(
+    window: WindowHandle<Popup>,
+    cx: &mut AsyncApp,
+    id: Option<RequestId>,
+    source: Source,
+) -> Result<isize> {
+    window.update(cx, |view, w, cx| {
+        view.reset(id, source);
+        cx.notify();
+        w.refresh();
+        native(w)
+    })?
+}
+
+struct PopupWindow {
+    window: WindowHandle<Popup>,
+    placement: PopupPlacement,
+}
+
+impl PopupWindow {
+    fn resize(&mut self, cx: &mut AsyncApp, size: Measurement) -> Result<()> {
+        let hwnd = self.window.update(cx, |view, w, _| {
+            view.accepts(size).then(|| native(w)).transpose()
+        })??;
+        if let Some(hwnd) = hwnd {
+            self.placement.resize(hwnd, size.height)?;
+        }
+        Ok(())
+    }
+}
+
+enum PopupTrigger {
+    Query(Source, Option<Anchor>),
+    Demo,
+}
+
+async fn show_popup(
+    cx: &mut AsyncApp,
+    cached: Option<WindowHandle<Popup>>,
+    tx: async_channel::Sender<Command>,
+    id: RequestId,
+    trigger: PopupTrigger,
+    inspect: WindowCheck,
+    measurements: async_channel::Sender<Measurement>,
+) -> Result<PopupWindow> {
+    let window = match cached {
+        Some(window) => window,
+        None => create_popup(cx, tx, measurements).await?,
+    };
+    // SetWindowPos 同步触发移动和缩放回调，须先释放 GPUI 的可变借用。
+    let (source, anchor) = match trigger {
+        PopupTrigger::Demo => (Source::Echo, None),
+        PopupTrigger::Query(source, anchor) => (source, anchor),
+    };
+    let result = reset_popup(window, cx, Some(id), source)
+        .and_then(|hwnd| PopupPlacement::show(hwnd, inspect, anchor).map_err(Into::into));
+    match result {
+        Ok(placement) => Ok(PopupWindow { window, placement }),
+        Err(error) => {
+            let _ = window.update(cx, |_, w, _| w.remove_window());
+            Err(error)
+        }
+    }
+}
+
+async fn create_popup(
+    cx: &mut AsyncApp,
+    tx: async_channel::Sender<Command>,
+    measurements: async_channel::Sender<Measurement>,
+) -> Result<WindowHandle<Popup>> {
+    let options = WindowOptions {
+        kind: WindowKind::PopUp,
+        titlebar: None,
+        show: false,
+        focus: false,
+        is_resizable: false,
+        is_minimizable: false,
+        ..Default::default()
+    };
+    let window = cx
+        .open_window(options, move |window, cx| {
+            window.set_window_title("Glosel");
+            window.on_window_should_close(cx, move |window, cx| {
+                if let Some(view) = window.root::<Popup>().flatten()
+                    && let Some(id) = view.read(cx).id
+                {
+                    let _ = tx.try_send(Command::Input(Input::Dismiss(id)));
+                }
+                false
+            });
+            cx.new(|_| Popup::new(measurements))
+        })
+        .await?;
+    Ok(window)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn web_window_accepts_only_individual_public_fixture_lines() {
+        let fixture = include_str!("../../../fixtures/Glosel-P032.txt");
+        assert_eq!(
+            fixture
+                .lines()
+                .map(super::public_sample)
+                .collect::<Vec<_>>(),
+            [Some("en"), Some("ja")]
+        );
+        for bad in [
+            "",
+            " ",
+            "Read at your own pace",
+            "これはペンです。x",
+            fixture,
+        ] {
+            assert_eq!(super::public_sample(bad), None);
+        }
+        assert_eq!(super::public_sample(" これはペンです。\r\n"), Some("ja"));
+    }
+}
