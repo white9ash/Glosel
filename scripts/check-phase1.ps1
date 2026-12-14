@@ -40,6 +40,12 @@ $required = [ordered]@{
     '取消与迟到结果' = 'desktop::work::queries::submission::switching_closing_or_replacing_aborts_http_and_rejects_late_updates'
     '词典、缓存与弹窗' = 'desktop::work::queries::public_samples_reuse_one_popup_across_both_entries_dictionary_and_cache'
     '选区与全文复制' = 'popup::tests::clipboard_receives_only_complete_bodies_or_selected_characters'
+    '文本预处理' = 'text::tests::preserve_paragraphs_indentation_and_utf8_boundaries'
+    '词典分类与原文回退' = 'desktop::work::queries::prepared_words_use_local_spelling_and_misses_keep_the_original_selection'
+    '结构化词条' = 'dictionary::tests::structured_senses_preserve_optional_fields_and_reject_corrupt_rows'
+    '词库升级' = 'desktop::dictionary_update::tests::b04_activate_only_complete_versions_and_refresh_the_reader'
+    '回环词典取消' = 'desktop::work::queries::collins::collins_cancel_drops_pending_socket_and_forbids_fallback'
+    '三种结果布局' = 'popup::tests::b06_dictionary_headings_are_separate_from_the_selectable_body'
 }
 
 $offline = $env:CARGO_NET_OFFLINE

@@ -222,12 +222,69 @@ fn probe() -> Result<()> {
     Ok(())
 }
 
+// Phase 2 直接测应用使用的预处理、分类和结构化查询，保留 Phase 0 的独立 SQL 与归档。
+fn runtime() -> Result<()> {
+    use glosel_engine::Dictionary;
+    let path = Path::new(DATABASE);
+    for (mode, rounds) in [("reopen", 10), ("warm", 100)] {
+        let shared = if mode == "warm" {
+            let db = Dictionary::open(path)?;
+            for &(sample, _) in CASES {
+                db.lookup(sample)?;
+            }
+            Some(db)
+        } else {
+            None
+        };
+        let mut times = Vec::with_capacity(rounds * CASES.len());
+        for &(sample, expected) in CASES.iter().cycle().take(rounds * CASES.len()) {
+            let start = Instant::now();
+            let fresh;
+            let db = match &shared {
+                Some(db) => db,
+                None => {
+                    fresh = Dictionary::open(path)?;
+                    &fresh
+                }
+            };
+            let result = db.lookup(sample)?;
+            times.push(start.elapsed().as_nanos());
+            let valid = match (expected, result) {
+                ("miss", None) => true,
+                (_, Some(entry)) if entry.original == sample && !entry.senses.is_empty() => {
+                    match expected {
+                        "exact" => !entry.lemmatized && entry.headword.eq_ignore_ascii_case(sample),
+                        "lemma" => entry.lemmatized && entry.headword == "action",
+                        _ => false,
+                    }
+                }
+                _ => false,
+            };
+            ensure!(valid, "样例路径不符 {sample}");
+        }
+        times.sort_unstable();
+        let n = times.len();
+        // 本探针每组固定为偶数次，中位数取中央两值均值，P95 取向上取整的秩。
+        let median = (times[n / 2 - 1] + times[n / 2]) as f64 / 2.0;
+        let p95 = times[(n * 95).div_ceil(100) - 1];
+        println!(
+            "{mode} n={n} median_ms={:.6} p95_ms={:.6}",
+            median / 1e6,
+            p95 as f64 / 1e6
+        );
+    }
+    Ok(())
+}
+
 fn main() -> Result<()> {
-    let cmd = std::env::args().nth(1).context("请选择 build 或 probe")?;
+    let cmd = std::env::args()
+        .nth(1)
+        .context("请选择 build、probe 或 runtime")?;
     match cmd.as_str() {
         "build" => build(),
         "probe" => probe(),
-        _ => anyhow::bail!("请选择 build 或 probe"),
+        "runtime" => runtime(),
+        _ => anyhow::bail!("请选择 build、probe 或 runtime"),
     }
 }
 
