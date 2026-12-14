@@ -216,11 +216,11 @@ fn authorized_app_icon_is_read_only_and_hotkey_copy_can_hit_locally() {
         |_| panic!(),
         |_, local| {
             assert!(local);
-            Lookup::Local("双语的".into())
+            Lookup::Local(crate::popup::sample_entry("双语的"))
         },
     );
     assert!(matches!(flow.deliver((query, output), |_| true),
-        Some(Delivery::Finished(_, _, Ok(Lookup::Local(entry)))) if entry == "双语的"));
+        Some(Delivery::Finished(_, _, Ok(Lookup::Local(entry)))) if entry.senses[0].meaning == "双语的"));
 }
 
 #[test]

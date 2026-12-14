@@ -8,7 +8,7 @@ use std::{cell::LazyCell, fs, io, path::Path, time::Duration};
 
 #[cfg_attr(test, derive(Debug, PartialEq, Eq))]
 pub(super) enum Lookup {
-    Local(String),
+    Local(Box<glosel_core::dictionary::DictionaryEntry>),
     Text(String),
     Failed(Failure),
 }
@@ -125,15 +125,16 @@ pub(super) fn lookup(db: &LocalDb, only_local: bool, text: String) -> Lookup {
 
 pub(super) fn check_dictionary() -> Result<()> {
     let db = local_dictionary();
-    for (sample, expected) in [
-        ("BILINGUAL", Some("双语")),
-        ("actioned", Some("action ")),
-        ("Read at your own pace.", None),
-    ] {
-        match (lookup(&db, true, sample.into()), expected) {
-            (Lookup::Local(entry), Some(marker)) if entry.contains(marker) => {}
-            (Lookup::Failed(Failure::DictionaryMiss), None) => {}
-            (Lookup::Failed(Failure::DictionaryUnavailable), _) => {
+    for sample in ["BILINGUAL", "actioned", "Read at your own pace."] {
+        match lookup(&db, true, sample.into()) {
+            Lookup::Local(entry)
+                if sample == "BILINGUAL"
+                    && !entry.lemmatized
+                    && entry.senses.iter().any(|s| s.meaning.contains("双语")) => {}
+            Lookup::Local(entry)
+                if sample == "actioned" && entry.headword == "action" && entry.lemmatized => {}
+            Lookup::Failed(Failure::DictionaryMiss) if sample == "Read at your own pace." => {}
+            Lookup::Failed(Failure::DictionaryUnavailable) => {
                 return Err(Failure::DictionaryUnavailable.into());
             }
             _ => bail!("本地词典样例未通过"),

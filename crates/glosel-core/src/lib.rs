@@ -1,5 +1,6 @@
 //! 取词和翻译共用一次请求的生命周期。由界面线程持有会话。
 pub mod config;
+pub mod dictionary;
 pub mod filter;
 pub mod interaction;
 pub mod text;
@@ -116,7 +117,7 @@ pub enum Update {
     /// 追加一段译文。
     Chunk(String),
     /// 单词或短语命中本地词典，替换正文并标明来源。
-    Dictionary(String),
+    Dictionary(Box<dictionary::DictionaryEntry>),
     /// 取词结束，没有有效选区。
     EmptySelection,
     /// 取词或样例校验失败。仅传入不含选区的本地提示。
@@ -314,7 +315,7 @@ mod tests {
 
         let next = session.begin();
         drop(rx);
-        assert!(!session.submit_local(next, Update::Dictionary("词条".into()), &tx));
+        assert!(!session.submit_local(next, Update::End(Ok(())), &tx));
         assert!(!session.accepts(next));
     }
 

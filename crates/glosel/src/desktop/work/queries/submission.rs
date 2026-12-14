@@ -198,7 +198,7 @@ async fn switching_closing_or_replacing_aborts_http_and_rejects_late_updates() {
                 assert!(timeout(LIMIT, events.recv()).await.unwrap().is_none());
                 for update in [
                     Update::Chunk("旧片段".into()),
-                    Update::Dictionary("旧词条".into()),
+                    Update::Dictionary(crate::popup::sample_entry("旧词条")),
                     Update::EmptySelection,
                     Update::SelectionFailed("旧提示".into()),
                     Update::End(Ok(())),

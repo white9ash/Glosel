@@ -164,7 +164,7 @@ impl Endpoints {
                 Some(path),
                 |_| panic!(),
                 |text, local| match case {
-                    Case::Hit => Lookup::Local("词条".into()),
+                    Case::Hit => Lookup::Local(crate::popup::sample_entry("词条")),
                     Case::MissingDb => lookup_dictionary(&Ok(None), local, text),
                     Case::BrokenDb => {
                         lookup_dictionary(&Err(Failure::DictionaryUnavailable), local, text)

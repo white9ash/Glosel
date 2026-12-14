@@ -173,7 +173,10 @@ impl<'a> Queries<'a> {
             &events,
         );
         // 界面还没消费首个事件时，重复的本地和在线回调都不能再取得该编号。
-        for late in [Lookup::Text("stale".into()), Lookup::Local("旧词条".into())] {
+        for late in [
+            Lookup::Text("stale".into()),
+            Lookup::Local(crate::popup::sample_entry("旧词条")),
+        ] {
             assert!(!finish_lookup(
                 &mut self.flow.session,
                 id,
@@ -204,8 +207,15 @@ impl<'a> Queries<'a> {
         };
         let check = async {
             let sequence = match expected {
-                Expected::Entry(entry) => {
-                    vec![Update::Dictionary(entry.into()), Update::End(Ok(()))]
+                Expected::Entry(_) => {
+                    let event = updates.recv().await.unwrap();
+                    let Some(update @ Update::Dictionary(_)) = self.flow.session.take_update(event)
+                    else {
+                        panic!("应先交付结构化词条")
+                    };
+                    self.popup.apply(update);
+                    self.popup.assert_no_write();
+                    vec![Update::End(Ok(()))]
                 }
                 Expected::Failed(reason) => vec![Update::End(Err(reason))],
                 Expected::Request(sample, translation) => {

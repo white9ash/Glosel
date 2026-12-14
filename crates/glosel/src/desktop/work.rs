@@ -492,7 +492,7 @@ mod tests {
                     assert!(!local);
                     assert_eq!(text, "GloselAlpha");
                     if hit {
-                        Lookup::Local("词条".into())
+                        Lookup::Local(crate::popup::sample_entry("词条"))
                     } else {
                         Lookup::Text(text)
                     }
@@ -507,7 +507,7 @@ mod tests {
             assert_eq!(
                 value,
                 if hit {
-                    Lookup::Local("词条".into())
+                    Lookup::Local(crate::popup::sample_entry("词条"))
                 } else {
                     Lookup::Text("GloselAlpha".into())
                 }

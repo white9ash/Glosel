@@ -198,7 +198,7 @@ impl Popup {
             Update::Dictionary(entry) => {
                 self.begin(Source::Dictionary);
                 self.mode = DisplayMode::Querying(BodyKind::Entry);
-                self.text = entry;
+                self.text = format_entry(&entry);
             }
             Update::EmptySelection => {
                 self.begin(Source::Selection);
@@ -447,3 +447,42 @@ impl Render for Popup {
 
 #[cfg(test)]
 mod tests;
+
+fn format_entry(entry: &glosel_core::dictionary::DictionaryEntry) -> String {
+    let mut body = String::new();
+    for sense in &entry.senses {
+        if sense.meaning.trim().is_empty() {
+            continue;
+        }
+        if body.is_empty() {
+            body.push_str(&entry.headword);
+            if let Some(sound) = &entry.phonetics.general {
+                body.push_str(&format!("  /{sound}/"));
+            }
+        }
+        body.push('\n');
+        if let Some(pos) = &sense.part_of_speech {
+            body.push_str(pos);
+            body.push(' ');
+        }
+        body.push_str(&sense.meaning);
+    }
+    body
+}
+
+#[cfg(test)]
+pub(crate) fn sample_entry(meaning: &str) -> Box<glosel_core::dictionary::DictionaryEntry> {
+    use glosel_core::dictionary::{DictionaryEntry, DictionarySource, Sense};
+    Box::new(DictionaryEntry {
+        original: "run".into(),
+        headword: "run".into(),
+        lemmatized: false,
+        phonetics: Default::default(),
+        part_of_speech: None,
+        senses: vec![Sense {
+            part_of_speech: None,
+            meaning: meaning.into(),
+        }],
+        source: DictionarySource::Ecdict,
+    })
+}

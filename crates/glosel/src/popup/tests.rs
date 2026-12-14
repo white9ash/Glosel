@@ -154,7 +154,7 @@ fn dictionary_result_does_not_inherit_google_badge() {
         popup.begin(source);
         popup.apply(Update::Reset);
         assert_eq!(popup.visible_source(), None);
-        popup.apply(Update::Dictionary("run\n跑".into()));
+        popup.apply(Update::Dictionary(super::sample_entry("跑")));
         assert_blocked(&popup);
         popup.apply(Update::End(Ok(())));
         assert_eq!(popup.mode, DisplayMode::Ready(BodyKind::Entry));
@@ -249,7 +249,7 @@ fn service_errors_keep_the_service_label_without_a_result_badge() {
 fn a_blank_body_never_enables_copy() {
     for update in [
         Update::Chunk("　\r\n".into()),
-        Update::Dictionary(String::new()),
+        Update::Dictionary(super::sample_entry("")),
     ] {
         let mut popup = Popup::default();
         popup.begin(WEB);
