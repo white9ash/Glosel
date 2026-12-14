@@ -67,7 +67,9 @@ cargo run --locked --release -p glosel
 
 结果完整显示后，单词可点「英式」或「美式」，短语和已识别原文语言的普通翻译可点「朗读原文」。播放使用本机系统合成，普通翻译朗读隐藏原文。仅展示结果不会合成。可点「停止」、切换口音或收起弹窗中止播放。未接入真人录音。
 
-单词分别需要 Windows 已安装的 `en-GB`、`en-US` 音色。缺少匹配音色时弹窗提示安装，程序不会改动系统设置。可在工程根目录运行 `cargo run --offline --locked -p glosel-platform --example speech_probe -- --runtime` 检查公开样例的系统合成能力，不实际播放。
+单词分别需要 Windows 已安装的 `en-GB`、`en-US` 音色。缺少匹配音色时弹窗提示安装，程序不会改动系统设置。可在工程根目录运行 `cargo run --offline --locked -p glosel-platform --example speech_probe -- --runtime` 检查公开样例的系统合成及缓存复用，不实际播放。
+
+成功播放后，原文和对应音频仅在播放线程内存中保留，最多 8 条，音频合计最多 4 MiB，退出清空。原文超过 4,096 字节或单条音频超过容量时不缓存。取消或失败不写入缓存。
 
 ### 本机模拟 Collins
 

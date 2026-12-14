@@ -2,7 +2,7 @@
 use super::Popup;
 use async_channel::{Receiver, Sender, bounded};
 use glosel_core::speech::{Action, Request};
-use glosel_platform::speech::{SpeechError, play};
+use glosel_platform::speech::{AudioCache, SpeechError, play};
 use gpui::{Context, Div, div, prelude::*, rgb};
 
 type Outcome = Result<(), SpeechError>;
@@ -22,7 +22,12 @@ impl Player {
         let (tx, rx) = bounded(1);
         std::thread::Builder::new()
             .name("glosel-speech".into())
-            .spawn(move || serve(rx, |request, cancelled| play(request, cancelled)))
+            .spawn(move || {
+                let mut cache = AudioCache::default();
+                serve(rx, |request, cancelled| {
+                    play(&mut cache, request, cancelled)
+                });
+            })
             .map_err(|_| SpeechError::Unavailable)?;
         Ok(Self(tx))
     }

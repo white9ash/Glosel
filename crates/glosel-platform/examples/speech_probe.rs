@@ -16,7 +16,7 @@ fn main() -> windows::core::Result<()> {
                 ));
             };
             match check_synthesis(&language, sample) {
-                Ok(bytes) => println!("locale={tag} bytes={bytes}"),
+                Ok((bytes, hit)) => println!("locale={tag} bytes={bytes} cache_hit={hit}"),
                 Err(SpeechError::MissingVoice) => println!("locale={tag} unavailable"),
                 Err(reason) => {
                     return Err(windows::core::Error::new(

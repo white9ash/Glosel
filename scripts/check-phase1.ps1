@@ -47,6 +47,9 @@ $required = [ordered]@{
     '回环词典取消' = 'desktop::work::queries::collins::collins_cancel_drops_pending_socket_and_forbids_fallback'
     '三种结果布局' = 'popup::tests::b06_dictionary_headings_are_separate_from_the_selectable_body'
     '手动发音请求' = 'popup::tests::b07_only_explicit_actions_on_the_visible_complete_result_can_request_speech'
+    '系统语音口音' = 'speech::tests::match_the_requested_accent_or_original_language_only'
+    '音频缓存淘汰' = 'speech::cache::tests::cache_limits_count_and_bytes_and_refreshes_recency'
+    '连续朗读取消' = 'popup::speech::tests::cancellation_stops_current_and_only_the_latest_queued_request_is_played'
 }
 
 $offline = $env:CARGO_NET_OFFLINE
