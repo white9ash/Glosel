@@ -170,9 +170,10 @@ pub fn run() -> Result<()> {
         && let Some(config) = &config
     {
         match config.services().next() {
+            _ if config.allows_fallback() => {}
             Some(glosel_core::config::TranslationService::OpenAi(_)) => {
                 tracing::warn!(
-                    "首选 AI 服务尚未接入，本次仅查本地词典。可用 --check-config 核对服务配置"
+                    "首选 AI 服务未授权按顺序运行，本次仅查本地词典。可用 --check-config 核对服务配置"
                 );
             }
             Some(_) if config.services().nth(1).is_some() => {
@@ -205,6 +206,10 @@ pub fn run() -> Result<()> {
     match &service {
         Service::Echo { .. } => {}
         Service::Dictionary => tracing::info!("仅查本地英文单词和短语，未命中不联网"),
+        Service::Ordered(candidates, _) => tracing::info!(
+            ready = candidates.len(),
+            "{entry} 优先查本地词典。允许外发的原文可能依次提交到多个服务，网页请求 URL 含原文，个人密钥服务可能计费"
+        ),
         Service::Google(..) if web_window => {
             if profiling {
                 tracing::info!(
@@ -429,6 +434,7 @@ pub fn run() -> Result<()> {
                     event = updates.recv() => {
                         let Some(event) = event else { break };
                         let id = event.0;
+                        let attempt = event.attempt();
                         let Some(update) = flow.session.take_update(event) else { continue };
                         let Some(window) = popup.as_ref().map(|p| p.window) else { continue };
                         let end = match &update {
@@ -443,7 +449,7 @@ pub fn run() -> Result<()> {
                             tracing::info!(stage = "web_window", source = lang, elapsed_ms = start.elapsed().as_millis(), ?result, "样例从触发到收到结束事件");
                         }
                         if window.update(cx, |view, _, cx| {
-                            view.apply(update);
+                            view.apply_service(&service, attempt, update);
                             if let Some(result) = end && matches!(mode, RunMode::Resident) {
                                 // 来源只含固定标签，结果只含成功或错误类别，不记录选区和译文。
                                 tracing::info!(stage = "result", source = ?view.visible_source(), ?result);

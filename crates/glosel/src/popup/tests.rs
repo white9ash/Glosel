@@ -166,7 +166,7 @@ fn dictionary_result_does_not_inherit_google_badge() {
         );
         assert_eq!(popup.copy_text(), Some("跑"));
         assert_eq!(
-            popup.visible_source().map(Source::label),
+            popup.visible_source().map(Source::label).as_deref(),
             Some("ECDICT · 本地词典")
         );
         assert!(!popup.google_badge());

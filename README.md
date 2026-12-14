@@ -1,6 +1,6 @@
 # Glosel
 
-Windows 划词翻译工具。选中文字后左击「译」或按 **Alt + Q** 查询，按 **Esc** 收起。支持本地英文词典、免密钥 Google 网页翻译和自备密钥的 Google Cloud Basic v2。
+Windows 划词翻译工具。选中文字后左击「译」或按 **Alt + Q** 查询，按 **Esc** 收起。支持本地英文词典、免密钥 Google 网页翻译、自备密钥的 Google Cloud Basic v2 和 [OpenAI 兼容服务](#多服务配置)。
 
 **MVP 已完成 Windows 11 x64 单屏 125% 本机验收，可在已验证范围内试用。** 记事本双入口真实翻译通过。Chrome、Edge、Word 和 PDF 的结果见[应用矩阵](docs/phase-1-tasks.md#p1-72-跨应用桌面验收矩阵)。VS Code 受限模式下两次读取均为空，Edge PDF 有部分选区无法确认。Windows 10、不同 DPI 多屏和真实 Cloud 仍待验证。[移交报告](docs/phase-1-acceptance.md)汇总 A01–A14、构建哈希和复测条件。
 
@@ -47,7 +47,7 @@ cargo run --locked --release -p glosel
 | `google-web` | 本地未命中时可请求 Google 网页翻译，原文进入 URL |
 | `google-cloud` | 本地未命中时可使用个人 Cloud 凭据请求翻译，可能计费 |
 
-常驻启动时只装配一个普通翻译服务，不发送测试翻译。显式参数 `--dictionary`、`--google-web` 或 `--google` 只覆盖本次服务选择，仍遵守应用拒绝规则。离线与网页模式不读取凭据。Cloud 在启动时读取一次 Windows 普通凭据 `Glosel/GoogleTranslation/v2`，缺失或格式无效时提示[配置方法](docs/google-translation.md)并退出，不会切换到网页服务。
+使用 `provider` 时只装配一个普通翻译服务，不发送测试翻译。显式参数 `--dictionary`、`--google-web` 或 `--google` 只覆盖本次服务选择，仍遵守应用拒绝规则。离线与网页模式不读取凭据。Cloud 在启动时读取一次 Windows 普通凭据 `Glosel/GoogleTranslation/v2`，缺失或格式无效时提示[配置方法](docs/google-translation.md)并退出，不会切换到网页服务。
 
 有配置且无参数启动时，`[icon]` 下的 `enabled` 默认开启。自动预览仅走 UIA，候选暂存在内存，不查词典、不模拟复制、不请求翻译。设为 `false` 或把程序文件名加入 `excluded_apps` 可禁用全部或指定程序的预览，重启后生效。无配置或显式指定 `--dictionary`、`--google-web`、`--google` 时也只按快捷键取词。上述常驻模式都支持外部点击、滚动或切窗收起弹窗。
 
@@ -64,6 +64,7 @@ version = 1
 
 [translation]
 order = ["local-ai", "google-web"]
+allow_fallback = false
 
 [[translation.openai]]
 id = "local-ai"
@@ -73,7 +74,12 @@ system_prompt = "请将用户提供的原文翻译为简体中文，只输出译
 stream = true
 ```
 
-**当前运行范围**　首项是 `google-web` 或 `google-cloud` 时沿用原服务。示例首项是 AI，当前常驻模式只查本地词典，不会跳到后面的 Google。可单独检查凭据和测试连接。[AI 翻译引擎](docs/phase-2-tasks.md#p2-33-兼容翻译引擎与-b11)已支持整段与流式响应，常驻划词翻译和自动回退尚未接入 AI。显式命令仍只使用指定的服务。
+**按顺序翻译需要明确授权。** `allow_fallback` 默认为 `false`。关闭时沿用原行为，首项为 Google 时只使用该服务，首项为 AI 时只查本地。单独的 Google、词典和连接测试命令始终只使用指定服务。
+
+核对每个服务的地址、模型和费用后，若允许把同一原文交给列表中的服务，可设 `allow_fallback = true`，运行 `--check-config` 和 `--check-credentials` 后重启。此开关需要非空 `order`。**只想发给一个 AI 时请把列表缩为该服务一项，再开启此开关。** 弹窗中的“服务 2”对应配置列表第二项，即使前一项缺少凭据也不重新编号。
+
+- 开启后，仅在用户触发查询且本地词典缺失或未命中时按顺序使用可用服务。缺少凭据的服务会被跳过。以上示例开启后，若本机 AI 没有凭据，原文可直接发到 Google 网页接口。网页请求 URL 含原文，个人密钥服务可能计费。受限复制仍需单独匹配应用和 `allow_copy_upload` 授权。
+- 遇到超时、断流、网络故障或服务暂时不可用时才尝试下一项，每项最多一次。权限、配额、限流、暂停、无效输入或坏响应会停止本轮。Google 网页与 Cloud 不能在同一轮互转，遇到受限候选即停止。切换时清空前一项的片段，完整成功后才能复制。
 
 - `order = []` 表示纯离线。只定义服务不会启用它，未列入顺序的服务保留配置。禁止重复名称、未定义引用和混用 `provider` 与 `order`。
 - 每个兼容服务单独写一段 `[[translation.openai]]`。必填 `id`、`base_url` 和 `model`。标识使用小写英文字母、数字、短横线或下划线，避开三个内置名称。模型名不能含空白。省略 `system_prompt` 时使用示例中的中文提示词，省略 `stream` 时默认关闭。
@@ -124,7 +130,7 @@ AI 检查向配置的 Base URL 追加 `/chat/completions`，用配置的模型�
 
 ### 本机模拟 Collins
 
-仅用于联测，默认关闭。无参常驻且选用 Google 时，可在 `[translation]` 中设置 `collins_loopback_port = 8765`，改成受信任的本机服务端口并重启。只在明确查询、允许外发且 ECDICT 缺库或未命中时，将规范化后的英文单词或短语发给该端口。**词典失败、超时或未命中时，普通翻译仍可能向所选 Google 服务发送原文。** 仅做离线联测请运行 `cargo test --locked --offline -p glosel collins`，测试中的翻译服务也在本机。
+仅用于联测，默认关闭。无参常驻且选用在线翻译时，可在 `[translation]` 中设置 `collins_loopback_port = 8765`，改成受信任的本机服务端口并重启。只在明确查询、允许外发且 ECDICT 缺库或未命中时，将规范化后的英文单词或短语发给该端口。**词典失败、超时或未命中时，普通翻译仍可能向获准的在线服务发送原文。** 仅做离线联测请运行 `cargo test --locked --offline -p glosel collins`，测试中的翻译服务也在本机。
 
 模拟协议使用 `POST http://127.0.0.1:8765/dictionary`，发送 `{"query":"unknown phrase"}`，示例答复为 `{"headword":"unknown phrase","senses":[{"pos":"n.","meaning":"示例义项"}]}`，可选字段 `uk` 和 `us` 表示音标。弹窗标注「Collins · 本机模拟」。未连接真实 Collins，也不缓存词条。删除端口设置并重启即可关闭。
 

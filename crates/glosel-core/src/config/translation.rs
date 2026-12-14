@@ -81,6 +81,8 @@ impl OpenAiService {
 pub(super) struct Translation {
     provider: Option<Provider>,
     order: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub(super) allow_fallback: bool,
     pub(super) collins_loopback_port: Option<NonZeroU16>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     openai: Vec<OpenAiService>,
@@ -92,6 +94,9 @@ impl Translation {
     pub(super) fn validate(&mut self) -> Result<(), ConfigError> {
         if self.provider.is_some() && self.order.is_some() {
             return Err(ConfigError::TranslationConflict);
+        }
+        if self.allow_fallback && self.order.as_ref().is_none_or(Vec::is_empty) {
+            return Err(ConfigError::FallbackOrder);
         }
         let mut targets = HashSet::new();
         for (index, service) in self.openai.iter_mut().enumerate() {

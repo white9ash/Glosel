@@ -1,4 +1,5 @@
-//! 先按互斥入口合并配置，再按启动计划装配唯一服务。装配阶段不提交翻译。
+//! 先按互斥入口合并配置，再按启动计划装配服务。装配阶段不提交翻译。
+pub(crate) mod routing;
 use anyhow::{Context as _, Result, bail};
 use glosel_core::Failure;
 use glosel_core::config::{Adapter, Config, Provider, Trigger, valid_executable};
@@ -6,6 +7,7 @@ use glosel_engine::{CollinsLoopback, Google};
 use glosel_platform::{
     CredentialError, Listening, SelectionError, SelectionSource, copy::CopyMode,
 };
+use routing::Candidate;
 
 pub enum RunMode {
     Resident,
@@ -166,6 +168,8 @@ pub enum Service {
     Dictionary,
     /// 仅持有选定的一个在线适配器。
     Google(Google, Option<CollinsLoopback>),
+    /// 常驻入口显式授权的有序服务。
+    Ordered(Vec<Candidate>, Option<CollinsLoopback>),
 }
 
 impl Service {
@@ -177,6 +181,7 @@ impl Service {
             } => "本地回显 · 受限复制",
             Self::Echo { .. } => "本地回显",
             Self::Dictionary => "本地词典",
+            Self::Ordered(..) => "按顺序翻译",
             Self::Google(engine, _) if engine.is_web() => "Google 网页翻译",
             Self::Google(..) => "Google Cloud · BYOK",
         }
@@ -248,11 +253,26 @@ impl LaunchPlan {
         }
     }
 
-    /// 只有明确选中 Cloud 才读取一次专用凭据，失败时停止启动。
+    /// 只有按应用授权的无参常驻入口允许多服务，显式命令仍绑定单服务。
+    pub fn ordered_config(&self) -> Option<&Config> {
+        self.config.as_ref().filter(|config| {
+            matches!(self.copy, CopyScope::ByApplication) && config.allows_fallback()
+        })
+    }
+
+    /// 多服务按目标读取专用凭据。单服务沿用原 Cloud 读取入口。
     pub fn assemble(
         &self,
         read_key: impl FnOnce() -> Result<String, CredentialError>,
     ) -> Result<Service> {
+        if let Some(config) = self.ordered_config() {
+            return routing::ordered(
+                config,
+                glosel_platform::CredentialTarget::read,
+                Google::web,
+                Google::new,
+            );
+        }
         self.assemble_with(read_key, Google::web, Google::new)
     }
 
@@ -303,7 +323,7 @@ mod tests {
     fn online(service: Service) -> Option<Google> {
         match service {
             Service::Google(engine, _) => Some(engine),
-            Service::Dictionary | Service::Echo { .. } => None,
+            Service::Dictionary | Service::Echo { .. } | Service::Ordered(..) => None,
         }
     }
 

@@ -62,6 +62,9 @@ $required = [ordered]@{
     '增量交付与取消' = 'openai::tests::b11_session_delivers_before_eof_and_cancels_pending_read'
     '尝试编号隔离' = 'b12_only_newer_resets_switch_attempts_and_stale_events_cannot_finish'
     '回退条件与去重' = 'b12_only_transient_failures_can_advance_to_distinct_authorized_services'
+    '按序转交授权' = 'b12_fallback_requires_nonempty_order_and_preserves_copy_permissions'
+    '回退来源与正文' = 'desktop::loopback::routing::b12_ordered_stream_switch_clears_partial_source_and_ends_once'
+    '跨服务转交限制' = 'desktop::loopback::routing::b12_restrictions_stop_and_google_modes_cannot_bridge_through_ai'
 }
 
 $offline = $env:CARGO_NET_OFFLINE

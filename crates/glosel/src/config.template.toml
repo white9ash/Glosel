@@ -21,9 +21,11 @@ provider = "offline"
 # collins_loopback_port = 8765
 
 # 多服务示例。先注释上方 provider，再取消以下各行的注释。
-# order 从左到右启用服务。当前只运行首位 Google，AI 首位时仅查本地词典。
+# 默认仅运行首位 Google，AI 首位时仅查本地词典。确认全部端点可信且允许转交后，
+# 把 allow_fallback 改为 true。允许外发的原文可能发送到多个服务并计费。
 # 不要在地址、模型或提示词中放入密钥。检查配置不会连接服务。
 # order = ["local-ai", "google-web"]
+# allow_fallback = false
 #
 # [[translation.openai]]
 # id = "local-ai"

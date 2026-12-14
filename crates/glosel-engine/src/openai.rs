@@ -128,6 +128,18 @@ impl Translator for OpenAi {
         }
         let response = self.request(text).await?;
         if self.stream {
+            // 有些兼容服务在 HTTP 200 下直接返回 JSON 拒绝或限额错误。
+            // 不能把这种完整的错误响应当作 SSE 断流转交给下一服务。
+            if response
+                .headers()
+                .get(reqwest::header::CONTENT_TYPE)
+                .and_then(|header| header.to_str().ok())
+                .and_then(|kind| kind.split(';').next())
+                .is_some_and(|kind| kind.trim().eq_ignore_ascii_case("application/json"))
+            {
+                complete(response, MAX_REPLY).await?;
+                return Err(Failure::InvalidResponse);
+            }
             stream::read(response, emit).await?;
         } else {
             emit(&complete(response, MAX_REPLY).await?);

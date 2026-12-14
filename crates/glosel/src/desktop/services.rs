@@ -1,5 +1,6 @@
 //! 独立命令只接收已校验配置，不创建托盘、监听器或取词任务。
 use super::{RunMode, Settings};
+use crate::startup::routing::key_for;
 use anyhow::{Context, Result, bail};
 use glosel_core::Failure;
 use glosel_core::config::{Config, TranslationService};
@@ -42,16 +43,6 @@ fn selected<'a>(config: &'a Config, id: &str) -> Result<(usize, TranslationServi
         .find(|(_, service)| service.id() == id)
         .map(|(index, service)| (index + 1, service))
         .context("未启用该服务，请检查 translation.order 或 translation.provider")
-}
-
-fn key_for(
-    service: TranslationService<'_>,
-    read: impl FnOnce(&CredentialTarget) -> Result<String, CredentialError>,
-) -> Result<Option<String>, CredentialError> {
-    CredentialTarget::for_service(service)
-        .as_ref()
-        .map(read)
-        .transpose()
 }
 
 // 连接检查只解析一次目标，凭据和请求共用同一份只读配置快照。

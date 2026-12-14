@@ -43,6 +43,41 @@ fn b10_documented_example_keeps_ai_first_and_does_not_enable_google_implicitly()
 }
 
 #[test]
+fn b12_fallback_requires_nonempty_order_and_preserves_copy_permissions() {
+    for selection in ["", "order=[]", "provider='google-cloud'"] {
+        invalid(
+            &format!("version=1\n[translation]\n{selection}\nallow_fallback=true"),
+            "allow_fallback",
+        );
+    }
+    let original = parse(&format!(
+        "version=1\ntranslation.order=['local','google-web']\n{AI}"
+    ));
+    assert!(!original.allows_fallback());
+    let config = parse(&format!(
+        r#"version=1
+selection.copy_enabled=true
+translation.order=['local','google-web']
+translation.allow_fallback=true
+{AI}
+[[apps]]
+path="C:/Editor.exe"
+copy="edit"
+allow_copy_upload=true
+[[apps]]
+path="C:/Other.exe"
+copy="edit"
+"#
+    ));
+    use glosel_core::config::Adapter;
+    assert!(config.allows_fallback());
+    assert_eq!(config.upload_rule_count(), 1);
+    assert!(config.allows_copy_upload("C:/Editor.exe", Adapter::Edit));
+    assert!(!config.allows_copy_upload("C:/Other.exe", Adapter::Edit));
+    assert!(!config.allows_copy_upload("C:/Editor.exe", Adapter::Vscode));
+}
+
+#[test]
 fn b10_legacy_provider_never_enables_saved_services_or_fallbacks() {
     for (name, provider) in [
         ("offline", Provider::Offline),

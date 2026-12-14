@@ -59,9 +59,24 @@ impl Settings {
             .load()?
             .context("未找到 config.toml，可用 --init-config 生成离线模板")?;
         let enabled_services = config.services().count();
-        let pending_services = enabled_services
-            - usize::from(config.provider() != glosel_core::config::Provider::Offline);
-        tracing::info!(provider = ?config.provider(), enabled_services, pending_services, copy_upload_rules = config.upload_rule_count(), "配置校验通过，未连接服务");
+        let pending_services = if config.allows_fallback() {
+            0
+        } else {
+            enabled_services
+                - usize::from(config.provider() != glosel_core::config::Provider::Offline)
+        };
+        tracing::info!(
+            allow_fallback = config.allows_fallback(),
+            enabled_services,
+            pending_services,
+            copy_upload_rules = config.upload_rule_count(),
+            "配置校验通过，未连接服务"
+        );
+        if config.allows_fallback() {
+            tracing::warn!("已授权按顺序运行。允许外发的原文可能提交给多个服务并产生费用");
+        } else {
+            tracing::info!(provider = ?config.provider(), "单服务模式");
+        }
         if pending_services > 0 {
             tracing::warn!("当前仅运行首位 Google 服务，AI 首位时仅查本地词典，未启用自动回退");
         }

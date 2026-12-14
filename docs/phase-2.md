@@ -92,7 +92,7 @@ flowchart TD
 
 **P2-3.3 实施范围**　[兼容翻译引擎](../crates/glosel-engine/src/openai.rs)使用配置的模型和系统提示词，查询文本单独作为用户消息。按 [Chat Completions](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create) 读取单个候选的 `message.content` 或 `delta.content`，按 [SSE 事件边界](https://html.spec.whatwg.org/multipage/server-sent-events.html)拼接跨包数据。流式片段暂供显示，收到完整的 `[DONE]` 事件且译文非空才可成功。兼容省略 `finish_reason` 的服务，若提供该字段，最终须为 `stop`。拒答、截断、工具调用和错误响应不作为译文。常驻调度、弹窗来源与缓存隔离留给 P2-3.4、P2-3.5。
 
-在设置界面交付前，通过已校验配置和独立测试入口提供 Base URL、模型、系统提示词、流式开关、凭据引用、启用顺序和连接测试。用户主动测试时只发固定公开样例，提示目标服务及可能费用。Google 网页仍是唯一免密钥在线翻译选项。Cloud 和每个兼容服务分别使用个人密钥，切换端点时不得把旧凭据自动送往新地址。
+**P2-3.4 实施范围**　[常驻装配](../crates/glosel/src/startup/routing.rs)要求非空 `translation.order` 和显式的 `allow_fallback = true`。默认关闭，旧配置保持原行为。开启后可在 AI 服务间或 AI 与 Google 间按顺序转交。Google 网页与 Cloud 不得在同一次查询中先后调用。受限复制仍需单独授权。用户主动测试只发固定公开样例，提示目标服务及可能费用。Google 网页仍是唯一免密钥在线翻译选项。Cloud 和每个兼容服务分别使用个人密钥，切换端点时不得把旧凭据自动送往新地址。
 
 | 条件 | 本轮处理 |
 | --- | --- |

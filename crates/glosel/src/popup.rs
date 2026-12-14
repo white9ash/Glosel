@@ -29,6 +29,7 @@ pub(super) enum Source {
     Dictionary,
     CollinsLoopback,
     Google(&'static str),
+    OpenAi(usize),
     Selection,
     Clipboard,
     LocalOnly,
@@ -40,21 +41,38 @@ impl From<&Service> for Source {
             Service::Echo { .. } => Self::Echo,
             Service::Dictionary => Self::Dictionary,
             Service::Google(..) => Self::Google(service.status()),
+            Service::Ordered(candidates, _) => candidates
+                .first()
+                .map(Self::from)
+                .unwrap_or(Self::Selection),
+        }
+    }
+}
+
+impl From<&crate::startup::routing::Candidate> for Source {
+    fn from(engine: &crate::startup::routing::Candidate) -> Self {
+        use crate::startup::routing::Candidate;
+        match engine {
+            Candidate::Google(engine) if engine.is_web() => Self::Google("Google 网页翻译"),
+            Candidate::Google(_) => Self::Google("Google Cloud · BYOK"),
+            Candidate::Ai(position, _) => Self::OpenAi(*position),
         }
     }
 }
 
 impl Source {
-    fn label(self) -> &'static str {
+    fn label(self) -> String {
         match self {
             Self::Echo => "离线原型 · 模拟回显",
             Self::Dictionary => "ECDICT · 本地词典",
             Self::CollinsLoopback => "Collins · 本机模拟",
             Self::Google(label) => label,
+            Self::OpenAi(position) => return format!("AI 翻译 · 服务 {position}"),
             Self::Selection => "取词",
             Self::Clipboard => "剪贴板",
             Self::LocalOnly => "仅本地查询",
         }
+        .to_owned()
     }
 }
 
@@ -206,6 +224,22 @@ impl Popup {
         }
         self.begin(source);
         self.mode = DisplayMode::Failure(message);
+    }
+
+    /// 仅在会话接受切换事件后更新来源，并在同一轮渲染前清空旧片段。
+    pub(super) fn apply_service(
+        &mut self,
+        service: &Service,
+        attempt: Option<glosel_core::AttemptId>,
+        update: Update,
+    ) {
+        if matches!(update, Update::Reset)
+            && let (Service::Ordered(candidates, _), Some(id)) = (service, attempt)
+            && let Some(engine) = candidates.get(id.index())
+        {
+            self.source = Source::from(engine);
+        }
+        self.apply(update);
     }
 
     /// 仅消费会话已核对编号的事件。正文片段可预览，成功结束后才允许选择和复制。

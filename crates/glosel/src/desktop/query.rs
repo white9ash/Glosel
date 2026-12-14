@@ -1,5 +1,5 @@
 //! 显式查询在取词线程按需打开词库。界面核对请求编号后才可提交给已装配的服务。
-use crate::startup::{LaunchPlan, Service};
+use crate::startup::{LaunchPlan, Service, routing::Candidate};
 use anyhow::{Result, bail};
 use glosel_core::{Event, Failure, RequestId, Update};
 use glosel_engine::{Dictionary, Mock};
@@ -38,33 +38,42 @@ pub(super) fn finish_lookup(
         Ok(Lookup::Failed(error)) => Update::End(Err(error)),
         Ok(Lookup::Local(entry)) => Update::Dictionary(entry),
         Ok(Lookup::Text(text)) if text.trim().is_empty() => Update::EmptySelection,
-        Ok(Lookup::Text(text)) => match service {
-            Service::Dictionary => Update::End(Err(Failure::DictionaryMiss)),
-            Service::Google(engine, dictionary) => {
-                let request = dictionary.clone().map(|client| (client, text.clone()));
-                return session.submit_query(
-                    id,
-                    &text,
-                    async move {
-                        let (client, original) = request?;
-                        client.lookup(original).await
-                    },
-                    (vec![engine.clone()], Duration::from_secs(10)),
-                    handle,
-                    events.clone(),
-                );
+        Ok(Lookup::Text(text)) => {
+            let mut online =
+                |engines: Vec<Candidate>, dictionary: &Option<glosel_engine::CollinsLoopback>| {
+                    let request = dictionary.clone().map(|client| (client, text.clone()));
+                    session.submit_query(
+                        id,
+                        &text,
+                        async move {
+                            let (client, original) = request?;
+                            client.lookup(original).await
+                        },
+                        (engines, Duration::from_secs(10)),
+                        handle,
+                        events.clone(),
+                    )
+                };
+            match service {
+                Service::Dictionary => Update::End(Err(Failure::DictionaryMiss)),
+                Service::Google(engine, dictionary) => {
+                    return online(vec![Candidate::Google(engine.clone())], dictionary);
+                }
+                Service::Ordered(candidates, dictionary) => {
+                    return online(candidates.clone(), dictionary);
+                }
+                Service::Echo { .. } => {
+                    return session.submit(
+                        id,
+                        &text,
+                        vec![Mock::echo()],
+                        Duration::from_secs(2),
+                        handle,
+                        events.clone(),
+                    );
+                }
             }
-            Service::Echo { .. } => {
-                return session.submit(
-                    id,
-                    &text,
-                    vec![Mock::echo()],
-                    Duration::from_secs(2),
-                    handle,
-                    events.clone(),
-                );
-            }
-        },
+        }
         Err(SelectionError::Empty | SelectionError::Copy(CopyError::Empty)) => {
             Update::EmptySelection
         }

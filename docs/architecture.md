@@ -59,17 +59,17 @@ P1-6.3 的[弹窗鼠标处理](../crates/glosel-platform/src/desktop/popup/input
 | 请求已取消或过期 | 丢弃迟到结果，不显示错误、不继续回退、不重开弹窗 |
 | 所有可用服务均失败 | 提示本次查询失败，保留用户继续划词的能力 |
 
-[Google 适配器](google-translation.md)由 glosel-engine 封装。`Access::Web` 使用固定域名的 HTTPS GET 请求，不携带凭据。查询串含原文，禁止输出完整 URL 和网络错误对象。`Access::Cloud` 必须持有用户个人密钥，向独立的 Cloud v2 端点提交 JSON。仅 Cloud 模式经 glosel-platform 读取专属 Windows 普通凭据。新增 BYOK 服务使用独立凭据名称，禁止共用认证头。两种模式均在完整解析后提交译文。GPUI 区分取词、等待、译文和失败。当前一次只挂载显式选择的一个服务，不自动改送其他接口。
+[Google 适配器](google-translation.md)由 glosel-engine 封装。`Access::Web` 使用固定域名的 HTTPS GET 请求，不携带凭据。查询串含原文，禁止输出完整 URL 和网络错误对象。`Access::Cloud` 必须持有用户个人密钥，向独立的 Cloud v2 端点提交 JSON。仅 Cloud 模式经 glosel-platform 读取专属 Windows 普通凭据。新增 BYOK 服务使用独立凭据名称，禁止共用认证头。两种模式均在完整解析后提交译文。GPUI 区分取词、等待、译文和失败。显式命令只挂载指定服务。
 
-[多服务配置](../crates/glosel-core/src/config/translation.rs)在配置解析时校验服务定义与启用顺序，复用锁定的跨平台 `url` 解析器规范化端点，不做 DNS 查询。`Config::services()` 提供有序候选，`Config::provider()` 描述当前单服务入口可装配的首项。AI 首位时仅查本地词典，不跳到下一项，复制结果仍受原有外发权限约束。配置文件不保存密钥。
+[多服务配置](../crates/glosel-core/src/config/translation.rs)在配置解析时校验服务定义与启用顺序，复用锁定的跨平台 `url` 解析器规范化端点，不做 DNS 查询。`Config::services()` 提供有序候选，`Config::provider()` 描述当前单服务入口可装配的首项。默认沿用单服务行为，AI 首位时仅查本地词典。[按序装配](../crates/glosel/src/startup/routing.rs)仅在常驻配置明确启用 `translation.allow_fallback` 后运行。按列表顺序读取独立凭据，跳过不可用项。若全部不可用则提示检查配置。复制结果仍受原有外发权限约束。配置文件不保存密钥。
 
 [凭据与服务检查](../crates/glosel/src/desktop/services.rs)在注册托盘和取词前独立运行。Windows 平台层将兼容服务 ID 与规范化 API 根地址共同映射到专用普通凭据名。Google Cloud 仍用原固定名称。命令行按服务 ID 选择，不能传入任意凭据地址或请求内容。[兼容服务探针](../crates/glosel-engine/src/openai.rs)只在用户主动测试时向指定端点发起单次固定样例请求，不使用常驻译文缓存。
 
-兼容服务的 `OpenAi` 实现 `Translator`。每个实例绑定一个端点、模型、提示词、输出模式和专属凭据，禁用环境代理、重定向和自动重试。请求总时限为 9 秒，`Session` 可提前超时或取消。普通翻译响应上限 1 MiB，主动检查仍为 64 KiB。[SSE 解析器](../crates/glosel-engine/src/openai/stream.rs)逐行校验 UTF-8，单行与单事件数据各限 1 MiB，整段流限 8 MiB。译文只通过回调交付，不记录正文或服务端错误详情。当前适配器不缓存、不转交，未加入常驻候选。
+兼容服务的 `OpenAi` 实现 `Translator`。每个实例绑定一个端点、模型、提示词、输出模式和专属凭据，禁用环境代理、重定向和自动重试。请求总时限为 9 秒，`Session` 可提前超时或取消。普通翻译响应上限 1 MiB，主动检查仍为 64 KiB。[SSE 解析器](../crates/glosel-engine/src/openai/stream.rs)逐行校验 UTF-8，单行与单事件数据各限 1 MiB，整段流限 8 MiB。译文只通过回调交付，不记录正文或服务端错误详情。AI 适配器暂不缓存。转交由会话统一控制。
 
 纯词典和两种 Google 常驻模式在取词工作线程按需打开并复用只读 ECDICT 连接。界面核验手动取词的请求 ID、2 秒时限与前台焦点后，才把查询放回同一个容量为 1 的工作队列。查询返回后再核对编号和目标。命中以 `Update::Dictionary` 展示并结束请求。纯词典模式未命中、文件无法打开或查询出错时截止。在线模式未安装可选库或正常未命中才交给所选适配器。Collins 仅支持单独启用的本机回环模拟。
 
-[服务可用性](translation-availability.md)由每个 Google 实例独立维护。同一实例的克隆共用互斥锁，在锁内按缓存、暂停、请求的顺序执行。只记完整成功结果，异常返回后更新等待时间。丢弃 Future 释放锁，无后台唤醒任务。`Session` 只对临时故障检查下一候选，`Google::allows_fallback` 拒绝跨模式转交和直接重用同一实例。现有常驻入口仅提供一个候选。
+[服务可用性](translation-availability.md)由每个 Google 实例独立维护。同一实例的克隆共用互斥锁，在锁内按缓存、暂停、请求的顺序执行。只记完整成功结果，异常返回后更新等待时间。丢弃 Future 释放锁，无后台唤醒任务。`Session` 只对临时故障检查下一候选，`Google::allows_fallback` 拒绝跨模式转交和直接重用同一实例。弹窗按尝试下标找到对应服务，切换时重置正文、复制状态和来源。AI 标签仅显示原配置位置。
 
 流式事件携带请求 ID 和候选下标 `AttemptId`。取词和词典事件不带尝试编号。只有更靠后的 `Reset` 能切换来源，切换后拒绝旧片段、语言和结束事件。每次尝试独立计时，收到片段不续期。仅超时、断流、网络错误和临时不可用允许回退。遇到重复候选或任何已尝试服务禁止转交时停止，防止借中间服务越过限制。界面接收本轮首个有效结束事件后封存结果。关闭或替换请求时取消整个任务，结果接收端关闭时停止等待引擎。
 

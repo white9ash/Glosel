@@ -115,6 +115,9 @@ pub enum ConfigError {
     /// 新旧两种服务选择方式不能同时指定。
     #[error("translation.provider 和 translation.order 只能设置一项")]
     TranslationConflict,
+    /// 转交授权必须绑定明确的启用列表。
+    #[error("translation.allow_fallback = true 需要非空的 translation.order")]
+    FallbackOrder,
     /// 顺序中只允许已定义的服务或内置的 Google 服务。
     #[error("translation.order 第 {0} 项没有对应的服务，请检查名称，纯离线请使用空列表")]
     UnknownService(usize),
@@ -246,7 +249,12 @@ impl Config {
         self.file.translation.services()
     }
 
-    /// 当前单服务运行时只装配首项。尚未接入的 AI 首项保持本地，禁止越过它转交原文。
+    /// 仅在用户显式授权时，常驻入口才按完整顺序装配服务。
+    pub fn allows_fallback(&self) -> bool {
+        self.file.translation.allow_fallback
+    }
+
+    /// 保留旧版单服务入口的权限。多服务入口另行检查转交授权和候选列表。
     pub fn provider(&self) -> Provider {
         match self.services().next() {
             Some(TranslationService::GoogleWeb) => Provider::GoogleWeb,
@@ -275,13 +283,16 @@ impl Config {
         }
         // VS Code Insiders 未联测。Edit 还须在平台层核验原生控件、选区及写入窗口。
         // Edge PDF 只有可复核范围的结果才可作为 EdgePdf 传入。
-        match (self.provider(), source) {
-            (Provider::GoogleWeb | Provider::GoogleCloud, Adapter::Vscode) => path
+        if !self.allows_fallback() && self.provider() == Provider::Offline {
+            return false;
+        }
+        match source {
+            Adapter::Vscode => path
                 .rsplit(['/', '\\'])
                 .next()
                 .is_some_and(|exe| exe.eq_ignore_ascii_case("Code.exe")),
-            (Provider::GoogleWeb | Provider::GoogleCloud, Adapter::Edit | Adapter::EdgePdf) => true,
-            _ => false,
+            Adapter::Edit | Adapter::EdgePdf => true,
+            Adapter::Off => false,
         }
     }
 

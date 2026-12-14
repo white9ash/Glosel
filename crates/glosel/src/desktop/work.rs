@@ -123,7 +123,8 @@ fn execute<T>(
         }
         // 图标和热键的 UIA 结果共用所选服务。复制结果仍需独立授权。
         let restricted = plan.copy_local_only(path, selection.source);
-        let local = restricted || plan.service == Some(Provider::Offline);
+        let local = restricted
+            || (plan.service == Some(Provider::Offline) && plan.ordered_config().is_none());
         let result = query(std::mem::take(&mut selection.text), local);
         let access = if local || plan.service.is_none() {
             Access::LocalOnly
