@@ -25,6 +25,45 @@ pub fn config_dir() -> io::Result<PathBuf> {
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "无法定位 %APPDATA%"))
 }
 
+fn startup_command(path: &Path) -> io::Result<String> {
+    let value = path
+        .to_str()
+        .filter(|s| path.is_absolute() && !s.contains(['"', '\0']))
+        .ok_or(io::ErrorKind::InvalidInput)?;
+    let command = format!("\"{value}\"");
+    if command.encode_utf16().count() > 260 {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    Ok(command)
+}
+
+/// 首次引导中用户明确保留勾选并保存后调用。只注册当前程序，遇到同名不同值时保留原项。
+pub fn enable_autostart() -> io::Result<()> {
+    let command = startup_command(&env::current_exe()?)?;
+    let key = windows_registry::CURRENT_USER
+        .create(r"Software\Microsoft\Windows\CurrentVersion\Run")
+        .map_err(|_| io::ErrorKind::PermissionDenied)?;
+    match key.get_string("Glosel") {
+        Ok(current) if current == command => Ok(()),
+        Ok(_) => Err(io::ErrorKind::AlreadyExists.into()),
+        // 只有确定值不存在才新增。类型不符或无读取权限不能覆盖原值。
+        Err(err) if err.code().0 == 0x80070002_u32 as i32 => key
+            .set_string("Glosel", command)
+            .map_err(|_| io::ErrorKind::PermissionDenied.into()),
+        Err(_) => Err(io::ErrorKind::PermissionDenied.into()),
+    }
+}
+
+#[test]
+fn startup_command_quotes_only_the_executable_without_registering() {
+    assert_eq!(
+        startup_command(Path::new(r"C:\Program Files\Glosel\glosel.exe")).unwrap(),
+        r#""C:\Program Files\Glosel\glosel.exe""#
+    );
+    assert!(startup_command(Path::new("glosel.exe")).is_err());
+    assert!(startup_command(Path::new(r#"C:\app.exe" --other"#)).is_err());
+}
+
 fn wide(path: &Path) -> io::Result<Vec<u16>> {
     let mut value: Vec<_> = path.as_os_str().encode_wide().collect();
     if value.contains(&0) {

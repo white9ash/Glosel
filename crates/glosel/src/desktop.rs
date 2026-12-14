@@ -16,6 +16,7 @@ mod popup_check;
 mod query;
 mod services;
 mod updates;
+mod welcome;
 mod work;
 use glosel_core::interaction::{Action, Anchor, Input, READ_LIMIT};
 use glosel_core::{Event, Failure, RequestId, Update};
@@ -181,12 +182,40 @@ pub fn run() -> Result<()> {
     let _instance = Instance::acquire()
         .context("无法检查 Glosel 实例")?
         .context("Glosel 已在当前会话运行，请查看托盘")?;
-    let config = Settings::standard()?.load()?;
-    if matches!(mode, RunMode::Resident) && config.is_none() {
-        tracing::info!(
-            r"未找到 %APPDATA%\Glosel\config.toml，使用本地回显。可用 --init-config 生成离线模板"
-        );
+    let settings = Settings::standard()?;
+    let config = settings.load()?;
+    let first = welcome::needed(&mode, config.as_ref());
+    let (started, result) = std::sync::mpsc::channel();
+    gpui_platform::application()
+        .with_quit_mode(QuitMode::Explicit)
+        .run(move |cx| {
+            let start = move |cx: &mut App, config| {
+                let session = start_session(cx, mode, config, startup, profiling);
+                if session.is_err() {
+                    cx.quit();
+                }
+                let _ = started.send(session);
+            };
+            if first {
+                welcome::show(cx, settings, start);
+            } else {
+                start(cx, config);
+            }
+        });
+    // 用户关闭首次引导时尚未创建托盘、工作线程或监听器。
+    if let Ok(session) = result.try_recv() {
+        session?();
     }
+    Ok(())
+}
+
+fn start_session(
+    cx: &mut App,
+    mode: RunMode,
+    config: Option<glosel_core::config::Config>,
+    startup: Instant,
+    profiling: bool,
+) -> Result<impl FnOnce() + use<>> {
     if matches!(mode, RunMode::Resident)
         && let Some(config) = &config
     {
@@ -281,8 +310,7 @@ pub fn run() -> Result<()> {
             return Err(err.into());
         }
     };
-    let app = gpui_platform::application().with_quit_mode(QuitMode::Explicit);
-    app.run(move |cx| {
+    cx.defer(move |cx| {
         cx.set_global(favorites);
         let close_tx = tx.clone();
         let interactive = matches!(mode, RunMode::CheckWindow);
@@ -552,11 +580,12 @@ pub fn run() -> Result<()> {
             cx.update(|cx| cx.quit());
         }).detach();
     });
-    stop.close();
-    let _ = network.join();
-    // 复制发出后即使退出也应给工作线程机会完成条件恢复。
-    let _ = worker.join();
-    Ok(())
+    Ok(move || {
+        stop.close();
+        let _ = network.join();
+        // 复制发出后即使退出也应给工作线程机会完成条件恢复。
+        let _ = worker.join();
+    })
 }
 
 // 收起或改选时清空上次的文本、鼠标选区、复制提示和滚动位置。

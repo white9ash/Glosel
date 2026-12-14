@@ -222,21 +222,15 @@ fn a01_desktop() {
     drop(instance);
     let (tx, _rx) = async_channel::unbounded();
     let tray = Tray::launch(tx, "临时占用热键").unwrap();
-    let conflict = profile.run().output().unwrap();
+    let conflict = profile.run().arg("--dictionary").output().unwrap();
     assert!(!conflict.status.success());
     assert!(String::from_utf8_lossy(&conflict.stderr).contains("Alt + Q 注册失败"));
     drop(tray);
     assert!(Instance::acquire().unwrap().is_some());
-    eprintln!("第一轮请核对托盘“本地回显”，按 Alt+Q 测试公开选区，Esc 收起，右击托盘退出。");
-    assert!(profile.run().status().unwrap().success());
-    assert!(
-        profile
-            .run()
-            .arg("--init-config")
-            .status()
-            .unwrap()
-            .success()
+    eprintln!(
+        "第一轮请选择仅本地词典、跳过安装、关闭登录启动后保存。按 Alt+Q 测试公开选区，Esc 收起，右击托盘退出。"
     );
+    assert!(profile.run().status().unwrap().success());
     let path = profile.path().join("Glosel/config.toml");
     let template = fs::read(&path).unwrap();
     let invalid = "version=1\nunknown='PRIVATE'";

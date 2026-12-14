@@ -15,6 +15,8 @@ async-channel.workspace = true
 tracing.workspace = true
 
 [target.'cfg(windows)'.dependencies]
+# 首次引导经用户确认后写入当前用户的登录启动项，复用已锁定的安全封装。
+windows-registry = "0.6"
 # 复用已锁定的 SHA-256，按服务标识和规范化端点生成固定长度的 Windows 凭据名。
 sha2 = "0.11"
 windows = { version = "0.62", features = [

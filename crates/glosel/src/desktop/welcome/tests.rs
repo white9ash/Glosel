@@ -1,0 +1,189 @@
+//! 只向临时目录写入，注册和凭据检查均由替身计数。
+use super::{Choices, Provider, RunMode, Settings, needed};
+use crate::{desktop::dictionary_update, sandbox::Sandbox};
+use glosel_core::config::{Adapter, Trigger};
+use glosel_engine::package::Release;
+use std::{fs, io};
+
+#[test]
+fn b17_first_run_skip_and_restart_without_registration() {
+    for provider in [
+        Provider::Offline,
+        Provider::GoogleWeb,
+        Provider::GoogleCloud,
+    ] {
+        let dir = Sandbox::new();
+        let store = Settings::isolated(dir.path());
+        assert!(needed(&RunMode::Resident, store.load().unwrap().as_ref()));
+        for mode in [
+            RunMode::Demo,
+            RunMode::Service(provider),
+            RunMode::CheckConfig,
+            RunMode::OpenVocabulary,
+        ] {
+            assert!(!needed(&mode, None));
+        }
+        let choices = Choices {
+            provider,
+            autostart: false,
+            ..Default::default()
+        };
+        let mut calls = 0;
+        let done = choices
+            .finish(
+                &store,
+                || {
+                    calls += 1;
+                    Ok(())
+                },
+                |_| panic!(),
+                || panic!(),
+            )
+            .unwrap();
+        assert!(!done.registration_failed);
+        assert_eq!(calls, usize::from(provider == Provider::GoogleCloud));
+        assert_eq!(done.config.provider(), provider);
+        assert_eq!(done.config.upload_rule_count(), 0);
+        let reload = store.load().unwrap().unwrap();
+        assert!(!needed(&RunMode::Resident, Some(&reload)));
+        assert!(reload == done.config);
+        assert!(!dir.path().join("dictionaries").exists());
+        assert!(!dir.path().join("vocabulary.sqlite").exists());
+    }
+}
+
+#[test]
+fn b17_upgrade_and_invalid_profiles_never_trigger_setup() {
+    let dir = Sandbox::new();
+    let store = Settings::isolated(dir.path());
+    let path = dir.path().join("config.toml");
+    let original = r#"version=1
+translation.provider="google-web"
+selection.copy_enabled=true
+[[apps]]
+path="C:/test/private.exe"
+selection="deny"
+[[apps]]
+path="C:/test/code.exe"
+copy="vscode"
+"#;
+    fs::write(&path, original).unwrap();
+    let config = store.load().unwrap().unwrap();
+    assert!(!needed(&RunMode::Resident, Some(&config)));
+    assert_eq!(config.provider(), Provider::GoogleWeb);
+    assert!(
+        config
+            .access(Trigger::Hotkey, Some("C:/test/private.exe"))
+            .is_none()
+    );
+    let access = config
+        .access(Trigger::Hotkey, Some("C:/test/code.exe"))
+        .unwrap();
+    assert_eq!(access.copy, Adapter::Vscode);
+    assert!(!access.allow_copy_upload);
+    for text in [original, "version=1\ninvalid='PRIVATE'"] {
+        fs::write(&path, text).unwrap();
+        let result = Choices::default().finish(&store, || panic!(), |_| panic!(), || panic!());
+        assert!(result.is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), text);
+    }
+    assert!(store.load().is_err());
+}
+
+#[test]
+fn b17_install_local_package_and_handle_registration_failure() {
+    let dir = Sandbox::new();
+    let source = Sandbox::new();
+    let db = source.path().join("ecdict-p03.sqlite");
+    rusqlite::Connection::open(&db)
+        .unwrap()
+        .execute_batch(
+            "CREATE TABLE entries(word TEXT PRIMARY KEY COLLATE NOCASE, translation TEXT);
+         CREATE TABLE forms(form TEXT PRIMARY KEY, lemma TEXT);
+         INSERT INTO entries VALUES ('bilingual','双语的'),('action','行动');
+         INSERT INTO forms VALUES ('actioned','action');",
+        )
+        .unwrap();
+    let release = Release::for_database(1, &db).unwrap();
+    fs::write(source.path().join("manifest.json"), release.encode()).unwrap();
+    let store = Settings::isolated(dir.path());
+    let choices = Choices {
+        package: Some(source.path().to_owned()),
+        ..Choices::default()
+    };
+    let destination = dir.path().join("dictionaries");
+    assert!(choices.autostart);
+    let done = choices
+        .finish(
+            &store,
+            || panic!(),
+            |location| {
+                tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()?
+                    .block_on(dictionary_update::run_at(
+                        location,
+                        false,
+                        destination.clone(),
+                    ))
+            },
+            || {
+                assert!(store.load().unwrap().is_some());
+                Err(io::ErrorKind::PermissionDenied.into())
+            },
+        )
+        .unwrap();
+    assert!(done.registration_failed);
+    assert_eq!(done.config.provider(), Provider::Offline);
+    release
+        .verify(&destination.join(release.filename()))
+        .unwrap();
+    assert!(destination.join("active.json").exists());
+    assert!(!needed(&RunMode::Resident, store.load().unwrap().as_ref()));
+}
+
+#[test]
+fn b17_failed_setup_does_not_register_or_overwrite_concurrent_configuration() {
+    let dir = Sandbox::new();
+    let store = Settings::isolated(dir.path());
+    let choices = Choices {
+        provider: Provider::GoogleCloud,
+        package: Some(dir.path().to_owned()),
+        ..Choices::default()
+    };
+    assert!(
+        choices
+            .finish(
+                &store,
+                || anyhow::bail!("缺少凭据"),
+                |_| panic!(),
+                || panic!()
+            )
+            .is_err()
+    );
+    assert!(
+        choices
+            .finish(
+                &store,
+                || Ok(()),
+                |_| anyhow::bail!("词库无效"),
+                || panic!()
+            )
+            .is_err()
+    );
+    assert!(store.load().unwrap().is_none());
+    assert!(
+        choices
+            .finish(
+                &store,
+                || Ok(()),
+                |_| {
+                    store.initialize()?;
+                    Ok(())
+                },
+                || panic!()
+            )
+            .is_err()
+    );
+    assert_eq!(store.load().unwrap().unwrap().provider(), Provider::Offline);
+}

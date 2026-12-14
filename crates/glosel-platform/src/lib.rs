@@ -14,7 +14,7 @@ pub mod speech;
 #[cfg(windows)]
 mod startup;
 #[cfg(windows)]
-pub use startup::{Instance, config_dir, open_config_dir, publish_config};
+pub use startup::{Instance, config_dir, enable_autostart, open_config_dir, publish_config};
 #[cfg(windows)]
 mod timing;
 #[cfg(windows)]

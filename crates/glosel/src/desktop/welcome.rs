@@ -1,0 +1,359 @@
+//! 首次引导只在无参启动且配置确实不存在时显示。完成前不安装托盘和取词监听。
+use crate::{settings::Settings, startup::RunMode};
+use anyhow::{Context as _, Result};
+use glosel_core::config::{Config, Provider};
+use gpui::{prelude::*, *};
+use std::{io, path::PathBuf, sync::Arc};
+#[cfg(test)]
+mod tests;
+
+pub(super) fn needed(mode: &RunMode, config: Option<&Config>) -> bool {
+    matches!(mode, RunMode::Resident) && config.is_none()
+}
+
+#[derive(Clone)]
+struct Choices {
+    provider: Provider,
+    package: Option<PathBuf>,
+    autostart: bool,
+}
+
+impl Default for Choices {
+    fn default() -> Self {
+        Self {
+            provider: Provider::Offline,
+            package: None,
+            autostart: true,
+        }
+    }
+}
+
+struct Completed {
+    config: Config,
+    registration_failed: bool,
+}
+
+impl Choices {
+    fn finish(
+        &self,
+        settings: &Settings,
+        check_cloud: impl FnOnce() -> Result<()>,
+        install: impl FnOnce(&str) -> Result<()>,
+        register: impl FnOnce() -> io::Result<()>,
+    ) -> Result<Completed> {
+        anyhow::ensure!(settings.load()?.is_none(), "配置已存在，请关闭引导后重启");
+        if self.provider == Provider::GoogleCloud {
+            check_cloud()?;
+        }
+        if let Some(path) = &self.package {
+            install(path.to_str().context("词库目录编码无效")?)
+                .context("词库安装失败，请检查数据包或选择跳过")?;
+        }
+        // 原子创建也能拒绝检查之后才出现的配置。只有保存成功后才允许注册。
+        let config = settings.create_profile(self.provider)?;
+        let registration_failed = self.autostart && register().is_err();
+        Ok(Completed {
+            config,
+            registration_failed,
+        })
+    }
+}
+
+struct Welcome {
+    settings: Arc<Settings>,
+    choices: Choices,
+    busy: bool,
+    error: Option<String>,
+    saved: Option<Config>,
+    done: Option<tokio::sync::oneshot::Sender<Config>>,
+}
+
+pub(super) fn show(
+    cx: &mut App,
+    settings: Settings,
+    start: impl FnOnce(&mut App, Option<Config>) + 'static,
+) {
+    let (done, ready) = tokio::sync::oneshot::channel();
+    let bounds = Bounds::centered(None, size(px(620.), px(560.)), cx);
+    let opening = cx.open_window(
+        WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            window_min_size: Some(size(px(510.), px(415.))),
+            ..Default::default()
+        },
+        move |window, cx| {
+            window.set_window_title("开始使用 Glosel");
+            window.on_window_should_close(cx, |window, cx| {
+                !window
+                    .root::<Welcome>()
+                    .flatten()
+                    .is_some_and(|entity| entity.read(cx).busy)
+            });
+            cx.new(|_| Welcome {
+                settings: Arc::new(settings),
+                choices: Choices::default(),
+                busy: false,
+                error: None,
+                saved: None,
+                done: Some(done),
+            })
+        },
+    );
+    cx.spawn(async move |cx| {
+        let Ok(window) = opening.await else {
+            tracing::error!("无法打开首次引导");
+            cx.update(|cx| cx.quit());
+            return;
+        };
+        match ready.await {
+            Ok(config) => {
+                let _ = window.update(cx, |_, window, _| window.remove_window());
+                cx.update(|cx| start(cx, Some(config)));
+            }
+            Err(_) => cx.update(|cx| cx.quit()),
+        }
+    })
+    .detach();
+    cx.activate(true);
+}
+
+impl Welcome {
+    fn select_package(&mut self, cx: &mut Context<Self>) {
+        if self.busy || self.saved.is_some() {
+            return;
+        }
+        let dialog = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some("选择包含 manifest.json 的 ECDICT 包目录".into()),
+        });
+        self.busy = true;
+        cx.spawn(async move |this, cx| {
+            let selected = dialog.await;
+            let _ = this.update(cx, |this, cx| {
+                this.busy = false;
+                match selected {
+                    Ok(Ok(Some(mut paths))) => {
+                        this.choices.package = paths.pop();
+                        this.error = None;
+                    }
+                    Ok(Ok(None)) => {}
+                    _ => this.error = Some("无法选择词库目录".into()),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn enter(&mut self, config: Config) {
+        if let Some(tx) = self.done.take() {
+            self.busy = true;
+            let _ = tx.send(config);
+        }
+    }
+
+    fn save(&mut self, cx: &mut Context<Self>) {
+        if self.busy {
+            return;
+        }
+        if let Some(config) = self.saved.take() {
+            self.enter(config);
+            return;
+        }
+        let settings = self.settings.clone();
+        let choices = self.choices.clone();
+        self.busy = true;
+        self.error = None;
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_spawn(async move {
+                    choices.finish(
+                        &settings,
+                        || {
+                            let key = glosel_platform::google_api_key()
+                                .context("请先在 Windows 凭据管理器添加 Google Cloud 凭据")?;
+                            glosel_engine::Google::new(&key)
+                                .context("请检查 Google Cloud 凭据格式")?;
+                            Ok(())
+                        },
+                        |path| {
+                            tokio::runtime::Builder::new_current_thread()
+                                .enable_all()
+                                .build()?
+                                .block_on(super::dictionary_update::run(path, false))
+                        },
+                        glosel_platform::enable_autostart,
+                    )
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.busy = false;
+                match result {
+                    Err(error) => this.error = Some(error.to_string()),
+                    Ok(completed) if completed.registration_failed => {
+                        this.saved = Some(completed.config);
+                        this.error = Some(
+                            "配置已保存，无法注册登录启动项。请检查权限或已有同名启动项。".into(),
+                        );
+                    }
+                    Ok(completed) => this.enter(completed.config),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+}
+
+fn control(id: &'static str, label: &'static str, active: bool) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex_none()
+        .cursor_pointer()
+        .px_3()
+        .py_2()
+        .rounded_md()
+        .text_sm()
+        .bg(rgb(if active { 0x106b58 } else { 0xe0efe9 }))
+        .text_color(rgb(if active { 0xffffff } else { 0x16594d }))
+        .hover(|s| s.opacity(0.85))
+        .child(label)
+}
+
+impl Render for Welcome {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let provider = self.choices.provider;
+        let detail = match provider {
+            Provider::Offline => "仅查本地英语单词与短语，不联网。未安装词库时会提示安装。",
+            Provider::GoogleWeb => {
+                "本地未命中或未安装词库时，点击「译」或按 Alt + Q 可能将原文放入 Google 网页请求 URL。"
+            }
+            Provider::GoogleCloud => {
+                "本地未命中或未安装词库时，允许将原文发给 Google Cloud，可能计费。请先添加 Windows 普通凭据 Glosel/GoogleTranslation/v2。"
+            }
+        };
+        let locked = self.busy || self.saved.is_some();
+        let providers = div().flex().flex_wrap().gap_2().children(
+            [
+                (Provider::Offline, "local", "仅本地词典"),
+                (Provider::GoogleWeb, "web", "Google 网页翻译"),
+                (Provider::GoogleCloud, "cloud", "Google Cloud"),
+            ]
+            .into_iter()
+            .map(|(option, key, label)| {
+                control(key, label, provider == option).on_click(cx.listener(
+                    move |this, _, _, cx| {
+                        if !this.busy && this.saved.is_none() {
+                            this.choices.provider = option;
+                            this.error = None;
+                            cx.notify();
+                        }
+                    },
+                ))
+            }),
+        );
+        let selected = self.choices.package.is_some();
+        let save_label = if self.busy {
+            "处理中…"
+        } else if self.saved.is_some() {
+            "进入托盘"
+        } else {
+            "保存并进入托盘"
+        };
+        let login_label = if self.choices.autostart {
+            "✓ 登录 Windows 时自动启动"
+        } else {
+            "登录 Windows 时不自动启动"
+        };
+        let body = div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .p_6()
+            .child(
+                div()
+                    .text_2xl()
+                    .font_weight(FontWeight::BOLD)
+                    .child("开始使用 Glosel"),
+            )
+            .child("选中英文后，点击「译」或按 Alt + Q。仅划词不会提交查询，模拟复制默认关闭。")
+            .child(div().font_weight(FontWeight::BOLD).child("选择查询服务"))
+            .child(providers.opacity(if locked { 0.65 } else { 1. }))
+            .child(div().text_color(rgb(0x4e655e)).child(detail))
+            .child(
+                div()
+                    .font_weight(FontWeight::BOLD)
+                    .child("本机 ECDICT 词库"),
+            )
+            .child(
+                div()
+                    .flex()
+                    .gap_2()
+                    .child(control("skip", "跳过安装", !selected).on_click(cx.listener(
+                        |this, _, _, cx| {
+                            if !this.busy && this.saved.is_none() {
+                                this.choices.package = None;
+                                this.error = None;
+                                cx.notify();
+                            }
+                        },
+                    )))
+                    .child(
+                        control(
+                            "package",
+                            if selected {
+                                "重新选择目录"
+                            } else {
+                                "选择本地包目录"
+                            },
+                            selected,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| this.select_package(cx))),
+                    ),
+            )
+            .child(
+                div().text_color(rgb(0x4e655e)).child(
+                    self.choices
+                        .package
+                        .as_ref()
+                        .map(|path| format!("保存时校验并安装 {}", path.display()))
+                        .unwrap_or_else(|| {
+                            "可以稍后安装。跳过不会移除已有词库，也不影响在线服务。".into()
+                        }),
+                ),
+            )
+            .child(
+                control("autostart", login_label, self.choices.autostart).on_click(cx.listener(
+                    |this, _, _, cx| {
+                        if !this.busy && this.saved.is_none() {
+                            this.choices.autostart = !this.choices.autostart;
+                            cx.notify();
+                        }
+                    },
+                )),
+            )
+            .when_some(self.error.clone(), |body, error| {
+                body.child(div().text_color(rgb(0x9e3c27)).child(error))
+            })
+            .child(
+                div().flex().justify_end().child(
+                    control("save", save_label, true)
+                        .on_click(cx.listener(|this, _, _, cx| this.save(cx))),
+                ),
+            );
+        div()
+            .id("welcome")
+            .size_full()
+            .overflow_y_scroll()
+            .bg(rgb(0xf6faf8))
+            .font_family("Microsoft YaHei UI")
+            .text_color(rgb(0x19342f))
+            .text_sm()
+            .line_height(px(23.))
+            .child(body)
+    }
+}

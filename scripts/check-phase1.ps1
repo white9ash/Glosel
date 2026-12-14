@@ -89,6 +89,9 @@ $required = [ordered]@{
     '生词本坏记录和版本检查' = 'b16_invalid_records_are_counted_and_unreadable_files_are_atomic'
     '生词本文件保护和事务回滚' = 'b16_commands_keep_existing_files_and_roll_back_failed_import'
     '生词本收藏到重建检索' = 'b14_to_b16_collect_reopen_export_clear_restore_and_search'
+    '首次引导跳过安装与重启' = 'desktop::welcome::tests::b17_first_run_skip_and_restart_without_registration'
+    '升级与损坏配置保护' = 'desktop::welcome::tests::b17_upgrade_and_invalid_profiles_never_trigger_setup'
+    '引导安装本地词库' = 'desktop::welcome::tests::b17_install_local_package_and_handle_registration_failure'
 }
 
 $offline = $env:CARGO_NET_OFFLINE

@@ -36,8 +36,11 @@ fn active_path(dir: &Path) -> Result<Option<PathBuf>> {
 }
 
 pub(super) async fn run(location: &str, check: bool) -> Result<()> {
+    run_at(location, check, directory()?).await
+}
+
+pub(super) async fn run_at(location: &str, check: bool, dir: PathBuf) -> Result<()> {
     let source = PackageSource::new(location)?;
-    let dir = directory()?;
     let release = source.check().await?;
     if check {
         let active = current(&dir)?.map_or(0, |r| r.version());

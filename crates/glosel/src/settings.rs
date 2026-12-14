@@ -15,6 +15,11 @@ const LOCATION: &str = r"%APPDATA%\Glosel\config.toml";
 pub struct Settings(PathBuf);
 
 impl Settings {
+    #[cfg(test)]
+    pub(crate) fn isolated(dir: &std::path::Path) -> Self {
+        Self(dir.to_owned())
+    }
+
     pub fn standard() -> Result<Self> {
         Ok(Self(glosel_platform::config_dir()?))
     }
@@ -52,6 +57,25 @@ impl Settings {
         self.save(TEMPLATE, false)?;
         tracing::info!("已生成离线模板 {LOCATION}，重启后生效");
         Ok(())
+    }
+
+    /// 引导只创建新配置。有效的配置文件本身即完成标记，升级无需改写。
+    pub(crate) fn create_profile(&self, provider: glosel_core::config::Provider) -> Result<Config> {
+        use glosel_core::config::Provider;
+        let name = match provider {
+            Provider::Offline => "offline",
+            Provider::GoogleWeb => "google-web",
+            Provider::GoogleCloud => "google-cloud",
+        };
+        let text = TEMPLATE.replacen(
+            "provider = \"offline\"",
+            &format!("provider = \"{name}\""),
+            1,
+        );
+        let config = Config::parse(&text)?;
+        anyhow::ensure!(config.provider() == provider, "初始服务配置不匹配");
+        self.save(&text, false)?;
+        Ok(config)
     }
 
     pub fn check(&self) -> Result<()> {
