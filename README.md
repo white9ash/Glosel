@@ -80,6 +80,7 @@ stream = true
 
 - 开启后，仅在用户触发查询且本地词典缺失或未命中时按顺序使用可用服务。缺少凭据的服务会被跳过。以上示例开启后，若本机 AI 没有凭据，原文可直接发到 Google 网页接口。网页请求 URL 含原文，个人密钥服务可能计费。受限复制仍需单独匹配应用和 `allow_copy_upload` 授权。
 - 遇到超时、断流、网络故障或服务暂时不可用时才尝试下一项，每项最多一次。权限、配额、限流、暂停、无效输入或坏响应会停止本轮。Google 网页与 Cloud 不能在同一轮互转，遇到受限候选即停止。切换时清空前一项的片段，完整成功后才能复制。
+- 流式正文到达后，标题栏显示来源和“翻译中…”。按 Esc、切换窗口或重新划词会取消旧查询。AI 服务各自保留最多 32 条完整译文，原文和译文合计超过 32 KiB 时仍显示全文，但不缓存。缓存只在当前实例内生效，退出即清空。命中备用服务缓存前，仍会先尝试排在它前面的服务。
 
 - `order = []` 表示纯离线。只定义服务不会启用它，未列入顺序的服务保留配置。禁止重复名称、未定义引用和混用 `provider` 与 `order`。
 - 每个兼容服务单独写一段 `[[translation.openai]]`。必填 `id`、`base_url` 和 `model`。标识使用小写英文字母、数字、短横线或下划线，避开三个内置名称。模型名不能含空白。省略 `system_prompt` 时使用示例中的中文提示词，省略 `stream` 时默认关闭。
@@ -163,7 +164,7 @@ $db = Get-Item -LiteralPath .\ecdict-p03.sqlite
 | Google Translate 网页接口，免密钥 | `.\target\release\glosel.exe --google-web` | `.\target\release\glosel.exe --check-google-web` |
 | [Google Cloud Basic v2](https://cloud.google.com/translate)，BYOK，可能计费 | `.\target\release\glosel.exe --google` | `.\target\release\glosel.exe --check-google` |
 
-两种在线模式均优先使用本地词典命中结果和各自的内存缓存，未安装词库时可能直接联网。网页模式参考 Zotero PDF Translate 的默认 Google 服务。**网页请求使用 GET，选区原文会进入 URL**，请勿选中敏感内容。本机已通过英、日整句桌面验证，仍可能出现 HTTP 429。Cloud 需先完成[个人密钥配置](docs/google-translation.md)。其他在线引擎仍在规划中。
+两种在线模式均优先使用本地词典命中结果和各自的内存缓存，未安装词库时可能直接联网。网页模式参考 Zotero PDF Translate 的默认 Google 服务。**网页请求使用 GET，选区原文会进入 URL**，请勿选中敏感内容。本机已通过英、日整句桌面验证，仍可能出现 HTTP 429。Cloud 需先完成[个人密钥配置](docs/google-translation.md)。AI 服务的启用方式见[多服务配置](#多服务配置)。
 
 ### 离线取词实验
 

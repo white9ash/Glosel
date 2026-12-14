@@ -3,7 +3,7 @@ use super::*;
 use crate::{
     desktop::{
         finish_lookup,
-        loopback::{Endpoints, Sample},
+        loopback::{Endpoints, Sample, routing},
     },
     popup::{Popup, Source},
     sandbox::Sandbox,
@@ -19,6 +19,7 @@ use tokio::{
 };
 
 mod collins;
+mod streaming;
 mod submission;
 
 const FILE: &str = "ecdict-p03.sqlite";
@@ -67,7 +68,10 @@ impl<'a> Queries<'a> {
         resolve: &'a dyn Fn(String, bool) -> Lookup,
     ) -> Self {
         let (tx, jobs) = async_channel::bounded(1);
-        let service = servers.assemble(plan, || Ok("fixture".into())).unwrap();
+        let service = match plan.ordered_config() {
+            Some(config) => routing::assemble(config, servers),
+            None => servers.assemble(plan, || Ok("fixture".into())).unwrap(),
+        };
         Self {
             popup: Popup::default(),
             plan,
@@ -136,6 +140,7 @@ impl<'a> Queries<'a> {
     // 和桌面循环一样，事件必须先通过会话编号检查才可改动复用的结果窗。
     fn consume(&mut self, event: Event, expected: Option<Update>) {
         let id = event.0;
+        let attempt = event.attempt();
         let update = self.flow.session.take_update(event);
         assert_eq!(update, expected);
         if let Some(update) = update {
@@ -144,7 +149,7 @@ impl<'a> Queries<'a> {
                 Update::End(result) => Some(*result),
                 _ => None,
             };
-            self.popup.apply(update);
+            self.popup.apply_service(&self.service, attempt, update);
             match end {
                 Some(Err(error)) => self.popup.assert_failure(error),
                 Some(Ok(())) => {}

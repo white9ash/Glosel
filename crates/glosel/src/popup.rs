@@ -281,6 +281,8 @@ impl Popup {
                     && !self.text.trim().is_empty()
                 {
                     self.mode = DisplayMode::Ready(kind);
+                    // 仅在同一查询回退期间保留原文。成功后只有可朗读的结果需要它。
+                    let original = self.original.take();
                     self.speech = self.id.and_then(|id| match kind {
                         BodyKind::Entry(_) => {
                             Offer::dictionary(id, self.entry.as_deref()?, self.access)
@@ -288,7 +290,7 @@ impl Popup {
                         BodyKind::Text if matches!(self.source, Source::Google(_)) => {
                             Offer::translation(
                                 id,
-                                self.original.take()?.as_str(),
+                                original.as_deref()?,
                                 self.language.take()?,
                                 self.access,
                             )
@@ -330,6 +332,11 @@ impl Popup {
             && !matches!(self.mode, DisplayMode::Failure(_))
     }
 
+    fn streaming(&self) -> bool {
+        self.mode == DisplayMode::Querying(BodyKind::Text)
+            && matches!(self.visible_source(), Some(Source::OpenAi(_)))
+    }
+
     fn select_from(&mut self, pos: usize) {
         self.anchor = Some(self.text.floor_char_boundary(pos));
         self.selection = 0..0;
@@ -366,6 +373,8 @@ impl Popup {
 
 impl Render for Popup {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let id = self.id;
+        let revision = self.revision;
         let highlight = HighlightStyle {
             background_color: Some(rgb(0xbde8db).into()),
             ..Default::default()
@@ -423,6 +432,9 @@ impl Render for Popup {
                         )
                     }),
             )
+            .when(self.streaming(), |header| {
+                header.child(div().text_xs().text_color(rgb(0x096a58)).child("翻译中…"))
+            })
             .when(self.can_copy(), |header| {
                 header.child(
                     div()
@@ -435,7 +447,10 @@ impl Render for Popup {
                         .text_color(rgb(0x096a58))
                         .cursor_pointer()
                         .hover(|s| s.bg(rgb(0xc9ebdf)))
-                        .on_click(cx.listener(|this, _, _, cx| {
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if this.id != id || this.revision != revision {
+                                return;
+                            }
                             if this.copy_to(|value| {
                                 cx.write_to_clipboard(ClipboardItem::new_string(value.to_owned()));
                             }) {
@@ -452,7 +467,7 @@ impl Render for Popup {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, event: &MouseDownEvent, _, cx| {
-                    if !this.can_copy() {
+                    if this.id != id || this.revision != revision || !this.can_copy() {
                         return;
                     }
                     let pos = down
@@ -502,8 +517,6 @@ impl Render for Popup {
             .mt_3()
             .child(content);
         let scroll = self.scroll.clone();
-        let id = self.id;
-        let revision = self.revision;
         let measurements = self.measurements.clone();
         let last = self.last_measurement.clone();
         div()

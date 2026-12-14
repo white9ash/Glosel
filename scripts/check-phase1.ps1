@@ -67,6 +67,10 @@ $required = [ordered]@{
     '跨服务转交限制' = 'desktop::loopback::routing::b12_restrictions_stop_and_google_modes_cannot_bridge_through_ai'
     'AI 译文缓存隔离' = 'openai::tests::cache::b13_complete_results_are_shared_only_within_one_configuration'
     'AI 缓存淘汰与限额' = 'openai::tests::cache::b13_cache_evicts_least_recent_and_never_stores_an_oversized_prefix'
+    '弹窗片段合并' = 'desktop::updates::tests::b11_bursts_preserve_text_and_never_merge_across_boundaries'
+    '流式来源切换与朗读' = 'desktop::work::queries::streaming::b12_ai_to_google_switch_preserves_only_current_reading_offer'
+    '流式查询取消与改选' = 'desktop::work::queries::streaming::b13_stream_cancel_releases_connection_and_rejects_queued_parts'
+    '回退服务缓存隔离' = 'desktop::work::queries::streaming::b13_fallback_cache_does_not_replace_primary_or_leak_partial_text'
 }
 
 $offline = $env:CARGO_NET_OFFLINE

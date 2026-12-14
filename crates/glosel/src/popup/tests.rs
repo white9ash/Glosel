@@ -18,6 +18,24 @@ impl Popup {
         assert!(!self.copy_to(|_| panic!("等待或失败时写入了剪贴板")));
     }
 
+    pub(crate) fn assert_streaming(&mut self, source: Source, body: &str) {
+        assert!(self.streaming());
+        assert_eq!(self.visible_source(), Some(source));
+        assert_eq!(self.body(), body);
+        self.assert_no_write();
+    }
+
+    pub(crate) fn assert_reading_offer(&self, original: &str) {
+        let offer = self
+            .speech
+            .as_ref()
+            .unwrap()
+            .request(self.id, Action::Read)
+            .unwrap();
+        assert_eq!(&*offer.original, original);
+        assert_eq!(offer.access, Access::AllowConfigured);
+    }
+
     pub(crate) fn assert_failure(&mut self, error: Failure) {
         self.assert_no_write();
         assert!(matches!(self.mode, DisplayMode::Failure(_)));
@@ -27,16 +45,24 @@ impl Popup {
     }
 
     pub(crate) fn assert_cleared(&mut self) {
+        self.assert_blank(None);
+    }
+
+    pub(crate) fn assert_blank(&mut self, original: Option<&str>) {
+        assert!(!self.streaming());
         self.assert_no_write();
         assert!(self.text.is_empty() && self.selection.is_empty());
         assert!(self.anchor.is_none() && !self.copied);
-        assert!(self.entry.is_none() && self.original.is_none());
+        assert!(self.entry.is_none() && self.original.as_deref() == original);
+        assert!(self.language.is_none());
         assert_eq!(self.scroll.offset(), gpui::Point::default());
         assert_eq!(self.visible_source(), None);
         assert!(!self.google_badge());
     }
 
     pub(crate) fn assert_result(&mut self, source: Source, body: &str) {
+        assert!(!self.streaming());
+        assert!(self.original.is_none());
         assert_eq!(self.visible_source(), Some(source));
         assert_eq!(self.google_badge(), matches!(source, Source::Google(_)));
         assert_eq!(self.body(), body);

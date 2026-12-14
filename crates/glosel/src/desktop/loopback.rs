@@ -1,5 +1,5 @@
 //! 启动与查询共用的本机 HTTP 端点，禁止使用生产地址及真实凭据。
-mod routing;
+pub(super) mod routing;
 use super::{Source, run_fixed};
 use crate::startup::{LaunchPlan, RunMode, Service};
 use glosel_core::config::{Config, Provider};

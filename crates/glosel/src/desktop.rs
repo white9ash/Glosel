@@ -13,6 +13,7 @@ mod perf;
 mod popup_check;
 mod query;
 mod services;
+mod updates;
 mod work;
 use glosel_core::interaction::{Action, Anchor, Input, READ_LIMIT};
 use glosel_core::{Event, Failure, RequestId, Update};
@@ -278,7 +279,8 @@ pub fn run() -> Result<()> {
         }
         cx.spawn(async move |cx| {
             let mut flow = work::Coordinator::new(jobs.clone());
-            let (events, mut updates) = unbounded_channel::<Event>();
+            let (events, rx) = unbounded_channel::<Event>();
+            let mut updates = updates::Updates::new(rx);
             let (measure_tx, measurements) = async_channel::bounded::<Measurement>(1);
             let mut popup: Option<PopupWindow> = None;
             let mut icon = icon::IconWindow::default();
@@ -449,6 +451,7 @@ pub fn run() -> Result<()> {
                             tracing::info!(stage = "web_window", source = lang, elapsed_ms = start.elapsed().as_millis(), ?result, "样例从触发到收到结束事件");
                         }
                         if window.update(cx, |view, _, cx| {
+                            if view.id != Some(id) { return; }
                             view.apply_service(&service, attempt, update);
                             if let Some(result) = end && matches!(mode, RunMode::Resident) {
                                 // 来源只含固定标签，结果只含成功或错误类别，不记录选区和译文。

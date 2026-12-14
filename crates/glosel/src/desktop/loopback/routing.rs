@@ -25,7 +25,7 @@ const INPUT: &str = "Read at your own pace.";
 const PART: &str = "data: {\"choices\":[{\"delta\":{\"content\":\"残片\"}}]}\n\n";
 const SUCCESS: &str = r#"{"choices":[{"message":{"content":"按自己的节奏阅读。"}}]}"#;
 
-fn config(listener: &TcpListener, order: &str, enabled: bool) -> Config {
+pub(in crate::desktop) fn config(listener: &TcpListener, order: &str, enabled: bool) -> Config {
     Config::parse(&format!(
         r#"version=1
 [translation]
@@ -46,7 +46,7 @@ model="second"
     .unwrap()
 }
 
-fn assemble(config: &Config, google: &Endpoints) -> Service {
+pub(in crate::desktop) fn assemble(config: &Config, google: &Endpoints) -> Service {
     let targets: Vec<_> = config
         .services()
         .filter_map(CredentialTarget::for_service)
@@ -69,6 +69,15 @@ fn assemble(config: &Config, google: &Endpoints) -> Service {
 }
 
 async fn receive(listener: &TcpListener, path: &str, key: usize) -> TcpStream {
+    receive_text(listener, path, key, INPUT).await
+}
+
+pub(in crate::desktop) async fn receive_text(
+    listener: &TcpListener,
+    path: &str,
+    key: usize,
+    expected: &str,
+) -> TcpStream {
     let mut reader = BufReader::new(listener.accept().await.unwrap().0);
     let mut line = String::new();
     reader.read_line(&mut line).await.unwrap();
@@ -94,11 +103,11 @@ async fn receive(listener: &TcpListener, path: &str, key: usize) -> TcpStream {
     let mut body = vec![0; size.unwrap()];
     reader.read_exact(&mut body).await.unwrap();
     let body = String::from_utf8(body).unwrap();
-    assert!(body.contains(INPUT) && !body.contains("残片"));
+    assert!(body.contains(expected) && !body.contains("残片"));
     reader.into_inner()
 }
 
-async fn idle(listener: &TcpListener) {
+pub(in crate::desktop) async fn idle(listener: &TcpListener) {
     assert!(
         timeout(Duration::from_millis(20), listener.accept())
             .await
