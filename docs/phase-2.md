@@ -86,11 +86,11 @@ flowchart TD
 
 ## 4. v0.6　AI 翻译与服务顺序
 
-**P2-3.1 实施范围**　[多服务配置示例](../README.md#多服务配置)沿用版本 1。`translation.provider` 与 `translation.order` 互斥，顺序表同时表示启用范围。兼容服务用 `[[translation.openai]]` 和唯一 ID 定义，凭据另行管理。先校验全部定义，缺少必填字段或顺序引用错误会阻止启动并保留原文件。通过校验后，凭据缺失等运行时不可用情形再按下表处理。当前只装配首位 Google 服务，AI 首位时提示并只查本地，后续任务接入凭据、请求和调度。
+**P2-3.1 实施范围**　[多服务配置示例](../README.md#多服务配置)沿用版本 1。`translation.provider` 与 `translation.order` 互斥，顺序表同时表示启用范围。兼容服务用 `[[translation.openai]]` 和唯一 ID 定义，凭据另行管理。先校验全部定义，缺少必填字段或顺序引用错误会阻止启动并保留原文件。通过校验后，凭据缺失等运行时不可用情形再按下表处理。未授权按序运行时只装配首位 Google 服务，AI 首位时提示并只查本地。
 
 **P2-3.2 实施范围**　[本地检查](../README.md#独立服务凭据)按启用顺序检查普通凭据并跳过不可用项。[主动连接测试](../README.md#主动测试单个服务)按 ID 选定一个已启用服务，凭据查找与请求共用同一份配置。兼容服务仅使用非流式固定样例。普通配置校验不读凭据，常驻启动不发测试请求。真实服务、流式翻译及自动调度分别验收。
 
-**P2-3.3 实施范围**　[兼容翻译引擎](../crates/glosel-engine/src/openai.rs)使用配置的模型和系统提示词，查询文本单独作为用户消息。按 [Chat Completions](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create) 读取单个候选的 `message.content` 或 `delta.content`，按 [SSE 事件边界](https://html.spec.whatwg.org/multipage/server-sent-events.html)拼接跨包数据。流式片段暂供显示，收到完整的 `[DONE]` 事件且译文非空才可成功。兼容省略 `finish_reason` 的服务，若提供该字段，最终须为 `stop`。拒答、截断、工具调用和错误响应不作为译文。常驻调度、弹窗来源与缓存隔离留给 P2-3.4、P2-3.5。
+**P2-3.3 实施范围**　[兼容翻译引擎](../crates/glosel-engine/src/openai.rs)使用配置的模型和系统提示词，查询文本单独作为用户消息。按 [Chat Completions](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create) 读取单个候选的 `message.content` 或 `delta.content`，按 [SSE 事件边界](https://html.spec.whatwg.org/multipage/server-sent-events.html)拼接跨包数据。流式片段暂供显示，收到完整的 `[DONE]` 事件且译文非空才可成功。兼容省略 `finish_reason` 的服务，若提供该字段，最终须为 `stop`。拒答、截断、工具调用和错误响应不作为译文。
 
 **P2-3.4 实施范围**　[常驻装配](../crates/glosel/src/startup/routing.rs)要求非空 `translation.order` 和显式的 `allow_fallback = true`。默认关闭，旧配置保持原行为。开启后可在 AI 服务间或 AI 与 Google 间按顺序转交。Google 网页与 Cloud 不得在同一次查询中先后调用。受限复制仍需单独授权。用户主动测试只发固定公开样例，提示目标服务及可能费用。Google 网页仍是唯一免密钥在线翻译选项。Cloud 和每个兼容服务分别使用个人密钥，切换端点时不得把旧凭据自动送往新地址。
 
@@ -106,7 +106,7 @@ flowchart TD
 | 输入、权限、配额、限流或暂停 | 终止本轮并说明原因，保留已有 Google 跨模式限制。冷却结束不后台重发 |
 | 主动取消、改选或关闭 | 终止读取，不回退，不保留半段译文，不接受迟到的片段或结束事件 |
 
-建议沿用 [Session](../crates/glosel-core/src/lib.rs) 的单次提交模型，在同一请求内区分引擎尝试。用本机回环服务验证拆包、多字节字符跨包、无效响应、流中断、超时和取消。真实服务连通与计费验证单独记录。
+**P2-3.6 验收**　[多服务组合回归](phase-2-ai-acceptance.md)覆盖旧配置、显式入口、授权回退、限流、取消和缓存隔离。B10–B13 的离线与回环部分通过。真实连接、费用及桌面交互单列待验。
 
 ## 5. v0.7　生词本
 
@@ -136,6 +136,6 @@ CSV 和 JSON 均支持双向交换。建议先固定 UTF-8、时间格式、必�
 | ECDICT 字段与分发 | [本机精简库](source-acceptance.md#ecdict-数据与分发)缺少独立词性和双音标。核对数据来源、可用字段、许可、发布位置和校验信息，缺字段按实际能力展示 | P2-1.3、P2-1.4 发布词库前 |
 | Collins | [接口核查](source-acceptance.md)曾收到 403。确认英汉权限、返回字段、来源标示、缓存、音频、收藏和导出许可。未明确前建议不缓存、不持久化相关内容 | P2-1.5 接实源前，P2-2.2 和 P2-4.2 复核 |
 | 真人发音与 TTS | 真人录音和在线合成服务待选，核对口音、费用、凭据和播放条件。原型机未发现匹配的英美系统音色 | P2-2.1 至 P2-2.3 |
-| 翻译偏好与回退 | 建议沿用当前简体中文目标，纯中文快捷键行为待定。明确哪些跨服务组合允许转交，默认保留旧配置边界 | P2-1.2、P2-3.1 |
+| 翻译偏好与回退 | 建议沿用当前简体中文目标，纯中文快捷键行为待定。授权范围和 Google 模式限制见[组合验收](phase-2-ai-acceptance.md) | P2-1.2、P2-3.6 |
 | 生词本交换 | 建议按类型和规范化原文识别重复项，保留原记录并汇报冲突。确认大小写、时间、坏行及合并策略 | P2-4.1 定义数据格式前 |
 | 新用户和升级用户 | 确认升级时的引导和自启动策略、生词本快捷键是否留空、设置生效时点。建议旧用户升级不新增系统注册，复制继续默认关闭 | P2-5.1、P2-5.4 |

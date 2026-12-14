@@ -57,6 +57,8 @@ cargo run --locked --release -p glosel
 
 ### 多服务配置
 
+[v0.6 验收报告](docs/phase-2-ai-acceptance.md)列出 Google 与 AI 各组合的请求顺序、旧配置兼容性、回环结果和真实服务待验项。
+
 已有单服务配置可原样保留。使用多服务时，删除或注释 `[translation]` 里的 `provider`，用 `order` 从左到右指定启用顺序。下面是独立的最小示例，合并到现有文件时保留一份 `version` 和一个 `[translation]`。
 
 ```toml
