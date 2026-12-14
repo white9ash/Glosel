@@ -1,0 +1,127 @@
+# Glosel
+
+Windows 划词翻译工具。选中文字后左击「译」或按 **Alt + Q** 查询，按 **Esc** 收起。支持本地英文词典、免密钥 Google 网页翻译和自备密钥的 Google Cloud Basic v2。
+
+**MVP 已完成 Windows 11 x64 单屏 125% 本机验收，可在已验证范围内试用。** 记事本双入口真实翻译通过。Chrome、Edge、Word 和 PDF 的结果见[应用矩阵](docs/phase-1-tasks.md#p1-72-跨应用桌面验收矩阵)。VS Code 受限模式下两次读取均为空，Edge PDF 有部分选区无法确认。Windows 10、不同 DPI 多屏和真实 Cloud 仍待验证。[移交报告](docs/phase-1-acceptance.md)汇总 A01–A14、构建哈希和复测条件。
+
+**首次使用**　无参数启动会读取本地配置。无配置时只支持 Alt + Q 本地回显。要启用自动图标，先[生成配置](#本地配置)再无参数启动。模板默认只查本地词库，仓库不附带词库。需整句中译时，可在了解原文外发范围后将 `[translation]` 下的 `provider` 设为 `"google-web"`，校验并重启。
+
+**P1-5.4 升级提醒**　无参数常驻时，左击「译」并复核通过后，与 Alt + Q 共用所选服务。**已有在线配置也会生效**，未命中词典和缓存的选区可能发送给 Google。网页请求 URL 含原文，Cloud 可能计费。只需本地查词时选用 `offline`。仅划词或看到图标时不会查库、模拟复制或联网。见[双入口联测](docs/phase-1-tasks.md#p1-54-图标与-alt--q-统一提交)。
+
+## 运行
+
+需要 Windows x86_64、Rustup、Visual Studio 的 MSVC C++ 工具和 Windows SDK。在工作区根目录执行以下命令。
+
+```powershell
+cargo run --locked --release -p glosel -- --demo
+```
+
+在示例中拖动标题、滚动正文、选中部分文字并点击复制。按 Esc 退出示例。复制会主动写入系统剪贴板。
+
+弹窗高度随内容变化，最高 420 逻辑像素，长文在正文区滚动。拖动标题后，后续结果会在当前位置展开，靠近工作区底部时优先缩短正文区。鼠标移远、长时间停留、内部选字和滚动都不会关闭结果窗。常驻模式下，外部点击、外部滚动、切换窗口、重新划词或按 Esc 会收起结果窗。
+
+结果完整返回后才显示复制按钮。有选区时复制选中部分，否则复制全文，均不含来源标识。取词中、查询中、空选区和错误提示都不能复制。点击复制会覆盖系统剪贴板，原内容不会自动恢复。见[双入口实测与复制验证](docs/phase-1-tasks.md#p1-64-翻译结果来源标识复制与连续查询联测)。
+
+```powershell
+cargo run --locked --release -p glosel
+```
+
+常驻模式下，在外部应用拖选或双击选词。启用图标且支持 UIA 的应用中，合格选区最早在松开鼠标 200 ms 后出现「译」。左击后重新核对选区，未变化才按配置发起查询。图标没有停留时限，移远、按键、滚动或切换窗口会取消。也可以直接按 **Alt + Q** 读取当前选区，跳过图标过滤。按 **Esc** 收起结果窗。
+
+托盘悬停显示当前模式，左键打开本地示例，中键打开配置目录，右键退出。同一用户在当前 Windows 会话只能运行一个托盘实例。Alt + Q 被占用时，若图标监听注册成功，托盘会提示快捷键不可用，仍可左击「译」使用当前服务。两条入口都不可用时报告错误并退出。
+
+### 本地配置
+
+在项目根目录构建后，可按需生成[离线模板](crates/glosel/src/config.template.toml)。第一条命令不会覆盖已有文件，第二条只校验，不加载凭据、启动托盘或连接服务。
+
+```powershell
+.\target\release\glosel.exe --init-config
+.\target\release\glosel.exe --check-config
+```
+
+配置位置为 `%APPDATA%\Glosel\config.toml`。使用 UTF-8 保存，校验通过后退出并重启。文件必须含 `version = 1`。未知字段、重复应用、无效权限或读取失败都会阻止托盘启动，原文件保留。配置中禁止填写密钥。
+
+| `translation.provider` | 无参数常驻时，左击「译」或按 Alt + Q 的查询行为 |
+| --- | --- |
+| `offline`（模板默认值） | 只查本地英文词典。需另备 ECDICT 数据库，缺库或未命中均提示，不联网 |
+| `google-web` | 本地未命中时可请求 Google 网页翻译，原文进入 URL |
+| `google-cloud` | 本地未命中时可使用个人 Cloud 凭据请求翻译，可能计费 |
+
+常驻启动时只装配一个服务，不发送测试翻译。显式参数 `--dictionary`、`--google-web` 或 `--google` 只覆盖本次服务选择，仍遵守应用拒绝规则。离线与网页模式不读取凭据。Cloud 在启动时读取一次 Windows 普通凭据 `Glosel/GoogleTranslation/v2`，缺失或格式无效时提示[配置方法](docs/google-translation.md)并退出，不会切换到网页服务。
+
+有配置且无参数启动时，`[icon]` 下的 `enabled` 默认开启。自动预览仅走 UIA，候选暂存在内存，不查词典、不模拟复制、不请求翻译。设为 `false` 或把程序文件名加入 `excluded_apps` 可禁用全部或指定程序的预览，重启后生效。无配置或显式指定 `--dictionary`、`--google-web`、`--google` 时也只按快捷键取词。上述常驻模式都支持外部点击、滚动或切窗收起弹窗。
+
+`[[apps]]` 中填入真实的完整程序路径和 `selection = "deny"` 可同时禁止该应用的预览和快捷键取词。已配置时，无法核实应用身份也会停止取词。无参数常驻时，Alt + Q 优先读取 UIA。仅当 `selection.copy_enabled = true` 且完整路径对应的 `copy` 为 `vscode`、`edit` 或 `edge-pdf`，才可按[专用条件](docs/safe-copy.md)尝试一次回退。
+
+**升级提醒**　P1-4.4 起，已有的 `allow_copy_upload = true` 在重启后会生效。选择在线服务时，符合[外发条件](docs/safe-copy.md#复制结果联网)的复制结果在词典未命中或未安装时可能发往 Google。网页服务的 URL 含原文，Cloud 可能计费。可先用 `--check-config` 查看符合条件的规则数。只允许复制、本地查词时保留 `false`，该字段不影响 UIA。详见[配置字段](docs/phase-1.md#toml-配置)。
+
+### 只查本地英文单词
+
+已有 [ECDICT 精简库](docs/source-acceptance.md)时，可先运行 `.\target\release\glosel.exe --check-dictionary` 检查词库，再运行 `.\target\release\glosel.exe --dictionary`。选中英文单词按 **Alt + Q**。未命中或词库异常时显示提示，不联网、不读取密钥。此模式不提供整句翻译。
+
+配置在线服务时，两个入口都会先查词典，英文单词先匹配原词，再尝试无歧义的原形。未安装词库或正常未命中时，允许联网的查询先查所选服务的内存缓存，缓存未命中才发请求。翻译只去掉首尾空白，保留标点和换行。词库打不开、缺表或查询报错时会停止查询，不发送选区。安装或修复词库后请重启 Glosel。
+
+### 可选的 Google 在线模式
+
+在项目根目录执行 `cargo build --locked --release -p glosel` 后，选用下表中的一个命令。下表的在线命令行模式下 **Alt + Q 可能将当前选区发送给选定服务**，取词仅使用只读 UIA。检查模式仅发送固定英、日样例，首条失败即停止。两条路径互不切换。
+
+| 服务 | 常驻翻译 | 固定样例检查 |
+| --- | --- | --- |
+| Google Translate 网页接口，免密钥 | `.\target\release\glosel.exe --google-web` | `.\target\release\glosel.exe --check-google-web` |
+| [Google Cloud Basic v2](https://cloud.google.com/translate)，BYOK，可能计费 | `.\target\release\glosel.exe --google` | `.\target\release\glosel.exe --check-google` |
+
+两种在线模式均优先查本地英文单词和各自的内存缓存，未安装词库时可能直接联网。网页模式参考 Zotero PDF Translate 的默认 Google 服务。**网页请求使用 GET，选区原文会进入 URL**，请勿选中敏感内容。本机已通过英、日整句桌面验证，仍可能出现 HTTP 429。Cloud 需先完成[个人密钥配置](docs/google-translation.md)。其他在线引擎仍在规划中。
+
+### 离线取词实验
+
+**默认关闭模拟复制。** Chrome 内置 PDF 的混合换行修复默认生效。Edge 内置 PDF 选区无法确认时，可用 `--copy-edge-pdf` 试验定向复制。VS Code 可先配置只在编辑器有选区时生效的 F24，再用 `--copy-vscode` 启动。经典 Edit 可单独用 `--copy-edit 应用.exe` 试验。这三个专项命令互斥，均不发送 Ctrl+C。请先阅读[配置、手动验证步骤和剪贴板风险](docs/safe-copy.md)，只用公开样例测试。
+
+若看到「剪贴板恢复未确认」，请在粘贴前先检查剪贴板。目标应用可能在超时后才写入。即使已经关闭弹窗，也可悬停查看[托盘警告](docs/safe-copy.md#恢复边界)。
+
+## 验证
+
+**[Phase 1 离线回归](docs/phase-1-tasks.md#p1-71-集成测试整合与-windows-ci-接入)**　在 Windows x64、PowerShell 7.2 及以上使用与 [GitHub Actions](.github/workflows/ci.yml) 相同的脚本。首次准备工具链和依赖需要联网，准备好后只需运行最后一行。
+
+```powershell
+rustup show active-toolchain
+cargo fetch --locked --target x86_64-pc-windows-msvc
+./scripts/check-phase1.ps1
+```
+
+脚本检查格式、Clippy 和工作区测试，随后复核 Phase 0 和 MVP 归档。测试仅使用本机回环服务和模拟凭据。桌面、系统剪贴板与外部词库专项默认跳过，按各项说明单独运行。
+
+只复核 MVP 数据可运行 `./scripts/check-mvp.ps1`。它读取 [55 条桌面记录](docs/phase-1-desktop.csv)和[性能归档](docs/phase-1-performance.md)，无需 Rust、联网或真实词库。A14 的三组查询后空闲平均专用工作集为 36.17–38.40 MB。分钟级采样未覆盖全天运行。
+
+### 原型与专项记录
+
+**[Phase 0 总体验收](docs/phase-0-acceptance.md)** 汇总四项原型的结果、版本、限制和 MVP 复测项。用 PowerShell 7.2 及以上运行 `./scripts/check-phase0.ps1`，可离线核对四项归档。该命令不启动桌面程序，不请求在线服务。
+
+**[P0-3 翻译与数据源验收](docs/source-acceptance.md)** 已验证 ECDICT 本地建库、查询及本机中文语音合成。运行 `./scripts/check-p03.ps1` 可离线复算 1,210 次查询。英文单词查询已接入主程序，语音仍为独立探针。
+
+**[P0-3.1 默认翻译选型](docs/default-translation.md)** 记录 Cloud 选型及离线模型对照。`./scripts/test-google-translation.ps1` 默认仅测模拟响应，`./scripts/check-p031.ps1` 离线复算独立英译中模型的性能数据。
+
+**[P0-3.2 Google 接入](docs/google-translation.md)** 已接入 Rust 客户端、Windows 普通凭据读取和弹窗。运行 `cargo test --locked --workspace` 离线验证。Cloud 真实授权待测。
+
+**[P0-3.4 同机翻译对照](docs/zotero-comparison.md)** 同一公开句子在 Zotero 的 CNKI 和 Google 均得到中文，Glosel 网页模式返回 429。尚未确定限流原因。
+
+**[P0-3.5 限流定位](docs/translation-diagnosis.md)** 固定美式英语后仍收到 HTTP 429，未提供等待时间。`.\target\release\glosel.exe --check-google-web-en` 仅发送一条公开英文样例并输出脱敏诊断。遇到 429 请停止测试。
+
+**[P0-3.6 服务可用性与降级策略](docs/translation-availability.md)** 限流、拒绝访问或连续故障会暂停新请求。暂停时仍能查本地词典和已有缓存。提示显示本次查询时的剩余等待时间，到期不自动重试。
+
+**[P0-3.7 真实翻译闭环](docs/translation-acceptance.md)** 记事本中英、日选区均成功显示中文。`--check-google-web-window` 仅允许两条公开样例逐条进入网页翻译，默认按 Esc 退出。开启 [A14 计时](docs/phase-1-performance.md#复核与复测)时，Esc 收起并停止查询，启动满 180 秒退出。
+
+**[P0-4 请求调度与性能验收](docs/scheduling-acceptance.md)** 使用模拟引擎验证取消、乱序、超时和回退。运行 `cargo test --locked -p glosel-engine --test scheduling` 可离线复测。构建发布版并关闭其他 Glosel 实例后，运行 `./scripts/measure.ps1` 测量 40 次查询，或用 `./scripts/measure.ps1 -Long` 做约 3 分钟的分轮测量。两者均会在当前桌面显示公开示例并自动退出。
+
+**[P0-1 窗口交互与兼容性验收](docs/window-acceptance.md)** 已覆盖 Windows 11 单屏 125% 下的焦点、拖动、滚动、选字复制和 Esc。Windows 10、其他缩放和异 DPI 双屏仍需实机验证。运行 `./target/release/glosel.exe --check-window` 可打开任务栏可见的交互样例，支持[弹窗交互检查](docs/phase-1-tasks.md#p1-63-弹窗内外事件关闭行为与焦点保持)。按 Esc、外部点击、外部滚动或切窗会退出，最长运行 5 分钟。只有点击复制按钮才会写入剪贴板。
+
+**[P0-2 取词兼容性验收](docs/selection-acceptance.md)已通过 Windows 11 原型验证。** 报告包含应用矩阵、回退限制和[139 条只读回归记录](docs/selection-acceptance.csv)。运行 `./scripts/check-p02.ps1` 可离线核对归档数据。
+
+[取词稳定性验证](docs/selection-stability.md)覆盖连续改选、取消、失焦、迟到结果及剪贴板竞争写入。使用 `--check-uia` 可只读复测 Alt+Q 弹窗。
+
+[PDF 取词兼容性修复](docs/pdf-selection.md)记录了 Chrome 跨行、Edge 末词与跨行边界的实测结果及限制。
+
+[真实应用性能验证](docs/real-app-performance.md)分别记录了 Chrome、Edge、Word、VS Code 和内置 PDF 阅读器的取词耗时、正确性及失败原因。
+
+[取词性能专项](docs/selection-performance.md)记录了只读 UIA、经典 Edit 回退和 Alt+Q 的首次及连续取词耗时，并提供[逐次数据](docs/selection-timings.csv)。真实剪贴板测试需单独运行。
+
+[取词兼容性记录](docs/selection-compatibility.md)包含逐应用实测结果和样例复测命令。[剪贴板安全性专项](docs/clipboard-safety.md)记录多格式恢复、跳过条件与跨进程复制测试。[原型记录](docs/phase-0.md)包含性能基线和未验证项。另见[需求](docs/requirements.md)、[架构](docs/architecture.md)和[路线图](docs/roadmap.md)。

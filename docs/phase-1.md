@@ -1,6 +1,6 @@
 # Phase 1　划词翻译 MVP 详细设计
 
-2026-12-14 · 已接入启动、监听、划词图标、过滤、复制结果权限、翻译服务装配与显式查询 · [任务与验收](phase-1-tasks.md) · [产品需求](requirements.md) · [技术架构](architecture.md) · [Phase 0 基线](phase-0-acceptance.md)
+2026-12-14 · [MVP 本机验收与移交](phase-1-acceptance.md) · [任务与验收](phase-1-tasks.md) · [产品需求](requirements.md) · [技术架构](architecture.md) · [Phase 0 基线](phase-0-acceptance.md)
 
 **交付目标**　用户完成一次配置后，启动 Glosel 常驻托盘。在支持的应用中选中文字，松开鼠标后出现图标，左击获得中文译文，继续阅读时弹窗关闭。也可直接按 Alt + Q。仅划词、看见图标或错过点击都不会发送文本。
 
