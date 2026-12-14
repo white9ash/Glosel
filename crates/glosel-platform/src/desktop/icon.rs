@@ -108,19 +108,33 @@ unsafe extern "system" fn icon_proc(
 
 /// 在松开点所在工作区显示不激活的 GPUI 图标。须在原窗口线程、GPUI 更新回调外调用。
 pub fn show_icon(handle: isize, anchor: Anchor) -> io::Result<()> {
+    show_icon_with_check(handle, anchor, super::WindowCheck::Off)
+}
+
+/// 仅在交互验收下将图标暴露为独立的可定位窗口，仍不激活。
+pub fn show_icon_with_check(
+    handle: isize,
+    anchor: Anchor,
+    check: super::WindowCheck,
+) -> io::Result<()> {
     let bounds = IconBounds::at(anchor).ok_or_else(|| io::Error::other("无法定位划词图标"))?;
     let hwnd = handle as HWND;
     // SAFETY: 使用同线程 GPUI 弹出的工具窗口，扩展样式原含 TOPMOST。重复安装同一子类只更新数据。
     // 成功设置区域后所有权归系统，失败时只释放自行创建的区域。
     unsafe {
         let style = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+        let next = if check == super::WindowCheck::Interactive {
+            (style & !WS_EX_TOOLWINDOW) | WS_EX_APPWINDOW
+        } else {
+            style
+        };
         let frame = GetWindowLongW(hwnd, GWL_STYLE) as u32;
         let borderless = (frame
             & !(WS_CAPTION | WS_THICKFRAME | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX))
             | WS_POPUP;
         if style == 0
             || (frame != borderless && SetWindowLongW(hwnd, GWL_STYLE, borderless as i32) == 0)
-            || SetWindowLongW(hwnd, GWL_EXSTYLE, (style | WS_EX_NOACTIVATE) as i32) == 0
+            || SetWindowLongW(hwnd, GWL_EXSTYLE, (next | WS_EX_NOACTIVATE) as i32) == 0
             || SetWindowSubclass(hwnd, Some(icon_proc), 1, 0) == 0
         {
             return Err(io::Error::last_os_error());

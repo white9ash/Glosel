@@ -6,7 +6,7 @@ use glosel_core::{
     RequestId,
     interaction::{Anchor, Input},
 };
-use glosel_platform::{Command, hide_popup, show_icon};
+use glosel_platform::{Command, WindowCheck, hide_popup, show_icon_with_check};
 use gpui::{prelude::*, *};
 use std::time::Instant;
 
@@ -111,7 +111,13 @@ impl IconWindow {
         Ok(())
     }
 
-    pub fn show(&mut self, cx: &mut AsyncApp, id: RequestId, point: Anchor) -> Result<()> {
+    pub fn show(
+        &mut self,
+        cx: &mut AsyncApp,
+        id: RequestId,
+        point: Anchor,
+        check: WindowCheck,
+    ) -> Result<()> {
         let Some(window) = self.window else {
             anyhow::bail!("图标窗口不可用")
         };
@@ -122,7 +128,7 @@ impl IconWindow {
             w.refresh();
             native(w)
         })??;
-        show_icon(handle, point)?;
+        show_icon_with_check(handle, point, check)?;
         self.visible = true;
         Ok(())
     }

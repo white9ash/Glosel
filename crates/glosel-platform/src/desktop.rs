@@ -13,7 +13,7 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 mod popup;
-pub use icon::show_icon;
+pub use icon::{show_icon, show_icon_with_check};
 use listener::Hooks;
 pub use listener::Listening;
 pub use popup::{PopupPlacement, position_popup, position_popup_at};

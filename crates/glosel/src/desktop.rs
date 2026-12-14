@@ -136,7 +136,13 @@ pub fn run() -> Result<()> {
                 .map_err(|_| anyhow::anyhow!("启动参数编码无效"))
         })
         .collect::<Result<Vec<_>>>()?;
-    let mode = RunMode::parse(&args)?;
+    let phase2 = args == ["--measure-phase2"];
+    let mode = if phase2 {
+        anyhow::ensure!(profiling, "请在隔离目录设置 GLOSEL_PERF=1 后再运行验收");
+        RunMode::Resident
+    } else {
+        RunMode::parse(&args)?
+    };
     match mode {
         RunMode::InitConfig => return Settings::standard()?.initialize(),
         RunMode::CheckConfig => return Settings::standard()?.check(),
@@ -188,13 +194,16 @@ pub fn run() -> Result<()> {
         .context("Glosel 已在当前会话运行，请查看托盘")?;
     let settings = Settings::standard()?;
     let config = settings.load()?;
+    if phase2 {
+        perf::validate(config.as_ref())?;
+    }
     let first = welcome::needed(&mode, config.as_ref());
     let (started, result) = std::sync::mpsc::channel();
     gpui_platform::application()
         .with_quit_mode(QuitMode::Explicit)
         .run(move |cx| {
             let start = move |cx: &mut App, config| {
-                let session = start_session(cx, mode, config, startup, profiling);
+                let session = start_session(cx, mode, config, startup, profiling, phase2);
                 if session.is_err() {
                     cx.quit();
                 }
@@ -219,6 +228,7 @@ fn start_session(
     config: Option<glosel_core::config::Config>,
     startup: Instant,
     profiling: bool,
+    phase2: bool,
 ) -> Result<impl FnOnce() + use<>> {
     if matches!(mode, RunMode::Resident)
         && let Some(config) = &config
@@ -330,11 +340,14 @@ fn start_session(
     // 直接排入前台执行器。首次引导完成时也使用相同的启动路径。
     {
         cx.set_global(favorites);
+        if phase2 {
+            cx.set_global(perf::Controls(tx.clone()));
+        }
         let close_tx = tx.clone();
         let interactive = matches!(mode, RunMode::CheckWindow);
         let demo = interactive || matches!(mode, RunMode::Demo);
         let once = demo || check || web_window;
-        let inspect = if interactive || web_window {
+        let inspect = if interactive || web_window || phase2 {
             WindowCheck::Interactive
         } else if once || profiling {
             WindowCheck::Geometry
@@ -397,6 +410,7 @@ fn start_session(
                                 Input::Hotkey(target, at)
                             }
                             Ok(Command::Preferences)=>{
+                                tracing::debug!(target:"glosel_perf",stage="settings");
                                 if preferences::show(&mut preferences,close_tx.clone(),cx).await.is_err(){
                                     notice::show(&mut notice,"无法打开设置，请检查配置文件和读取权限。",cx).await;
                                 }
@@ -418,6 +432,7 @@ fn start_session(
                                 Input::Close
                             }
                             Ok(Command::Vocabulary)=>{
+                                tracing::debug!(target:"glosel_perf",stage="notebook");
                                 if notebook::show(&mut notebook,cx).await.is_err(){notice::show(&mut notice,"无法打开生词本，请检查数据库和目录权限。",cx).await;}
                                 Input::Close
                             }
@@ -485,6 +500,10 @@ fn start_session(
                                 continue;
                             }
                             Action::Query(id, ..) => (id, PopupTrigger::Query(source, anchor)),
+                            Action::Demo(id) if phase2=>{
+                                flow.session.submit(id,perf::ORIGINAL,vec![perf::Fixture],Duration::from_secs(3),&handle,events.clone());
+                                (id,PopupTrigger::Query(Source::Fixture,None))
+                            }
                             Action::Demo(id) => {
                                 flow.session.submit(id, SAMPLE, vec![Mock::echo()], Duration::from_secs(2), &handle, events.clone());
                                 (id, PopupTrigger::Demo)
@@ -508,7 +527,7 @@ fn start_session(
                             let Some((target, point)) = flow.icon_target(id, Instant::now()) else { continue };
                             if !target.is_current() {
                                 flow.apply(Input::Close);
-                            } else if let Err(error) = icon.show(cx, id, point) {
+                            } else if let Err(error) = icon.show(cx, id, point,inspect) {
                                 tracing::warn!(%error, "无法显示划词图标");
                                 icon.destroy(cx);
                                 flow.apply(Input::Close);
@@ -561,6 +580,7 @@ fn start_session(
                             Update::End(result) => Some(*result),
                             _ => None,
                         };
+                        if matches!(update,Update::Chunk(_)) {timeline.chunk(id);}
                         if end.is_some() { timeline.end(id); }
                         if let Some(result) = end
                             && let Some((lang, start)) = sample_start.take()
@@ -610,9 +630,13 @@ fn start_session(
                     }
                 };
                 let original = Foreground::capture();
+                let fixture=matches!(trigger,PopupTrigger::Query(Source::Fixture,_));
                 let cached = popup.take().map(|p| p.window);
                 match show_popup(cx, cached, close_tx.clone(), id, trigger, inspect, measure_tx.clone()).await {
                     Ok(window) => {
+                        if fixture {
+                            let _=window.window.update(cx,|view,_,_|view.remember_query(id,glosel_core::speech::Access::LocalOnly,Some(perf::ORIGINAL)));
+                        }
                         if cached.is_none() { created += 1; }
                         let focus_unchanged = original.is_current();
                         if once || matches!(mode, RunMode::Resident) { tracing::info!(stage = "window", focus_unchanged); }

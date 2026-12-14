@@ -44,7 +44,10 @@ impl Player {
 fn serve(rx: Receiver<Job>, mut speak: impl FnMut(&Request, &dyn Fn() -> bool) -> Outcome) {
     while let Ok(Job(request, response)) = rx.recv_blocking() {
         if !response.is_closed() {
+            let started = std::time::Instant::now();
+            tracing::debug!(target:"glosel_perf",stage="speech");
             let outcome = speak(&request, &|| response.is_closed());
+            tracing::debug!(target:"glosel_perf",stage="speech_end",ok=outcome.is_ok(),elapsed_us=started.elapsed().as_micros());
             let _ = response.try_send(outcome);
         }
     }

@@ -23,7 +23,7 @@ mod timing;
 #[cfg(windows)]
 pub use desktop::{
     Command, Listening, PopupPlacement, Tray, WindowCheck, check_hotkeys, hide_popup,
-    position_popup, position_popup_at, show_icon,
+    position_popup, position_popup_at, show_icon, show_icon_with_check,
 };
 #[cfg(windows)]
 pub use selection::{Foreground, SelectionError, SelectionSnapshot, SelectionSource};

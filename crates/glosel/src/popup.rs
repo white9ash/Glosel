@@ -27,6 +27,7 @@ static GOOGLE_BADGE: LazyLock<Arc<Image>> = LazyLock::new(|| {
 pub(super) enum Source {
     #[default]
     Echo,
+    Fixture,
     Dictionary,
     CollinsLoopback,
     Google(&'static str),
@@ -65,6 +66,7 @@ impl Source {
     fn label(self) -> String {
         match self {
             Self::Echo => "离线原型 · 模拟回显",
+            Self::Fixture => "本地验收 · 模拟流式",
             Self::Dictionary => "ECDICT · 本地词典",
             Self::CollinsLoopback => "Collins · 本机模拟",
             Self::Google(label) => label,
@@ -289,7 +291,9 @@ impl Popup {
                         BodyKind::Entry(_) => {
                             Offer::dictionary(id, self.entry.as_deref()?, self.access)
                         }
-                        BodyKind::Text if matches!(self.source, Source::Google(_)) => {
+                        BodyKind::Text
+                            if matches!(self.source, Source::Google(_) | Source::Fixture) =>
+                        {
                             Offer::translation(
                                 id,
                                 original.as_deref()?,

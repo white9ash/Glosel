@@ -502,6 +502,38 @@ impl Render for Notebook {
             .text_base()
             .text_color(p.text)
             .line_height(rems(1.5))
+            .when_some(
+                cx.try_global::<super::perf::Controls>(),
+                |body, controls| {
+                    use glosel_platform::Command;
+                    body.child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .mb_2()
+                            .child("离线验收")
+                            .children(
+                                [
+                                    (
+                                        "settings",
+                                        "设置",
+                                        (|| Command::Preferences) as fn() -> Command,
+                                    ),
+                                    ("sample", "流式样例", || Command::Demo),
+                                    ("quit", "退出验收", || Command::Quit),
+                                ]
+                                .into_iter()
+                                .map(|(id, label, command)| {
+                                    let tx = controls.0.clone();
+                                    button(p, id, label).on_click(move |_, _, _| {
+                                        let _ = tx.try_send(command());
+                                    })
+                                }),
+                            ),
+                    )
+                },
+            )
             .child(
                 div()
                     .flex()

@@ -2,12 +2,15 @@
 param(
     [Parameter(Mandatory)][string]$Path,
     [switch]$Long,
-    [string[]]$ResidentStage
+    [string[]]$ResidentStage,
+    [switch]$Phase2
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-if ($Long -and $ResidentStage) { throw '模拟长测和常驻采样须分开复算' }
-$stages = if ($ResidentStage) {
+if (($Long -and $ResidentStage) -or ($Phase2 -and ($Long -or $ResidentStage))) { throw '不同采样模式须分开复算' }
+$stages = if ($Phase2) {
+    'startup','lookup_idle','book_idle','settings_idle','stream_idle','speech_idle'
+} elseif ($ResidentStage) {
     $ResidentStage
 } elseif ($Long) {
     'cold', 'once', 'load1', 'idle1', 'load2', 'idle2', 'load3', 'idle3'
@@ -21,7 +24,9 @@ $index = -1
 $lastTime = 0
 $lastCpu = 0
 foreach ($row in $rows) {
-    if ($ResidentStage) {
+    if ($Phase2) {
+        if ($row.Stage -cnotmatch '^[a-z][a-z0-9_]*$' -or $row.Events -notmatch '^\d+$') { throw '无效的 Phase 2 阶段或事件计数' }
+    } elseif ($ResidentStage) {
         if ($row.Stage -cnotmatch '^(ready|icon|window|terminal|dismissed|result_layout|web_idle)\d+$') {
             throw "未知常驻阶段 $($row.Stage)"
         }
@@ -42,7 +47,7 @@ foreach ($row in $rows) {
 foreach ($stage in $stages) {
     # 首条样本可能包含渲染或关闭过程，沿用 P0-1 口径。
     $group = @($rows | Where-Object Stage -EQ $stage)
-    if ($ResidentStage -and $group.Count -gt 0 -and
+    if (($ResidentStage -or $Phase2) -and $group.Count -gt 0 -and
         [array]::IndexOf($rows, $group[-1]) - [array]::IndexOf($rows, $group[0]) + 1 -ne $group.Count) {
         throw "常驻阶段不连续 $stage"
     }
@@ -51,6 +56,9 @@ foreach ($stage in $stages) {
     $first = $values[0]
     $last = $values[-1]
     $elapsed = [double]$last.Seconds - [double]$first.Seconds
+    if ($Phase2 -and ($elapsed -lt 60 -or @($values.Events | Select-Object -Unique).Count -ne 1)) {
+        throw "阶段 $stage 的有效空闲时长不足 60 秒或期间有应用事件"
+    }
     # 长测后段不能仅凭几条开头样本判断驻留趋势。
     if ($Long -and $stage -eq 'idle3' -and $elapsed -lt 50) { throw '末轮空闲有效观测不足 50 秒' }
     $usage = ([double]$last.CpuSeconds - [double]$first.CpuSeconds) / $elapsed
