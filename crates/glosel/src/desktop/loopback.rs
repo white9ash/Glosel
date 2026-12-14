@@ -52,6 +52,7 @@ impl Endpoints {
     ) -> anyhow::Result<Service> {
         plan.assemble_with(
             read,
+            |target| Ok(routing::fixture_key(plan.ordered_config().unwrap(), target)),
             || Google::loopback(self.web.local_addr().unwrap().port(), true),
             |key| {
                 assert!(key == "fixture");
@@ -261,6 +262,7 @@ fn cloud_credential_failure_prevents_both_clients_from_starting() {
             let error = plan
                 .assemble_with(
                     || Err(reason),
+                    |_| panic!("单服务不能读取候选凭据"),
                     || panic!("不得切换网页服务"),
                     |_| panic!("缺凭据不能构造客户端"),
                 )
@@ -286,8 +288,8 @@ fn cloud_credential_failure_prevents_both_clients_from_starting() {
 async fn b10_selected_google_probe_reads_only_its_own_credential_and_sends_one_sample() {
     use super::services::connect;
     let servers = Endpoints::bind().await;
-    let config =
-        Config::parse("version=1\ntranslation.order=['google-cloud','google-web']").unwrap();
+    let ai = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let config = routing::config(&ai, "'a','google-cloud','google-web'", true);
     for (id, provider) in [
         ("google-web", Provider::GoogleWeb),
         ("google-cloud", Provider::GoogleCloud),
@@ -318,6 +320,7 @@ async fn b10_selected_google_probe_reads_only_its_own_credential_and_sends_one_s
         assert_eq!(actual, provider);
         assert_eq!(reads, usize::from(provider == Provider::GoogleCloud));
         servers.assert_idle().await;
+        routing::idle(&ai).await;
     }
 }
 

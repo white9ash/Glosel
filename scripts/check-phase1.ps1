@@ -71,6 +71,10 @@ $required = [ordered]@{
     '流式来源切换与朗读' = 'desktop::work::queries::streaming::b12_ai_to_google_switch_preserves_only_current_reading_offer'
     '流式查询取消与改选' = 'desktop::work::queries::streaming::b13_stream_cancel_releases_connection_and_rejects_queued_parts'
     '回退服务缓存隔离' = 'desktop::work::queries::streaming::b13_fallback_cache_does_not_replace_primary_or_leak_partial_text'
+    'Google 指定连接测试' = 'desktop::loopback::b10_selected_google_probe_reads_only_its_own_credential_and_sends_one_sample'
+    '旧配置与显式入口不转交' = 'desktop::work::queries::combinations::b10_legacy_disabled_and_explicit_modes_never_forward_after_failure'
+    '多服务复制授权' = 'desktop::work::upload::b10_ordered_services_do_not_expand_copy_upload_permissions'
+    'Google 转交与限流边界' = 'desktop::work::queries::combinations::b12_google_can_forward_to_ai_but_limits_block_even_a_warm_backup'
 }
 
 $offline = $env:CARGO_NET_OFFLINE

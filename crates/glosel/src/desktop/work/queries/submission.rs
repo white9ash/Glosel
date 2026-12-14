@@ -25,7 +25,7 @@ impl std::io::Write for TestLog {
 }
 
 impl Queries<'_> {
-    async fn pending(
+    pub(super) async fn pending(
         &mut self,
         sample: Sample,
     ) -> (RequestId, TcpStream, UnboundedReceiver<Event>) {
@@ -36,7 +36,7 @@ impl Queries<'_> {
         (id, socket, events)
     }
 
-    async fn failed(&mut self, mut events: UnboundedReceiver<Event>, failure: Failure) {
+    pub(super) async fn failed(&mut self, mut events: UnboundedReceiver<Event>, failure: Failure) {
         timeout(LIMIT, async {
             for expected in [Update::Reset, Update::End(Err(failure))] {
                 let event = events.recv().await.unwrap();

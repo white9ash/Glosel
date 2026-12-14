@@ -19,6 +19,7 @@ use tokio::{
 };
 
 mod collins;
+mod combinations;
 mod streaming;
 mod submission;
 
@@ -68,10 +69,7 @@ impl<'a> Queries<'a> {
         resolve: &'a dyn Fn(String, bool) -> Lookup,
     ) -> Self {
         let (tx, jobs) = async_channel::bounded(1);
-        let service = match plan.ordered_config() {
-            Some(config) => routing::assemble(config, servers),
-            None => servers.assemble(plan, || Ok("fixture".into())).unwrap(),
-        };
+        let service = servers.assemble(plan, || Ok("fixture".into())).unwrap();
         Self {
             popup: Popup::default(),
             plan,

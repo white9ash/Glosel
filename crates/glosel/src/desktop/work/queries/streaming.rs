@@ -47,34 +47,43 @@ async fn b12_ai_to_google_switch_preserves_only_current_reading_offer() {
     timeout(DEADLINE, async {
         let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let google = Endpoints::bind().await;
-        let plan = RunMode::Resident
-            .plan(Some(routing::config(&server, "'a','google-web'", true)))
-            .unwrap();
-        let resolve = query::resolver(&plan, || Ok(None));
-        let mut q = Queries::new(&plan, &google, &resolve);
-        q.read_hotkey(FIRST);
-        let (mut updates, mut first) = start(&mut q, &server, FIRST).await;
-        part(&mut first, "残片").await;
-        q.consume(
-            updates.recv().await.unwrap(),
-            Some(Update::Chunk("残片".into())),
-        );
-        q.popup.assert_streaming(Source::OpenAi(1), "残片");
-        drop(first);
-        q.consume(updates.recv().await.unwrap(), Some(Update::Reset));
-        q.popup.assert_blank(Some(FIRST));
-        assert_eq!(google.reply(Sample::English).await, Provider::GoogleWeb);
-        let body = "按自己的节奏阅读。";
-        for expected in translated(body).into_iter().skip(1) {
-            q.consume(updates.recv().await.unwrap(), Some(expected));
+        for (order, provider, label) in [
+            ("'a','google-web'", Provider::GoogleWeb, "Google 网页翻译"),
+            (
+                "'a','google-cloud'",
+                Provider::GoogleCloud,
+                "Google Cloud · BYOK",
+            ),
+        ] {
+            let plan = RunMode::Resident
+                .plan(Some(routing::config(&server, order, true)))
+                .unwrap();
+            let resolve = query::resolver(&plan, || Ok(None));
+            let mut q = Queries::new(&plan, &google, &resolve);
+            q.read_hotkey(FIRST);
+            let (mut updates, mut first) = start(&mut q, &server, FIRST).await;
+            part(&mut first, "残片").await;
+            q.consume(
+                updates.recv().await.unwrap(),
+                Some(Update::Chunk("残片".into())),
+            );
+            q.popup.assert_streaming(Source::OpenAi(1), "残片");
+            drop(first);
+            q.consume(updates.recv().await.unwrap(), Some(Update::Reset));
+            q.popup.assert_blank(Some(FIRST));
+            assert_eq!(google.reply(Sample::English).await, provider);
+            let body = "按自己的节奏阅读。";
+            for expected in translated(body).into_iter().skip(1) {
+                q.consume(updates.recv().await.unwrap(), Some(expected));
+            }
+            assert!(updates.recv().await.is_none());
+            q.popup.assert_result(Source::Google(label), body);
+            q.popup.assert_reading_offer(FIRST);
+            q.read_hotkey(SECOND);
+            q.popup.assert_cleared();
+            google.assert_idle().await;
+            routing::idle(&server).await;
         }
-        assert!(updates.recv().await.is_none());
-        q.popup
-            .assert_result(Source::Google("Google 网页翻译"), body);
-        q.popup.assert_reading_offer(FIRST);
-        q.read_hotkey(SECOND);
-        q.popup.assert_cleared();
-        google.assert_idle().await;
     })
     .await
     .unwrap();

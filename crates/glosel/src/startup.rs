@@ -265,24 +265,25 @@ impl LaunchPlan {
         &self,
         read_key: impl FnOnce() -> Result<String, CredentialError>,
     ) -> Result<Service> {
-        if let Some(config) = self.ordered_config() {
-            return routing::ordered(
-                config,
-                glosel_platform::CredentialTarget::read,
-                Google::web,
-                Google::new,
-            );
-        }
-        self.assemble_with(read_key, Google::web, Google::new)
+        self.assemble_with(
+            read_key,
+            glosel_platform::CredentialTarget::read,
+            Google::web,
+            Google::new,
+        )
     }
 
-    /// 回环测试替换构造器。真实入口没有可配置的端点或备用服务。
+    /// 回环测试仅替换凭据读取与 Google 构造器，沿用正式入口的服务选择和转交授权。
     pub(crate) fn assemble_with(
         &self,
         read_key: impl FnOnce() -> Result<String, CredentialError>,
-        web: impl FnOnce() -> Result<Google, Failure>,
-        cloud: impl FnOnce(&str) -> Result<Google, Failure>,
+        read_target: impl FnMut(&glosel_platform::CredentialTarget) -> Result<String, CredentialError>,
+        mut web: impl FnMut() -> Result<Google, Failure>,
+        mut cloud: impl FnMut(&str) -> Result<Google, Failure>,
     ) -> Result<Service> {
+        if let Some(config) = self.ordered_config() {
+            return routing::ordered(config, read_target, web, cloud);
+        }
         // 仅无参常驻可从配置额外启用模拟词典，专项入口始终保持单一服务。
         let dictionary = || {
             if matches!(self.copy, CopyScope::ByApplication) {
@@ -614,6 +615,7 @@ selection='deny'
         let error = web
             .assemble_with(
                 || panic!("网页模式不能读凭据"),
+                |_| panic!("显式入口不能读取候选凭据"),
                 || Err(Failure::Unavailable),
                 |_| panic!("网页失败不能改用 Cloud"),
             )
@@ -625,6 +627,7 @@ selection='deny'
         let error = cloud
             .assemble_with(
                 || Ok("fixture".into()),
+                |_| panic!("显式入口不能读取候选凭据"),
                 || panic!("Cloud 失败不能改用网页服务"),
                 |_| Err(Failure::Unavailable),
             )

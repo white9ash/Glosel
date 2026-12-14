@@ -238,6 +238,33 @@ impl Endpoints {
 }
 
 #[tokio::test]
+async fn b10_ordered_services_do_not_expand_copy_upload_permissions() {
+    use crate::desktop::loopback::routing;
+    let ai = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let servers = Endpoints::bind().await;
+    for order in ["'a','google-web'", "'google-cloud','a'"] {
+        let config = routing::settings(
+            &ai,
+            &format!(
+                "order=[{order}]\nallow_fallback=true\n[selection]\ncopy_enabled=true\n[[apps]]\npath='{CODE}'\ncopy='vscode'\nallow_copy_upload=false"
+            ),
+        );
+        let plan = RunMode::Resident.plan(Some(config)).unwrap();
+        assert!(plan.ordered_config().is_some());
+        for case in [
+            Case::Miss,
+            Case::Hit,
+            Case::BrokenDb,
+            Case::RestoreFailed,
+            Case::Switch,
+        ] {
+            assert_eq!(servers.count(&plan, CODE, case).await, (1, 1, 0));
+        }
+        routing::idle(&ai).await;
+    }
+}
+
+#[tokio::test]
 async fn upload_counts_by_source_permission_and_provider() {
     use Case::*;
     let servers = Endpoints::bind().await;

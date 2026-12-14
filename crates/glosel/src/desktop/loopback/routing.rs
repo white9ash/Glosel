@@ -26,11 +26,17 @@ const PART: &str = "data: {\"choices\":[{\"delta\":{\"content\":\"残片\"}}]}\n
 const SUCCESS: &str = r#"{"choices":[{"message":{"content":"按自己的节奏阅读。"}}]}"#;
 
 pub(in crate::desktop) fn config(listener: &TcpListener, order: &str, enabled: bool) -> Config {
+    settings(
+        listener,
+        &format!("order=[{order}]\nallow_fallback={enabled}"),
+    )
+}
+
+pub(in crate::desktop) fn settings(listener: &TcpListener, selection: &str) -> Config {
     Config::parse(&format!(
         r#"version=1
 [translation]
-order=[{order}]
-allow_fallback={enabled}
+{selection}
 [[translation.openai]]
 id="a"
 base_url="http://{addr}/a"
@@ -46,22 +52,23 @@ model="second"
     .unwrap()
 }
 
-pub(in crate::desktop) fn assemble(config: &Config, google: &Endpoints) -> Service {
-    let targets: Vec<_> = config
+pub(super) fn fixture_key(config: &Config, target: &CredentialTarget) -> String {
+    let index = config
         .services()
         .filter_map(CredentialTarget::for_service)
-        .collect();
+        .position(|item| &item == target)
+        .unwrap();
+    if target.name() == "Glosel/GoogleTranslation/v2" {
+        "fixture".into()
+    } else {
+        format!("fixture-{index}")
+    }
+}
+
+fn assemble(config: &Config, google: &Endpoints) -> Service {
     ordered(
         config,
-        |target| {
-            if target.name() == "Glosel/GoogleTranslation/v2" {
-                return Ok("cloud".into());
-            }
-            Ok(format!(
-                "fixture-{}",
-                targets.iter().position(|item| item == target).unwrap()
-            ))
-        },
+        |target| Ok(fixture_key(config, target)),
         || Google::loopback(google.web.local_addr().unwrap().port(), true),
         |_| Google::loopback(google.cloud.local_addr().unwrap().port(), false),
     )
