@@ -5,6 +5,7 @@ use crate::{
 };
 use anyhow::{Context as _, Result, bail};
 mod dictionary_update;
+mod exchange;
 mod icon;
 #[cfg(test)]
 mod loopback;
@@ -140,6 +141,7 @@ pub fn run() -> Result<()> {
         }
         RunMode::CheckDictionary => return query::check_dictionary(),
         RunMode::OpenVocabulary => return notebook::run(),
+        RunMode::Exchange { path, import } => return exchange::run(&path, import),
         RunMode::CheckVocabulary => {
             let directory = glosel_platform::config_dir().context("无法定位生词本目录")?;
             return Builder::new_current_thread().build()?.block_on(async move {

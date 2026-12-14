@@ -131,6 +131,18 @@ AI 检查向配置的 Base URL 追加 `/chat/completions`，用配置的模型�
 
 运行 `.\target\release\glosel.exe --check-vocabulary` 会创建或迁移 `%APPDATA%\Glosel\vocabulary.sqlite`，报告结构版本、条数和只读状态。该命令不联网，不读取配置或输出词条。普通查询不会创建生词本。详见[生词本数据约定](docs/vocabulary.md)。
 
+### 导入与导出
+
+在生词本窗口点「导入」选择 UTF-8 CSV 或 JSON 文件。点击「导出全部 CSV」或「导出全部 JSON」后选择新文件名，保存范围是全部收藏，文件格式由扩展名决定。导出不覆盖已有文件。也可使用命令行。
+
+```powershell
+.\target\release\glosel.exe --export-vocabulary .\glosel.json
+.\target\release\glosel.exe --import-vocabulary .\glosel.json
+.\target\release\glosel.exe --export-vocabulary .\glosel.csv
+```
+
+重复项保留原记录。可识别的坏记录会被跳过，导入结束后报告新增、重复和无效数量。无法识别文件结构或遇到不支持的版本时不导入，数据库写入失败时整批回滚。导出含原文和释义，请妥善保管。
+
 ### Windows 系统朗读
 
 结果完整显示后，单词可点「英式」或「美式」，短语和已识别原文语言的普通翻译可点「朗读原文」。播放使用本机系统合成，普通翻译朗读隐藏原文。仅展示结果不会合成。可点「停止」、切换口音或收起弹窗中止播放。未接入真人录音。

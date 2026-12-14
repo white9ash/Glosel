@@ -85,6 +85,9 @@ $required = [ordered]@{
     '收藏来源与结果限制' = 'popup::favorite::tests::b14_only_complete_local_entries_can_be_saved'
     '生词本筛选、排序与删除' = 'vocabulary::store::tests::b15_literal_search_order_and_refresh_follow_the_same_snapshot'
     '生词本末页刷新' = 'vocabulary::store::tests::b15_deleting_last_page_returns_to_the_previous_page'
+    '生词本跨格式交换' = 'b16_csv_and_json_preserve_snapshots_and_only_export_public_fields'
+    '生词本坏记录和版本检查' = 'b16_invalid_records_are_counted_and_unreadable_files_are_atomic'
+    '生词本文件保护和事务回滚' = 'b16_commands_keep_existing_files_and_roll_back_failed_import'
 }
 
 $offline = $env:CARGO_NET_OFFLINE

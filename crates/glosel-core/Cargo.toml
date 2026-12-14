@@ -14,3 +14,6 @@ toml = "1.2"
 url = "2.5"
 # 生词本工作线程使用与词典相同的 SQLite 版本，各平台随包构建，无需系统安装。
 rusqlite = { version = "0.44", features = ["bundled"] }
+# 复用工作区锁定的跨平台编解码器，RawValue 允许逐条校验 JSON，坏记录不影响其他项。
+csv = "1.4"
+serde_json = { version = "1", features = ["raw_value"] }

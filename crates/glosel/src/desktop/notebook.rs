@@ -33,7 +33,7 @@ use glosel_core::{
 };
 use gpui::{prelude::*, *};
 use input::Search;
-use std::rc::Rc;
+use std::sync::Arc;
 
 pub(super) fn run() -> Result<()> {
     let directory = glosel_platform::config_dir()?;
@@ -59,7 +59,7 @@ pub(super) fn run() -> Result<()> {
                         !window
                             .root::<Notebook>()
                             .flatten()
-                            .is_some_and(|entity| entity.read(cx).deleting)
+                            .is_some_and(|entity| entity.read(cx).busy())
                     });
                     entity
                 },
@@ -139,11 +139,13 @@ impl Results {
 }
 
 struct Notebook {
-    book: Rc<Vocabulary>,
+    book: Arc<Vocabulary>,
     focus: FocusHandle,
     search: Search,
     results: Results,
     deleting: bool,
+    exchanging: bool,
+    notice: Option<String>,
     list: ScrollHandle,
     detail: ScrollHandle,
 }
@@ -151,11 +153,13 @@ struct Notebook {
 impl Notebook {
     fn new(book: Vocabulary, cx: &mut Context<Self>) -> Self {
         let mut this = Self {
-            book: Rc::new(book),
+            book: Arc::new(book),
             focus: cx.focus_handle(),
             search: Search::default(),
             results: Results::default(),
             deleting: false,
+            exchanging: false,
+            notice: None,
             list: ScrollHandle::new(),
             detail: ScrollHandle::new(),
         };
@@ -163,8 +167,62 @@ impl Notebook {
         this
     }
 
+    fn busy(&self) -> bool {
+        self.deleting || self.exchanging
+    }
+
+    fn exchange(&mut self, suggested: Option<&'static str>, cx: &mut Context<Self>) {
+        if self.busy() {
+            return;
+        }
+        self.results.confirm = None;
+        self.results.error = None;
+        self.exchanging = true;
+        self.notice = Some("正在处理生词文件…".into());
+        cx.notify();
+        let book = self.book.clone();
+        let picker = if let Some(name) = suggested {
+            let home = std::env::var_os("USERPROFILE")
+                .map(std::path::PathBuf::from)
+                .unwrap_or_default();
+            let dialog = cx.prompt_for_new_path(&home, Some(name));
+            cx.spawn(async move |_, _| dialog.await?)
+        } else {
+            let dialog = cx.prompt_for_paths(PathPromptOptions {
+                files: true,
+                directories: false,
+                multiple: false,
+                prompt: Some("导入 CSV 或 JSON".into()),
+            });
+            cx.spawn(async move |_, _| Ok(dialog.await??.and_then(|mut files| files.pop())))
+        };
+        cx.spawn(async move |this, cx| {
+            let import = suggested.is_none();
+            let result = match picker.await {
+                Ok(Some(path)) => Some(
+                    cx.background_spawn(async move {
+                        super::exchange::transfer(&book, &path, import).await
+                    })
+                    .await,
+                ),
+                Ok(None) => None,
+                Err(_) => Some(Err(anyhow::anyhow!("无法打开文件选择器"))),
+            };
+            let _ = this.update(cx, |this, cx| {
+                this.exchanging = false;
+                let refresh = import && matches!(result, Some(Ok(_)));
+                this.notice = result.map(|result| result.unwrap_or_else(|e| e.to_string()));
+                if refresh {
+                    this.load(0, cx);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     fn load(&mut self, index: u64, cx: &mut Context<Self>) {
-        if self.deleting {
+        if self.busy() {
             return;
         }
         let generation = self.results.begin();
@@ -186,7 +244,7 @@ impl Notebook {
     }
 
     fn submit(&mut self, cx: &mut Context<Self>) {
-        if self.deleting || self.search.marked.is_some() {
+        if self.busy() || self.search.marked.is_some() {
             return;
         }
         self.results.query = self.search.text.trim().to_owned();
@@ -194,7 +252,7 @@ impl Notebook {
     }
 
     fn delete(&mut self, id: i64, cx: &mut Context<Self>) {
-        if self.deleting || self.results.loading || self.results.selected != Some(id) {
+        if self.busy() || self.results.loading || self.results.selected != Some(id) {
             return;
         }
         if self.results.confirm != Some(id) {
@@ -271,7 +329,7 @@ impl Notebook {
                         ),
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        if !this.deleting && this.results.generation == generation {
+                        if !this.busy() && this.results.generation == generation {
                             this.results.selected = Some(id);
                             this.results.confirm = None;
                             this.detail = ScrollHandle::new();
@@ -404,9 +462,27 @@ impl Render for Notebook {
                             .font_weight(FontWeight::BOLD)
                             .child("生词本"),
                     )
-                    .child(button("refresh", "刷新").on_click(
-                        cx.listener(|this, _, _, cx| this.load(this.results.page.index, cx)),
-                    )),
+                    .child(
+                        div()
+                            .flex()
+                            .gap_2()
+                            .child(
+                                button("import", "导入").on_click(
+                                    cx.listener(|this, _, _, cx| this.exchange(None, cx)),
+                                ),
+                            )
+                            .child(button("csv", "导出全部 CSV").on_click(
+                                cx.listener(|this, _, _, cx| this.exchange(Some("glosel.csv"), cx)),
+                            ))
+                            .child(button("json", "导出全部 JSON").on_click(
+                                cx.listener(|this, _, _, cx| {
+                                    this.exchange(Some("glosel.json"), cx)
+                                }),
+                            ))
+                            .child(button("refresh", "刷新").on_click(cx.listener(
+                                |this, _, _, cx| this.load(this.results.page.index, cx),
+                            ))),
+                    ),
             )
             .child(
                 div()
@@ -432,7 +508,7 @@ impl Render for Notebook {
                             },
                         )
                         .on_click(cx.listener(|this, _, _, cx| {
-                            if !this.deleting {
+                            if !this.busy() {
                                 this.results.order = match this.results.order {
                                     Order::Oldest => Order::Newest,
                                     Order::Newest => Order::Oldest,
@@ -450,6 +526,9 @@ impl Render for Notebook {
                         .text_color(rgb(0xa0442c))
                         .child(e.to_string()),
                 )
+            })
+            .when_some(self.notice.clone(), |body, text| {
+                body.child(div().mt_2().text_sm().text_color(rgb(0x405f5c)).child(text))
             })
             .child(self.panel(cx))
             .child(

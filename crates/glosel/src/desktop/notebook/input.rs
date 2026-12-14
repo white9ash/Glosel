@@ -105,7 +105,7 @@ impl Notebook {
     }
 
     pub(super) fn clear(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.deleting {
+        if self.busy() {
             return;
         }
         self.search = Search::default();

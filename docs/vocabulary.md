@@ -33,7 +33,7 @@ P2-4.1 已实现[收藏快照与后台队列](../crates/glosel-core/src/vocabula
 
 ## 文件交换约定
 
-以下是 P2-4.4 的实现依据。当前批量接口接收已解码的记录，尚未开放文件读写。
+P2-4.4 的[窗口和命令行入口](../crates/glosel/src/desktop/exchange.rs)共用[后台编解码](../crates/glosel-core/src/vocabulary/exchange.rs)。文件扩展名决定格式，支持 UTF-8 BOM。按记录编号顺序导出整个生词本，逐条校验来源和内容。写入同目录临时文件并同步后才发布，目标已存在时拒绝覆盖。导入时先读取整份文件并校验，最后以一个事务提交。导入期间需要足够的内存容纳文件和解码后的记录。
 
 - UTF-8 CSV 首行固定为 `version,kind,original,definition,source,created_at_ms`。数据行版本为 `1`。含逗号、换行或双引号的字段用双引号包围，内部双引号写两次。
 - UTF-8 JSON 使用 `{"version":1,"items":[]}`，每项包含上述五个字段。时间为整数。导出只包含允许交换的记录。

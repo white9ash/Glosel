@@ -198,7 +198,7 @@ pub(super) fn get(
     Ok(found)
 }
 
-fn saved_record(row: &rusqlite::Row<'_>) -> rusqlite::Result<SavedRecord> {
+pub(super) fn saved_record(row: &rusqlite::Row<'_>) -> rusqlite::Result<SavedRecord> {
     let kind = match row.get::<_, String>(5)?.as_str() {
         "word" => EntryKind::Word,
         "phrase" => EntryKind::Phrase,

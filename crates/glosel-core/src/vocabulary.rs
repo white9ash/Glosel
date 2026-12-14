@@ -1,5 +1,7 @@
 //! 生词本仅接收明确收藏的词条和导入记录。数据库连接只在独立工作线程中使用。
+mod exchange;
 mod store;
+pub use exchange::Format;
 
 use crate::{
     dictionary::{DictionaryEntry, DictionarySource, EntryKind},
@@ -169,6 +171,15 @@ pub enum VocabularyError {
     /// 字段为空、时间越界或不符合英语词条形式。
     #[error("生词记录无效")]
     InvalidRecord,
+    /// 交换文件无法可靠划分记录或表头不符。
+    #[error("生词文件结构无效，请检查 UTF-8 编码、表头和引号")]
+    InvalidFile,
+    /// 文件使用了未知的交换版本。
+    #[error("不支持该生词文件版本")]
+    UnsupportedVersion,
+    /// 写入交换文件失败。
+    #[error("无法写入生词文件，请检查权限和可用空间")]
+    ExportFailed,
     /// 当前连接或存储位置不可写。
     #[error("生词本只读，请检查文件和目录权限")]
     ReadOnly,
