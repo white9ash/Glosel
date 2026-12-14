@@ -88,6 +88,7 @@ $required = [ordered]@{
     '生词本跨格式交换' = 'b16_csv_and_json_preserve_snapshots_and_only_export_public_fields'
     '生词本坏记录和版本检查' = 'b16_invalid_records_are_counted_and_unreadable_files_are_atomic'
     '生词本文件保护和事务回滚' = 'b16_commands_keep_existing_files_and_roll_back_failed_import'
+    '生词本收藏到重建检索' = 'b14_to_b16_collect_reopen_export_clear_restore_and_search'
 }
 
 $offline = $env:CARGO_NET_OFFLINE

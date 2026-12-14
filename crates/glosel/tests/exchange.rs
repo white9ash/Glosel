@@ -193,3 +193,74 @@ fn b16_commands_keep_existing_files_and_roll_back_failed_import() {
         .contains("共 2 条")
     );
 }
+
+#[tokio::test]
+async fn b14_to_b16_collect_reopen_export_clear_restore_and_search() {
+    use glosel_core::vocabulary::Order;
+    let profile = Sandbox::new();
+    let dir = profile.path().join("Glosel");
+    let open = || Vocabulary::open(dir.clone());
+    let word = Record {
+        kind: EntryKind::Word,
+        original: "bilingual".into(),
+        definition: "双语的".into(),
+        ..sample()
+    };
+    let book = open().await.unwrap();
+    assert!(book.save(word.clone()).await.unwrap().1);
+    assert!(book.save(sample()).await.unwrap().1);
+    book.close().await.unwrap();
+    let csv = profile.path().join("favorites.csv");
+    let json = profile.path().join("favorites.json");
+    let export = |path: &Path| command(profile.path(), "--export-vocabulary", path, true);
+    assert!(export(&csv).contains("共 2 条"));
+    assert!(export(&json).contains("共 2 条"));
+    for path in [&csv, &json] {
+        let book = open().await.unwrap();
+        let before = book.search(String::new(), Order::Oldest, 0).await.unwrap();
+        assert_eq!(before.count, 2);
+        for item in before.items {
+            assert!(book.remove(item.saved.id).await.unwrap());
+        }
+        book.close().await.unwrap();
+        let empty = open().await.unwrap();
+        assert_eq!(empty.status().await.unwrap().count, 0);
+        empty.close().await.unwrap();
+        let log = command(profile.path(), "--import-vocabulary", path, true);
+        assert!(log.contains("新增 2 条，重复 0 条，无效 0 条"));
+        let restored = open().await.unwrap();
+        for (query, expected) in [("LIN", word.clone()), ("考虑", sample())] {
+            let page = restored
+                .search(query.into(), Order::Newest, 0)
+                .await
+                .unwrap();
+            assert_eq!(page.count, 1);
+            assert!(page.items[0].saved.record == expected);
+        }
+        let old = restored
+            .export_to(Format::Json, Vec::new())
+            .await
+            .unwrap()
+            .0;
+        assert_eq!(old, fs::read(&json).unwrap());
+        assert_eq!(
+            restored
+                .import_data(
+                    Format::Csv,
+                    format!("{HEADER}\n1,word,new,新,user,1\n2,word,other,其他,user,2")
+                        .into_bytes()
+                )
+                .await,
+            Err(VocabularyError::UnsupportedVersion)
+        );
+        assert_eq!(
+            restored
+                .export_to(Format::Json, Vec::new())
+                .await
+                .unwrap()
+                .0,
+            old
+        );
+        restored.close().await.unwrap();
+    }
+}
