@@ -10,21 +10,43 @@ mod settings;
 mod startup;
 
 #[cfg(windows)]
-fn main() -> anyhow::Result<()> {
+fn subscriber(perf: bool) -> impl tracing::Subscriber + Send + Sync {
     use tracing_subscriber::prelude::*;
     // 仅打开自有计时事件，不能把 HTTP 客户端的调试日志一并打开。
     let mut filter = tracing_subscriber::filter::Targets::new().with_default(tracing::Level::INFO);
-    if std::env::var_os("GLOSEL_PERF").as_deref() == Some("1".as_ref()) {
+    if perf {
         filter = filter.with_target("glosel_perf", tracing::Level::DEBUG);
     }
-    tracing_subscriber::fmt()
-        .with_target(false)
-        .without_time()
-        .with_ansi(false)
-        .finish()
+    tracing_subscriber::registry()
+        .with(
+            tracing_subscriber::fmt::layer()
+                .with_target(false)
+                .without_time()
+                .with_ansi(false),
+        )
         .with(filter)
-        .init();
+}
+
+#[cfg(windows)]
+fn main() -> anyhow::Result<()> {
+    use tracing_subscriber::util::SubscriberInitExt;
+    subscriber(std::env::var_os("GLOSEL_PERF").as_deref() == Some("1".as_ref())).init();
     desktop::run()
+}
+
+#[cfg(all(windows, test))]
+#[test]
+fn perf_is_opt_in_and_keeps_http_debug_disabled() {
+    for perf in [false, true, false] {
+        tracing::subscriber::with_default(subscriber(perf), || {
+            assert_eq!(
+                tracing::enabled!(target: "glosel_perf", tracing::Level::DEBUG),
+                perf
+            );
+            assert!(!tracing::enabled!(target: "reqwest", tracing::Level::DEBUG));
+            assert!(tracing::enabled!(tracing::Level::INFO));
+        });
+    }
 }
 
 #[cfg(not(windows))]

@@ -1,0 +1,68 @@
+# 只读 CSV，可在不同 CPU 的机器上离线复算。
+param(
+    [Parameter(Mandatory)][string]$Path,
+    [switch]$Long,
+    [string[]]$ResidentStage
+)
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+if ($Long -and $ResidentStage) { throw '模拟长测和常驻采样须分开复算' }
+$stages = if ($ResidentStage) {
+    $ResidentStage
+} elseif ($Long) {
+    'cold', 'once', 'load1', 'idle1', 'load2', 'idle2', 'load3', 'idle3'
+} else {
+    'cold', 'load1', 'idle1'
+}
+$rows = @(Import-Csv -LiteralPath $Path -Encoding utf8)
+if ($rows.Count -eq 0) { throw '采样文件为空' }
+$cores = [int]$rows[0].LogicalProcessors
+$index = -1
+$lastTime = 0
+$lastCpu = 0
+foreach ($row in $rows) {
+    if ($ResidentStage) {
+        if ($row.Stage -cnotmatch '^(ready|icon|window|terminal|dismissed|result_layout|web_idle)\d+$') {
+            throw "未知常驻阶段 $($row.Stage)"
+        }
+    } elseif ($index -lt 0 -or $row.Stage -ne $stages[$index]) {
+        $index++
+        if ($index -ge $stages.Count -or $row.Stage -ne $stages[$index]) { throw "阶段顺序错误 $($row.Stage)" }
+    }
+    if ($row.Seconds -notmatch '^\d+(\.\d+)?$' -or $row.CpuSeconds -notmatch '^\d+(\.\d+)?$' -or
+        $cores -le 0 -or [int]$row.LogicalProcessors -ne $cores -or
+        [double]$row.Seconds -le $lastTime -or [double]$row.CpuSeconds -lt $lastCpu -or
+        [long]$row.PrivateWorkingSetBytes -le 0 -or [long]$row.PrivateBytes -le 0 -or
+        [int]$row.Handles -le 0 -or [int]$row.Threads -le 0) {
+        throw "无效采样 $($row.Seconds)"
+    }
+    $lastTime = [double]$row.Seconds
+    $lastCpu = [double]$row.CpuSeconds
+}
+foreach ($stage in $stages) {
+    # 首条样本可能包含渲染或关闭过程，沿用 P0-1 口径。
+    $group = @($rows | Where-Object Stage -EQ $stage)
+    if ($ResidentStage -and $group.Count -gt 0 -and
+        [array]::IndexOf($rows, $group[-1]) - [array]::IndexOf($rows, $group[0]) + 1 -ne $group.Count) {
+        throw "常驻阶段不连续 $stage"
+    }
+    $values = @($group | Select-Object -Skip 1)
+    if ($values.Count -lt 2) { throw "阶段有效样本不足 $stage" }
+    $first = $values[0]
+    $last = $values[-1]
+    $elapsed = [double]$last.Seconds - [double]$first.Seconds
+    # 长测后段不能仅凭几条开头样本判断驻留趋势。
+    if ($Long -and $stage -eq 'idle3' -and $elapsed -lt 50) { throw '末轮空闲有效观测不足 50 秒' }
+    $usage = ([double]$last.CpuSeconds - [double]$first.CpuSeconds) / $elapsed
+    [pscustomobject]@{
+        Stage = $stage
+        Samples = $values.Count
+        DurationSeconds = [math]::Round($elapsed, 3)
+        MeanPrivateMB = [math]::Round(($values | Measure-Object PrivateWorkingSetBytes -Average).Average / 1e6, 2)
+        MachineCpuPercent = [math]::Round(100 * $usage / $cores, 3)
+        LastWorkingSetMB = [math]::Round([long]$last.PrivateWorkingSetBytes / 1e6, 2)
+        LastPrivateMB = [math]::Round([long]$last.PrivateBytes / 1e6, 2)
+        LastHandles = [int]$last.Handles
+        LastThreads = [int]$last.Threads
+    }
+}

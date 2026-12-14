@@ -181,7 +181,13 @@ pub fn run() -> Result<()> {
         Service::Echo { .. } => {}
         Service::Dictionary => tracing::info!("仅查本地英文单词，未命中不联网"),
         Service::Google(_) if web_window => {
-            tracing::info!("Alt + Q 仅允许两条公开样例进入 Google 请求 URL，Esc 或 180 秒退出");
+            if profiling {
+                tracing::info!(
+                    "Alt + Q 仅允许两条公开样例进入 Google 请求 URL，Esc 收起后停止查询，启动 180 秒后退出"
+                );
+            } else {
+                tracing::info!("Alt + Q 仅允许两条公开样例进入 Google 请求 URL，Esc 或 180 秒退出");
+            }
         }
         Service::Google(engine) if engine.is_web() => tracing::info!(
             provider = status,
@@ -251,6 +257,7 @@ pub fn run() -> Result<()> {
             let mut sample_start = None;
             let mut check_focus = None;
             let mut web_stopped = false;
+            let mut web_idle = false;
             let mut timeline = perf::Timeline::default();
             tracing::debug!(target: "glosel_perf", stage = "ready", elapsed_us = startup.elapsed().as_micros());
             loop {
@@ -265,6 +272,7 @@ pub fn run() -> Result<()> {
                         let mut anchor = None;
                         let input = match command {
                             Ok(Command::Hotkey(target, at, point)) => {
+                                if web_idle { continue; }
                                 anchor = Some(point);
                                 Input::Hotkey(target, at)
                             }
@@ -294,7 +302,7 @@ pub fn run() -> Result<()> {
                         sample_start = None;
                         match action {
                             Action::Verify(..) => continue,
-                            Action::Clear if once => {
+                            Action::Clear if once && !(web_window && profiling) => {
                                 if let Some(original) = check_focus.take() {
                                     let reason = match input {
                                         Input::Dismiss(_) => "dismiss",
@@ -309,6 +317,8 @@ pub fn run() -> Result<()> {
                             }
                             Action::Clear | Action::Preview(..) => {
                                 if visible {
+                                    // 网页采样组保留已初始化的服务和隐藏窗口，直至原定的 180 秒退出。
+                                    web_idle = web_window && profiling;
                                     tray.set_visible(None);
                                     if let Some(window) = popup.as_ref().map(|p| p.window)
                                         && let Err(error) = reset_popup(window, cx, None, Source::Echo)
@@ -317,6 +327,9 @@ pub fn run() -> Result<()> {
                                         tracing::warn!(%error, "收起失败，销毁弹窗");
                                         let _ = window.update(cx, |_, w, _| w.remove_window());
                                         popup = None;
+                                    }
+                                    if web_idle && popup.is_some() {
+                                        tracing::debug!(target: "glosel_perf", stage = "web_idle");
                                     }
                                 }
                                 continue;
