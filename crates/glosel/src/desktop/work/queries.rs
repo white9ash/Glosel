@@ -339,6 +339,59 @@ async fn prepared_words_use_local_spelling_and_misses_keep_the_original_selectio
 }
 
 #[tokio::test]
+async fn phrase_candidates_require_a_hit_and_misses_keep_the_original_spacing() {
+    use Expected::*;
+    let servers = Endpoints::bind().await;
+    let dir = Sandbox::new();
+    // 放入不应查询的同名词条，防止把词库没有收录误判为分类正确。
+    install(&dir)
+        .execute_batch(
+            "INSERT INTO entries VALUES
+            ('take into account','','考虑到'),
+            ('in the middle of nowhere','','偏远之地'),
+            ('user name','','用户名'),
+            ('get User Name','','获取用户名'),
+            ('これはペンです。','','不应命中'),
+            ('Read at your own pace.','','不应命中'),
+            ('rightInTheMiddleOfNowhere','','不应命中')",
+        )
+        .unwrap();
+    for provider in ["offline", "google-web", "google-cloud"] {
+        let plan = plan(provider);
+        let resolve = query::resolver(&plan, || query::open_in(dir.path()));
+        let mut q = Queries::new(&plan, &servers, &resolve);
+        q.click("take into\r\naccount");
+        q.finish(Entry("take into account\n考虑到")).await;
+        q.hotkey(
+            "in the middle of nowhere",
+            Entry("in the middle of nowhere\n偏远之地"),
+        )
+        .await;
+        q.hotkey("user_name", Entry("user name\n用户名")).await;
+        q.hotkey("getUserName", Entry("get User Name\n获取用户名"))
+            .await;
+        q.click("unknown  phrase");
+        if provider == "offline" {
+            q.finish(Failed(Failure::DictionaryMiss)).await;
+            q.hotkey("rightInTheMiddleOfNowhere", Failed(Failure::DictionaryMiss))
+                .await;
+        } else {
+            q.finish(Request(Sample::UnknownPhrase, "未知短语")).await;
+            q.hotkey(
+                "Read at your own pace.",
+                Request(Sample::English, "按自己的节奏阅读。"),
+            )
+            .await;
+            q.hotkey(
+                "これはペンです。",
+                Request(Sample::Japanese, "这是一支笔。"),
+            )
+            .await;
+        }
+    }
+}
+
+#[tokio::test]
 async fn online_misses_preserve_text_and_reuse_cache_only_after_dictionary_lookup() {
     use Expected::*;
     let servers = Endpoints::bind().await;

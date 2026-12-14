@@ -55,11 +55,13 @@ cargo run --locked --release -p glosel
 
 **升级提醒**　P1-4.4 起，已有的 `allow_copy_upload = true` 在重启后会生效。选择在线服务时，符合[外发条件](docs/safe-copy.md#复制结果联网)的复制结果在词典未命中或未安装时可能发往 Google。网页服务的 URL 含原文，Cloud 可能计费。可先用 `--check-config` 查看符合条件的规则数。只允许复制、本地查词时保留 `false`，该字段不影响 UIA。详见[配置字段](docs/phase-1.md#toml-配置)。
 
-### 只查本地英文单词
+### 本地英文单词和短语
 
-已有 [ECDICT 精简库](docs/source-acceptance.md)时，可先运行 `.\target\release\glosel.exe --check-dictionary` 检查词库，再运行 `.\target\release\glosel.exe --dictionary`。选中英文单词按 **Alt + Q**。未命中或词库异常时显示提示，不联网、不读取密钥。此模式不提供整句翻译。
+已有 [ECDICT 精简库](docs/source-acceptance.md)时，可先运行 `.\target\release\glosel.exe --check-dictionary` 检查词库，再运行 `.\target\release\glosel.exe --dictionary`。选中英文单词或短语按 **Alt + Q**。未命中或词库异常时显示提示，不联网、不读取密钥。此模式不提供整句翻译。
 
-配置在线服务时，两个入口都会先查词典，英文单词先匹配原词，再尝试无歧义的原形。未安装词库或正常未命中时，允许联网的查询先查所选服务的内存缓存，缓存未命中才发请求。翻译只去掉首尾空白，保留标点和换行。词库打不开、缺表或查询报错时会停止查询，不发送选区。安装或修复词库后请重启 Glosel。
+图标与快捷键共用[文本分类规则](docs/phase-2-tasks.md#p2-12-文本分类与-b02-离线验证)。英语单词和最多 5 词的短语候选查本地词典，先精确匹配，再尝试无歧义的原形。独立标识符按拆分后的词数判断，例如 `user_name` 可查 `user name`。命中才显示词典结果。明显短句、非英语字符组成的文本及超过 5 词的输入跳过词条查询。
+
+已配置在线服务且允许联网时，普通翻译、缺库或正常未命中的查询先查所选服务的内存缓存，缓存未命中才发请求。翻译只去掉原文首尾空白，保留标点和换行。词库打不开、缺表或查询报错时仍会停止查询，不发送选区。安装或修复词库后请重启 Glosel。
 
 ### 可选的 Google 在线模式
 
@@ -70,7 +72,7 @@ cargo run --locked --release -p glosel
 | Google Translate 网页接口，免密钥 | `.\target\release\glosel.exe --google-web` | `.\target\release\glosel.exe --check-google-web` |
 | [Google Cloud Basic v2](https://cloud.google.com/translate)，BYOK，可能计费 | `.\target\release\glosel.exe --google` | `.\target\release\glosel.exe --check-google` |
 
-两种在线模式均优先查本地英文单词和各自的内存缓存，未安装词库时可能直接联网。网页模式参考 Zotero PDF Translate 的默认 Google 服务。**网页请求使用 GET，选区原文会进入 URL**，请勿选中敏感内容。本机已通过英、日整句桌面验证，仍可能出现 HTTP 429。Cloud 需先完成[个人密钥配置](docs/google-translation.md)。其他在线引擎仍在规划中。
+两种在线模式均优先使用本地词典命中结果和各自的内存缓存，未安装词库时可能直接联网。网页模式参考 Zotero PDF Translate 的默认 Google 服务。**网页请求使用 GET，选区原文会进入 URL**，请勿选中敏感内容。本机已通过英、日整句桌面验证，仍可能出现 HTTP 429。Cloud 需先完成[个人密钥配置](docs/google-translation.md)。其他在线引擎仍在规划中。
 
 ### 离线取词实验
 

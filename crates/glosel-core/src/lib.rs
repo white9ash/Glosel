@@ -50,7 +50,7 @@ pub enum Failure {
     #[error("没有可用服务")]
     Unavailable,
     /// 用户指定了只查本地的模式，当前选区没有对应词条。
-    #[error("本地词典仅查英文单词，未找到词条。未发送选区。")]
+    #[error("本地词典仅查英文单词和短语，未找到词条。未发送选区。")]
     DictionaryMiss,
     /// 无法打开或查询词库。
     #[error("无法查询本地词典，请检查 ecdict-p03.sqlite。未发送选区。")]
@@ -115,7 +115,7 @@ pub enum Update {
     Reset,
     /// 追加一段译文。
     Chunk(String),
-    /// 单词命中本地词典，替换正文并标明来源。
+    /// 单词或短语命中本地词典，替换正文并标明来源。
     Dictionary(String),
     /// 取词结束，没有有效选区。
     EmptySelection,

@@ -1,5 +1,5 @@
 //! 只读查询可选的 P0-3 精简库。常驻模式在取词工作线程上执行。
-use glosel_core::text::PreparedText;
+use glosel_core::text::{PreparedText, TextClass};
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use std::path::Path;
 
@@ -25,29 +25,12 @@ impl Dictionary {
         Ok(Self(db))
     }
 
-    /// 只对英文单词尝试精确查询和无歧义的原形查询。未命中保留整个选区供后续翻译。
+    /// 只为英语单词或短语候选查词。普通翻译和未命中均由调用方继续使用原选区。
     pub fn lookup(&self, selection: &str) -> rusqlite::Result<Option<String>> {
-        let Some(text) = PreparedText::new(selection) else {
-            return Ok(None);
-        };
-        let literal = text.literal();
-        if let Some(entry) = self.lookup_word(literal)? {
-            return Ok(Some(entry));
-        }
-        let query = text.query();
-        if query == literal {
-            return Ok(None);
-        }
-        self.lookup_word(&query)
+        lookup_candidate(selection, |key| self.lookup_key(key))
     }
 
-    fn lookup_word(&self, word: &str) -> rusqlite::Result<Option<String>> {
-        if !word
-            .split(['-', '\''])
-            .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphabetic()))
-        {
-            return Ok(None);
-        }
+    fn lookup_key(&self, word: &str) -> rusqlite::Result<Option<String>> {
         for sql in QUERIES {
             let mut statement = self.0.prepare_cached(sql)?;
             let entry = statement
@@ -74,6 +57,29 @@ impl Dictionary {
     }
 }
 
+fn lookup_candidate(
+    selection: &str,
+    mut lookup: impl FnMut(&str) -> rusqlite::Result<Option<String>>,
+) -> rusqlite::Result<Option<String>> {
+    let Some(text) = PreparedText::new(selection) else {
+        return Ok(None);
+    };
+    let query = match text.classify() {
+        TextClass::Translation => return Ok(None),
+        TextClass::Word(key) | TextClass::Phrase(key) => key,
+    };
+    // 先分类再尝试原拼写，避免六词驼峰名按一个单词绕过上限。
+    let literal = text.literal();
+    if literal != query
+        && !literal.contains(char::is_whitespace)
+        && !literal.contains('_')
+        && let Some(hit) = lookup(literal)?
+    {
+        return Ok(Some(hit));
+    }
+    lookup(&query)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -95,7 +101,40 @@ mod tests {
     }
 
     #[test]
-    fn single_words_prefer_dictionary_while_other_selections_pass_through() {
+    fn b02_only_candidates_reach_the_dictionary() {
+        for (selection, expected_key) in [
+            ("“running”", Some("running")),
+            ("take into account", Some("take into account")),
+            ("in the middle of nowhere", Some("in the middle of nowhere")),
+            ("right in the middle of nowhere", None),
+            ("It works.", None),
+            ("これはペンです。", None),
+            ("unknown phrase", Some("unknown phrase")),
+            ("user_name", Some("user name")),
+            ("rightInTheMiddleOfNowhere", None),
+            ("right_in_the_middle_of_nowhere", None),
+            ("　\r\n", None),
+        ] {
+            let mut calls = Vec::new();
+            let hit = lookup_candidate(selection, |key| {
+                calls.push(key.to_owned());
+                Ok((key != "unknown phrase").then(|| "释义".to_owned()))
+            })
+            .unwrap();
+            assert_eq!(
+                calls,
+                expected_key.into_iter().collect::<Vec<_>>(),
+                "{selection}"
+            );
+            assert_eq!(
+                hit.is_some(),
+                expected_key.is_some() && selection != "unknown phrase"
+            );
+        }
+    }
+
+    #[test]
+    fn exact_words_and_unambiguous_forms_still_take_priority() {
         let db = Connection::open_in_memory().unwrap();
         db.execute_batch("CREATE TABLE entries(word TEXT PRIMARY KEY COLLATE NOCASE, phonetic TEXT, translation TEXT);
             CREATE TABLE forms(form TEXT PRIMARY KEY COLLATE NOCASE, lemma TEXT);

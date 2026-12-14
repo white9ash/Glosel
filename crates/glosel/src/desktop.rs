@@ -179,7 +179,7 @@ pub fn run() -> Result<()> {
     let runtime = Builder::new_current_thread().enable_all().build()?;
     match &service {
         Service::Echo { .. } => {}
-        Service::Dictionary => tracing::info!("仅查本地英文单词，未命中不联网"),
+        Service::Dictionary => tracing::info!("仅查本地英文单词和短语，未命中不联网"),
         Service::Google(_) if web_window => {
             if profiling {
                 tracing::info!(

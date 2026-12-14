@@ -1,6 +1,9 @@
 //! 显式查询的文本预处理。图标过滤、选区复核和普通翻译仍使用原文。
 use std::borrow::Cow;
 
+mod classify;
+pub use classify::TextClass;
+
 /// 借用完整选区。无须修复断行时，普通单词和段落都不复制。
 pub struct PreparedText<'a> {
     original: &'a str,
