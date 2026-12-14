@@ -102,6 +102,7 @@ $required = [ordered]@{
     '登录启动项归属' = 'startup::b19_unknown_startup_values_are_never_owned'
     '托盘菜单' = 'desktop::menu::b19_menu_order_toggle_and_cancel'
     '托盘图标和权限' = 'settings::tests::b19_tray_toggle_preserves_exclusions_and_denials'
+    '引导与设置跨重启' = 'desktop::welcome::tests::b17_to_b20_install_upgrade_edit_and_restart_keep_access_boundaries'
 }
 
 $offline = $env:CARGO_NET_OFFLINE

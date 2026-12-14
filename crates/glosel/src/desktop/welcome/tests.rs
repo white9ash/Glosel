@@ -6,6 +6,76 @@ use glosel_engine::package::Release;
 use std::{fs, io};
 
 #[test]
+fn b17_to_b20_install_upgrade_edit_and_restart_keep_access_boundaries() {
+    use glosel_core::config::{Shortcut, Theme};
+    for upgraded in [false, true] {
+        let dir = Sandbox::new();
+        let settings = Settings::isolated(dir.path());
+        let path = dir.path().join("config.toml");
+        if upgraded {
+            fs::write(&path,"version=1\ntranslation.provider='offline'\n[[apps]]\npath='C:/Private.exe'\nselection='deny'").unwrap();
+        }
+        let mut registrations = 0;
+        if needed(&RunMode::Resident, settings.load().unwrap().as_ref()) {
+            let done = Choices::default()
+                .finish(
+                    &settings,
+                    || panic!(),
+                    |_| panic!(),
+                    || {
+                        registrations += 1;
+                        Err(io::ErrorKind::PermissionDenied.into())
+                    },
+                )
+                .unwrap();
+            assert!(done.registration_failed);
+        }
+        assert_eq!(registrations, usize::from(!upgraded));
+        let old = settings.load().unwrap().unwrap();
+        assert!(!needed(&RunMode::Resident, Some(&old)));
+        assert!(old.hotkeys().vocabulary.is_none());
+        let before = settings.source().unwrap().unwrap();
+        let mut draft = old.draft();
+        draft.appearance.theme = Theme::Dark;
+        draft.appearance.font_size = 20;
+        draft.hotkeys.vocabulary = Some(Shortcut::new(true, false, true, "8").unwrap());
+        draft.icon = false;
+        draft.excluded.push("Reader.exe".into());
+        let edited = draft.validate().unwrap();
+        let writable = fs::metadata(&path).unwrap().permissions();
+        let mut denied = writable.clone();
+        denied.set_readonly(true);
+        fs::set_permissions(&path, denied).unwrap();
+        let failed = settings.apply(Some(&before), &edited, |_| panic!());
+        fs::set_permissions(&path, writable).unwrap();
+        assert!(failed.is_err());
+        assert_eq!(settings.source().unwrap().unwrap(), before);
+        settings
+            .apply(Some(&before), &edited, |_| panic!())
+            .unwrap();
+        let restart = Settings::isolated(dir.path());
+        let loaded = restart.load().unwrap().unwrap();
+        assert!(!needed(&RunMode::Resident, Some(&loaded)));
+        assert!(loaded == edited && loaded.appearance().theme == Theme::Dark);
+        assert_eq!(
+            loaded.hotkeys().vocabulary.unwrap().to_string(),
+            "Ctrl+Shift+8"
+        );
+        assert_eq!(loaded.upload_rule_count(), 0);
+        assert_eq!(loaded.provider(), Provider::Offline);
+        let plan = RunMode::Resident.plan(Some(loaded)).unwrap();
+        assert!(!plan.allow_preview(Some("C:/Book.exe")));
+        assert!(plan.copy_for(Some("C:/Reader.exe")).is_ok());
+        assert_eq!(plan.copy_for(Some("C:/Private.exe")).is_err(), upgraded);
+        restart.change_icon(true).unwrap();
+        let plan = RunMode::Resident.plan(restart.load().unwrap()).unwrap();
+        assert!(plan.allow_preview(Some("C:/Book.exe")));
+        assert!(!plan.allow_preview(Some("C:/Reader.exe")));
+        assert_eq!(plan.allow_preview(Some("C:/Private.exe")), !upgraded);
+    }
+}
+
+#[test]
 fn b17_first_run_skip_and_restart_without_registration() {
     for provider in [
         Provider::Offline,
