@@ -2,7 +2,7 @@
 
 Windows 划词翻译工具。选中文字后左击「译」或按翻译快捷键（默认 **Alt + Q**）查询，按 **Esc** 收起。支持本地英文词典、免密钥 Google 网页翻译、自备密钥的 Google Cloud Basic v2 和 [OpenAI 兼容服务](#多服务配置)。
 
-**[Phase 2 验收进度](docs/phase-2-acceptance.md)**　生词本、设置、托盘、Windows 系统语音和多服务翻译已接入。离线回归覆盖 B01–B21 的自动化部分，B22 已记录本地词库和回环事件耗时。新版桌面焦点、登录启动项、热键、设备实听和常驻资源仍待验证。可按[任务清单](docs/phase-2-tasks.md)复测。
+**[Phase 2 验收进度](docs/phase-2-acceptance.md)**　生词本、设置、托盘、Windows 系统语音和多服务翻译已接入。离线回归覆盖 B01–B21 的自动化部分，B22 已记录本地词库和回环事件耗时。[桌面回归与常驻测量](docs/phase-2-desktop.md)已覆盖五类应用和六组空闲。朗读后平均 54.60 MB，超过 50 MB 目标。登录启动项、真实图标点击和设备实听仍待验证。可按[任务清单](docs/phase-2-tasks.md)复测。
 
 **MVP 已完成 Windows 11 x64 单屏 125% 本机验收，可在已验证范围内试用。** 记事本双入口真实翻译通过。Chrome、Edge、Word 和 PDF 的结果见[应用矩阵](docs/phase-1-tasks.md#p1-72-跨应用桌面验收矩阵)。VS Code 受限模式下两次读取均为空，Edge PDF 有部分选区无法确认。Windows 10、不同 DPI 多屏和真实 Cloud 仍待验证。[移交报告](docs/phase-1-acceptance.md)汇总 A01–A14、构建哈希和复测条件。
 
@@ -220,7 +220,7 @@ cargo fetch --locked --target x86_64-pc-windows-msvc
 ./scripts/check-phase1.ps1
 ```
 
-脚本检查格式、Clippy 和工作区测试，逐项核对 B01–B21 的离线代表用例，并复核 Phase 0 和 MVP 归档。测试仅使用本机回环服务和模拟凭据。桌面、系统剪贴板与外部词库专项默认跳过，按各项说明单独运行。
+脚本检查格式、Clippy 和工作区测试，逐项核对 B01–B21 的离线代表用例，并复核 Phase 0、MVP 和 Phase 2 资源归档。测试仅使用本机回环服务和模拟凭据。桌面、系统剪贴板与外部词库专项默认跳过，按各项说明单独运行。
 
 只复核 MVP 数据可运行 `./scripts/check-mvp.ps1`。它读取 [55 条桌面记录](docs/phase-1-desktop.csv)和[性能归档](docs/phase-1-performance.md)，无需 Rust、联网或真实词库。A14 的三组查询后空闲平均专用工作集为 36.17–38.40 MB。分钟级采样未覆盖全天运行。
 

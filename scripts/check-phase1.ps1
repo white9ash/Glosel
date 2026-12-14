@@ -182,6 +182,12 @@ try {
     Write-Output "工作区通过 $($passed.Count) 项，覆盖全部 $($required.Count) 组代表用例。"
     & "$PSScriptRoot/check-phase0.ps1"
     & "$PSScriptRoot/check-mvp.ps1"
+    # 只复算固定样本，不启动桌面，不以资源达标作为离线检查的通过条件。
+    $samples = Join-Path $PSScriptRoot '../docs/phase-2-resources.csv'
+    $groups = @(& "$PSScriptRoot/summarize-measure.ps1" -Path $samples -Phase2)
+    foreach ($group in $groups) {
+        Write-Output "B22 归档 $($group.Stage)，有效样本 $($group.Samples)，平均专用工作集 $($group.MeanPrivateMB) MB，整机 CPU $($group.MachineCpuPercent)%"
+    }
 } finally {
     $env:CARGO_NET_OFFLINE = $offline
     Pop-Location
