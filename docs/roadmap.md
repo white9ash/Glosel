@@ -1,6 +1,6 @@
 # Glosel 开发路线
 
-Phase 0 已完成[本机原型总体验收](phase-0-acceptance.md)。Phase 1 已完成 [MVP 本机验收与移交](phase-1-acceptance.md)，可进入 Phase 2 的 v0.4 词典迭代。当前试用范围为 Windows 11 x86_64 单屏 125% 的已测场景。详见[任务清单](phase-1-tasks.md)、[产品需求](requirements.md)和[技术架构](architecture.md)。
+Phase 0 已完成[本机原型总体验收](phase-0-acceptance.md)。Phase 1 已完成 [MVP 本机验收与移交](phase-1-acceptance.md)，下一步按 [Phase 2 开发计划](phase-2.md)从 v0.4 词典迭代开始。当前试用范围为 Windows 11 x86_64 单屏 125% 的已测场景。详见 [MVP 任务清单](phase-1-tasks.md)、[产品需求](requirements.md)和[技术架构](architecture.md)。
 
 ## Phase 0　技术原型
 
@@ -64,7 +64,7 @@ Phase 0 已完成[本机原型总体验收](phase-0-acceptance.md)。Phase 1 已
 
 ## Phase 2　功能迭代
 
-按以下顺序逐项交付，每项补充对应的单元测试、集成测试和手动验收记录。版本号是规划标记。
+按以下顺序逐项交付，每项补充对应的单元测试、集成测试和手动验收记录。版本号是规划标记。[开发计划](phase-2.md)说明各版本的实现范围与待定项，[任务与验收清单](phase-2-tasks.md)记录依赖、进度和 B01–B22 的验收条件。
 
 | 里程碑 | 交付内容 | 重点验收 |
 | --- | --- | --- |
