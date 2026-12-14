@@ -40,6 +40,13 @@ $required = [ordered]@{
     '取消与迟到结果' = 'desktop::work::queries::submission::switching_closing_or_replacing_aborts_http_and_rejects_late_updates'
     '词典、缓存与弹窗' = 'desktop::work::queries::public_samples_reuse_one_popup_across_both_entries_dictionary_and_cache'
     '选区与全文复制' = 'popup::tests::clipboard_receives_only_complete_bodies_or_selected_characters'
+    '候选词典分流' = 'dictionary::tests::b02_only_candidates_reach_the_dictionary'
+    '精确与原形优先级' = 'tests::prefer_exact_then_unambiguous_lemma'
+    '词库校验失败保护' = 'desktop::dictionary_update::tests::b04_bad_digest_schema_and_sample_never_replace_the_previous_release'
+    '回环词典失败回退' = 'desktop::work::queries::collins::collins_miss_error_or_timeout_translates_the_original_once'
+    '音频缓存隔离' = 'speech::cache::tests::cache_separates_accent_voice_language_and_skips_failed_or_cancelled_playback'
+    '预览零请求' = 'desktop::work::tests::preview_never_reaches_copy_dictionary_or_network_and_hotkey_reads_afresh'
+    '拒绝先于读取' = 'desktop::work::permissions::deny_before_read_and_reject_mismatched_source_or_changed_identity'
     '文本预处理' = 'text::tests::preserve_paragraphs_indentation_and_utf8_boundaries'
     '词典分类与原文回退' = 'desktop::work::queries::prepared_words_use_local_spelling_and_misses_keep_the_original_selection'
     '结构化词条' = 'dictionary::tests::structured_senses_preserve_optional_fields_and_reject_corrupt_rows'
@@ -105,6 +112,31 @@ $required = [ordered]@{
     '引导与设置跨重启' = 'desktop::welcome::tests::b17_to_b20_install_upgrade_edit_and_restart_keep_access_boundaries'
 }
 
+# 每个 B 编号至少关联一个真实通过的测试。仅代表可离线验证的部分。
+$phase2 = [ordered]@{
+    B01 = '文本预处理'
+    B02 = '候选词典分流','词典分类与原文回退'
+    B03 = '精确与原形优先级','结构化词条'
+    B04 = '词库升级','词库校验失败保护'
+    B05 = '回环词典取消','回环词典失败回退'
+    B06 = '三种结果布局','选区与全文复制'
+    B07 = '手动发音请求'
+    B08 = '系统语音口音'
+    B09 = '音频缓存淘汰','连续朗读取消','音频缓存隔离'
+    B10 = '多服务配置','端点凭据隔离','主动连接测试'
+    B11 = '逐字节流式翻译','异常断流','整段流超时'
+    B12 = '回退条件与去重','按序转交授权','回退来源与正文'
+    B13 = '流式查询取消与改选','AI 译文缓存隔离'
+    B14 = '生词本去重与坏记录','生词本批量写入回滚'
+    B15 = '生词本筛选、排序与删除','生词本末页刷新'
+    B16 = '生词本跨格式交换','生词本收藏到重建检索'
+    B17 = '升级与损坏配置保护','引导与设置跨重启'
+    B18 = '设置权限边界','设置保存失败保护'
+    B19 = '快捷键冲突保护','托盘菜单','托盘图标和权限','登录启动项归属'
+    B20 = '外观配置兼容','主题配色'
+    B21 = '预览零请求','图标复核','复制恢复','复制外发权限','取消与迟到结果','拒绝先于读取'
+}
+
 $offline = $env:CARGO_NET_OFFLINE
 Push-Location (Join-Path $PSScriptRoot '..')
 try {
@@ -134,6 +166,18 @@ try {
         if ($passed -cnotcontains $required[$group]) {
             throw "缺少通过记录，$group 需核对 $($required[$group])"
         }
+    }
+    $expected = 1..21 | ForEach-Object { 'B{0:D2}' -f $_ }
+    if (($phase2.Keys -join ',') -cne ($expected -join ',')) { throw 'Phase 2 代表用例编号缺失或乱序' }
+    foreach ($id in $phase2.Keys) {
+        $groups = @($phase2[$id])
+        if (!$groups.Count) { throw "$id 没有配置离线用例" }
+        foreach ($group in $groups) {
+            if (!$required.Contains($group) -or $passed -cnotcontains $required[$group]) {
+                throw "$id 缺少通过记录，请检查 $group"
+            }
+        }
+        Write-Output "$id 离线代表用例通过　$($groups -join '、')"
     }
     Write-Output "工作区通过 $($passed.Count) 项，覆盖全部 $($required.Count) 组代表用例。"
     & "$PSScriptRoot/check-phase0.ps1"

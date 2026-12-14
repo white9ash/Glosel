@@ -17,5 +17,5 @@ jobs:
         run: rustup show active-toolchain
       - name: 按锁文件准备 Windows x64 依赖
         run: cargo fetch --locked --target x86_64-pc-windows-msvc
-      - name: 离线检查格式、Clippy、工作区测试、Phase 0 和 MVP 归档
+      - name: 离线检查格式、Clippy、工作区测试、B01–B21 代表用例及历史归档
         run: ./scripts/check-phase1.ps1
