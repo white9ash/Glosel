@@ -92,6 +92,41 @@ allow_copy_upload=true
 }
 
 #[test]
+fn b10_target_command_is_read_only_and_rejects_disabled_or_unknown_ids() {
+    let profile = Profile::new();
+    let dir = profile.path().join("Glosel");
+    fs::create_dir(&dir).unwrap();
+    let file = dir.join("config.toml");
+    let config = "version=1\ntranslation.order=['local-ai','google-web']\n[[translation.openai]]\nid='local-ai'\nbase_url='http://127.0.0.1:8080/v1'\nmodel='PRIVATE'";
+    fs::write(&file, config).unwrap();
+    let run = |args: &[&str]| profile.run().args(args).output().unwrap();
+    let target = run(&["--credential-target", "local-ai"]);
+    assert!(target.status.success());
+    assert_eq!(
+        String::from_utf8(target.stdout).unwrap().trim(),
+        "Glosel/OpenAI/v1/79280e391d9c21999e1ba4e5c5642259656675aa21d41ee774dfcff1b81ad762"
+    );
+    for args in [
+        &["--credential-target"][..],
+        &["--credential-target", "google-cloud"],
+        &["--credential-target", "PRIVATE"],
+        &["--credential-target", "local-ai", "PRIVATE"],
+        &["--check-credentials", "PRIVATE"],
+    ] {
+        let output = run(args);
+        assert!(!output.status.success());
+        assert!(
+            !String::from_utf8_lossy(&[output.stdout, output.stderr].concat()).contains("PRIVATE")
+        );
+    }
+    assert_eq!(fs::read_to_string(&file).unwrap(), config);
+    fs::write(&file, "version=1\ntranslation.provider='google-web'").unwrap();
+    assert!(run(&["--check-credentials"]).status.success());
+    fs::write(&file, "version=1").unwrap();
+    assert!(!run(&["--check-credentials"]).status.success());
+}
+
+#[test]
 fn b10_check_config_reports_counts_without_contacting_or_exposing_services() {
     let profile = Profile::new();
     let dir = profile.path().join("Glosel");

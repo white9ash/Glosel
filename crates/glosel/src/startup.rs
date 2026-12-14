@@ -22,6 +22,8 @@ pub enum RunMode {
     WebWindow,
     InitConfig,
     CheckConfig,
+    CredentialTarget(String),
+    CheckCredentials,
 }
 
 impl RunMode {
@@ -53,6 +55,10 @@ impl RunMode {
             ["--check-google-web-window"] => WebWindow,
             ["--init-config"] => InitConfig,
             ["--check-config"] => CheckConfig,
+            ["--credential-target", id] if !id.is_empty() && !id.starts_with("--") => {
+                CredentialTarget((*id).into())
+            }
+            ["--check-credentials"] => CheckCredentials,
             ["--copy-vscode", tail @ ..] if matches!(tail, [] | ["--check"]) => {
                 Copy(CopyMode::VsCode, !tail.is_empty())
             }
@@ -68,7 +74,7 @@ impl RunMode {
                 Copy(CopyMode::Edit((*exe).into()), !tail.is_empty())
             }
             _ => bail!(
-                "用法 glosel [--init-config | --check-config | --dictionary | --check-dictionary | --check-dictionary-update 来源 | --update-dictionary 来源 | --google-web | --check-google-web | --check-google-web-en | --check-google-web-window | --google | --check-google | --demo | --measure | --measure-long | --check-uia | --check-window | --copy-edge-pdf [--check] | --copy-vscode [--check] | --copy-edit 应用.exe [--check]]"
+                "用法 glosel [--init-config | --check-config | --credential-target 服务ID | --check-credentials | --dictionary | --check-dictionary | --check-dictionary-update 来源 | --update-dictionary 来源 | --google-web | --check-google-web | --check-google-web-en | --check-google-web-window | --google | --check-google | --demo | --measure | --measure-long | --check-uia | --check-window | --copy-edge-pdf [--check] | --copy-vscode [--check] | --copy-edit 应用.exe [--check]]"
             ),
         })
     }
@@ -78,6 +84,8 @@ impl RunMode {
             self,
             Self::InitConfig
                 | Self::CheckConfig
+                | Self::CredentialTarget(_)
+                | Self::CheckCredentials
                 | Self::CheckDictionary
                 | Self::DictionaryUpdate { .. }
                 | Self::CheckGoogle(_)
@@ -273,7 +281,8 @@ impl LaunchPlan {
                     "Google Cloud 需要 Windows 凭据管理器中的普通凭据 Glosel/GoogleTranslation/v2。仅查本地词典可用 --dictionary"
                 )?;
                 let engine = cloud(&key).map_err(|error| match error {
-                    Failure::Denied => anyhow::Error::new(CredentialError::Invalid),
+                    Failure::Denied => anyhow::Error::new(CredentialError::Invalid)
+                        .context("请检查 Glosel/GoogleTranslation/v2 普通凭据"),
                     other => anyhow::Error::new(other),
                 })?;
                 Ok(Service::Google(engine, dictionary()?))

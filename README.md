@@ -80,6 +80,20 @@ stream = true
 - 地址使用 HTTPS，本机回环 IP 或 `localhost` 可用 HTTP。填写 API 根地址，保留必要的版本路径。地址不可包含用户信息、查询参数或片段。相同地址与模型的组合不可重复。不要把密钥放进任何字段。
 - 用 `--check-config` 查看当前可装配的 `provider`、已列入顺序的数量 `enabled_services` 和当前不会运行的数量 `pending_services`。该命令不测试连接、不检查密钥、不修改配置。
 
+### 独立服务凭据
+
+使用上面的示例时，先核对服务地址，再在工程根目录运行以下命令。将 `local-ai` 换成已启用的服务 ID。
+
+```powershell
+.\target\release\glosel.exe --credential-target local-ai
+```
+
+该命令只显示 Windows 普通凭据地址，不读取密码。打开控制面板 → 凭据管理器 → Windows 凭据 → 添加普通凭据，地址填命令输出的完整一行，用户名填 `Glosel`，密码填该服务的个人 API Key。修改或删除也在此处操作。不要把密钥写入配置、命令行或日志。
+
+- AI 凭据按服务 ID 和规范化后的完整 Base URL 区分。切换 ID、主机、协议、端口或路径后，重新查询地址并单独配置。仅改模型、提示词、流式开关或顺序时沿用该服务原有凭据。程序不会迁移或删除旧凭据。
+- `google-cloud` 沿用 `Glosel/GoogleTranslation/v2`，`google-web` 无需凭据。未启用的服务不能按 ID 查询。
+- 主动运行 `.\target\release\glosel.exe --check-credentials` 按顺序检查本地凭据。缺少、无法读取或格式无效时按序号提示并跳过。输出的 `ready` 包含免密钥服务，全部不可用或纯离线时返回失败。该命令不会连接服务，不能证明密钥已获授权。
+
 ### 本地英文单词和短语
 
 已有 [ECDICT 精简库](docs/source-acceptance.md)时，可先运行 `.\target\release\glosel.exe --check-dictionary` 检查词库，再运行 `.\target\release\glosel.exe --dictionary`。选中英文单词或短语按 **Alt + Q**。未命中或词库异常时显示提示，不联网、不读取密钥。此模式不提供整句翻译。

@@ -4,7 +4,7 @@ pub mod copy;
 #[cfg(windows)]
 mod credentials;
 #[cfg(windows)]
-pub use credentials::{CredentialError, google_api_key};
+pub use credentials::{CredentialError, CredentialTarget, google_api_key};
 #[cfg(windows)]
 mod desktop;
 #[cfg(windows)]

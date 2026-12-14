@@ -12,6 +12,7 @@ mod perf;
 #[cfg(test)]
 mod popup_check;
 mod query;
+mod services;
 mod work;
 use glosel_core::interaction::{Action, Anchor, Input, READ_LIMIT};
 use glosel_core::{Event, Failure, RequestId, Update};
@@ -132,6 +133,9 @@ pub fn run() -> Result<()> {
     match mode {
         RunMode::InitConfig => return Settings::standard()?.initialize(),
         RunMode::CheckConfig => return Settings::standard()?.check(),
+        RunMode::CredentialTarget(_) | RunMode::CheckCredentials => {
+            return services::run(&mode);
+        }
         RunMode::CheckDictionary => return query::check_dictionary(),
         RunMode::DictionaryUpdate {
             ref location,

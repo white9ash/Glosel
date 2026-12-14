@@ -18,6 +18,17 @@ pub enum TranslationService<'a> {
     OpenAi(&'a OpenAiService),
 }
 
+impl<'a> TranslationService<'a> {
+    /// 配置中用于显式选择服务的标识。不能用它单独绑定凭据。
+    pub fn id(self) -> &'a str {
+        match self {
+            Self::GoogleWeb => "google-web",
+            Self::GoogleCloud => "google-cloud",
+            Self::OpenAi(service) => service.id(),
+        }
+    }
+}
+
 /// OpenAI 兼容服务的非凭据参数。避免实现 Debug 以免泄露端点、模型或提示词。
 #[derive(Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
