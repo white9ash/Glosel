@@ -73,8 +73,8 @@ fn measure(tx: async_channel::Sender<Command>, long: bool) {
 }
 
 // 与常驻模式共用同一个适配器，固定公开样例不经过取词和剪贴板。
-async fn check_google(engine: &Google) -> Result<()> {
-    for (lang, text) in SAMPLES {
+async fn check_google(engine: &Google, samples: &[(&str, &str)]) -> Result<()> {
+    for &(lang, text) in samples {
         let start = Instant::now();
         let (translated, detected) = engine.translate_detected(text).await?;
         if detected != lang || !translated.chars().any(|c| ('一'..='鿿').contains(&c)) {
@@ -98,7 +98,7 @@ async fn run_fixed(mode: &RunMode, service: &Service) -> Result<()> {
     match mode {
         RunMode::CheckGoogle(_) => {
             tracing::info!(provider, "开始固定样例检查");
-            check_google(engine).await
+            check_google(engine, &SAMPLES).await
         }
         RunMode::CheckEnglish => {
             let start = Instant::now();
@@ -133,7 +133,7 @@ pub fn run() -> Result<()> {
     match mode {
         RunMode::InitConfig => return Settings::standard()?.initialize(),
         RunMode::CheckConfig => return Settings::standard()?.check(),
-        RunMode::CredentialTarget(_) | RunMode::CheckCredentials => {
+        RunMode::CredentialTarget(_) | RunMode::CheckCredentials | RunMode::CheckService(_) => {
             return services::run(&mode);
         }
         RunMode::CheckDictionary => return query::check_dictionary(),

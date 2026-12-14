@@ -52,6 +52,10 @@ $required = [ordered]@{
     '连续朗读取消' = 'popup::speech::tests::cancellation_stops_current_and_only_the_latest_queued_request_is_played'
     '多服务配置' = 'b10_order_is_explicit_and_round_trips_without_secrets'
     '配置检查脱敏' = 'b10_check_config_reports_counts_without_contacting_or_exposing_services'
+    '独立凭据地址' = 'credentials::tests::b10_target_binds_service_and_normalized_endpoint_only'
+    '缺失凭据跳过' = 'desktop::services::tests::b10_inspection_skips_missing_keys_in_order_without_expanding_permissions'
+    '端点凭据隔离' = 'desktop::services::tests::b10_switching_endpoint_cannot_reuse_or_forward_the_previous_key'
+    '主动连接测试' = 'openai::tests::b10_probe_uses_public_input_once_and_redacts_errors'
 }
 
 $offline = $env:CARGO_NET_OFFLINE

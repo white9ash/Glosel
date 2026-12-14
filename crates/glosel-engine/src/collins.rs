@@ -37,7 +37,7 @@ impl CollinsLoopback {
         if key.len() > 512 {
             return None;
         }
-        let mut response = self
+        let response = self
             .client
             .post(format!("http://127.0.0.1:{}/dictionary", self.port))
             .json(&serde_json::json!({"query":key}))
@@ -47,13 +47,7 @@ impl CollinsLoopback {
         if response.status() != StatusCode::OK {
             return None;
         }
-        let mut data = Vec::new();
-        while let Some(chunk) = response.chunk().await.ok()? {
-            if data.len() + chunk.len() > 64 * 1024 {
-                return None;
-            }
-            data.extend_from_slice(&chunk);
-        }
+        let data = crate::http::read_limited(response, 64 * 1024).await.ok()?;
         let json: Value = serde_json::from_slice(&data).ok()?;
         let headword = json["headword"].as_str()?.trim();
         if !headword.eq_ignore_ascii_case(&key) {

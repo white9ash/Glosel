@@ -282,6 +282,45 @@ fn cloud_credential_failure_prevents_both_clients_from_starting() {
 }
 
 #[tokio::test]
+async fn b10_selected_google_probe_reads_only_its_own_credential_and_sends_one_sample() {
+    use super::services::connect;
+    let servers = Endpoints::bind().await;
+    let config =
+        Config::parse("version=1\ntranslation.order=['google-cloud','google-web']").unwrap();
+    for (id, provider) in [
+        ("google-web", Provider::GoogleWeb),
+        ("google-cloud", Provider::GoogleCloud),
+    ] {
+        let mode = RunMode::parse(&["--check-service".into(), id.into()]).unwrap();
+        assert!(!mode.uses_tray());
+        let mut reads = 0;
+        let probe = connect(
+            &config,
+            id,
+            |target| {
+                assert_eq!(target.name(), "Glosel/GoogleTranslation/v2");
+                reads += 1;
+                Ok("fixture".into())
+            },
+            || Google::loopback(servers.web.local_addr().unwrap().port(), true),
+            |key| {
+                assert!(key == "fixture");
+                Google::loopback(servers.cloud.local_addr().unwrap().port(), false)
+            },
+        );
+        let (result, actual) = timeout(Duration::from_secs(3), async {
+            tokio::join!(probe, servers.reply(Sample::English))
+        })
+        .await
+        .unwrap();
+        result.unwrap();
+        assert_eq!(actual, provider);
+        assert_eq!(reads, usize::from(provider == Provider::GoogleCloud));
+        servers.assert_idle().await;
+    }
+}
+
+#[tokio::test]
 async fn fixed_checks_only_send_built_in_samples_on_explicit_execution() {
     use Provider::*;
     use Sample::*;

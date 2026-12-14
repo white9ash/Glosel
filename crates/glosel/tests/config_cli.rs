@@ -112,6 +112,10 @@ fn b10_target_command_is_read_only_and_rejects_disabled_or_unknown_ids() {
         &["--credential-target", "PRIVATE"],
         &["--credential-target", "local-ai", "PRIVATE"],
         &["--check-credentials", "PRIVATE"],
+        &["--check-service"],
+        &["--check-service", "google-cloud"],
+        &["--check-service", "PRIVATE"],
+        &["--check-service", "local-ai", "PRIVATE"],
     ] {
         let output = run(args);
         assert!(!output.status.success());

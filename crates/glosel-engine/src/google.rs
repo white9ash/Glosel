@@ -1,4 +1,5 @@
 //! Google Translate 网页接口与个人密钥模式的 Google Cloud Translation Basic v2。
+use crate::http::{read_limited, transport};
 use glosel_core::{Failure, Translator};
 use reqwest::{Client, StatusCode, header::HeaderValue, redirect::Policy};
 use serde_json::{Value, json};
@@ -266,15 +267,8 @@ impl Google {
     }
 }
 
-async fn read_body(mut response: reqwest::Response) -> Result<Vec<u8>, Failure> {
-    let mut bytes = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(transport)? {
-        if chunk.len() > MAX_RESPONSE - bytes.len() {
-            return Err(Failure::InvalidResponse);
-        }
-        bytes.extend_from_slice(&chunk);
-    }
-    Ok(bytes)
+async fn read_body(response: reqwest::Response) -> Result<Vec<u8>, Failure> {
+    read_limited(response, MAX_RESPONSE).await
 }
 
 impl Translator for Google {
@@ -291,14 +285,6 @@ impl Translator for Google {
         let (translated, source) = self.translate_detected(text).await?;
         emit(&translated);
         Ok(glosel_core::speech::Language::parse(&source))
-    }
-}
-
-fn transport(error: reqwest::Error) -> Failure {
-    if error.is_timeout() {
-        Failure::Timeout
-    } else {
-        Failure::Network
     }
 }
 
