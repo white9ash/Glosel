@@ -13,6 +13,9 @@ name = "dictionary_probe"
 test = true
 
 [dependencies]
+thiserror.workspace = true
+# 本地与回环词库安装共用摘要校验，复用原建库工具锁定的跨平台实现。
+sha2 = "0.11"
 tracing.workspace = true
 glosel-core.workspace = true
 tokio.workspace = true
@@ -25,5 +28,4 @@ rusqlite = { version = "0.44", features = ["bundled"] }
 [dev-dependencies]
 anyhow = "1"
 csv = "1.4"
-sha2 = "0.11"
 tokio = { workspace = true, features = ["test-util", "net", "io-util"] }

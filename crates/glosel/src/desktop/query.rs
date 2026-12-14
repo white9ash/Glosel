@@ -90,11 +90,20 @@ pub(super) fn open_in(dir: &Path) -> LocalDb {
     Ok(db)
 }
 
-// 每个工作线程只打开一次，回显、预览与点击复核不触碰 SQLite。
+#[cfg(test)]
 pub(super) fn resolver(
     plan: &LaunchPlan,
     open: impl FnOnce() -> LocalDb,
 ) -> impl Fn(String, bool) -> Lookup {
+    resolver_with_updates(plan, open, || Ok(None))
+}
+
+pub(super) fn resolver_with_updates(
+    plan: &LaunchPlan,
+    open: impl FnOnce() -> LocalDb,
+    installed: impl Fn() -> Result<Option<std::path::PathBuf>>,
+) -> impl Fn(String, bool) -> Lookup {
+    let managed = std::cell::RefCell::new(None);
     let db = LazyCell::new(|| {
         let db = open();
         tracing::info!(available = matches!(db, Ok(Some(_))), "本地 ECDICT");
@@ -104,7 +113,23 @@ pub(super) fn resolver(
         if plan.service.is_none() || text.trim().is_empty() {
             return Lookup::Text(text);
         }
-        lookup(&db, only_local, text)
+        match installed() {
+            Ok(Some(path)) => {
+                let mut slot = managed.borrow_mut();
+                if !matches!(&*slot, Some((active, _)) if active == &path) {
+                    let Ok(dictionary) = Dictionary::open(&path) else {
+                        return Lookup::Failed(Failure::DictionaryUnavailable);
+                    };
+                    *slot = Some((path, Ok(Some(dictionary))));
+                }
+                match &*slot {
+                    Some((_, active)) => lookup(active, only_local, text),
+                    None => Lookup::Failed(Failure::DictionaryUnavailable),
+                }
+            }
+            Ok(None) if managed.borrow().is_none() => lookup(&db, only_local, text),
+            _ => Lookup::Failed(Failure::DictionaryUnavailable),
+        }
     }
 }
 
@@ -124,9 +149,18 @@ pub(super) fn lookup(db: &LocalDb, only_local: bool, text: String) -> Lookup {
 }
 
 pub(super) fn check_dictionary() -> Result<()> {
-    let db = local_dictionary();
+    let db = match super::dictionary_update::installed()? {
+        Some(path) => Ok(Some(Dictionary::open(&path)?)),
+        None => local_dictionary(),
+    };
+    validate_samples(&db)?;
+    tracing::info!("本地词典检查通过，精确命中、原形和整句未命中均符合预期");
+    Ok(())
+}
+
+pub(super) fn validate_samples(db: &LocalDb) -> Result<()> {
     for sample in ["BILINGUAL", "actioned", "Read at your own pace."] {
-        match lookup(&db, true, sample.into()) {
+        match lookup(db, true, sample.into()) {
             Lookup::Local(entry)
                 if sample == "BILINGUAL"
                     && !entry.lemmatized
@@ -140,7 +174,6 @@ pub(super) fn check_dictionary() -> Result<()> {
             _ => bail!("本地词典样例未通过"),
         }
     }
-    tracing::info!("本地词典检查通过，精确命中、原形和整句未命中均符合预期");
     Ok(())
 }
 

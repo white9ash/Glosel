@@ -4,6 +4,7 @@ use crate::{
     startup::{RunMode, Service},
 };
 use anyhow::{Context as _, Result, bail};
+mod dictionary_update;
 mod icon;
 #[cfg(test)]
 mod loopback;
@@ -132,6 +133,15 @@ pub fn run() -> Result<()> {
         RunMode::InitConfig => return Settings::standard()?.initialize(),
         RunMode::CheckConfig => return Settings::standard()?.check(),
         RunMode::CheckDictionary => return query::check_dictionary(),
+        RunMode::DictionaryUpdate {
+            ref location,
+            check,
+        } => {
+            return Builder::new_current_thread()
+                .enable_all()
+                .build()?
+                .block_on(dictionary_update::run(location, check));
+        }
         _ => {}
     }
     // 固定在线检查在创建托盘、监听器及取词线程之前独立结束。

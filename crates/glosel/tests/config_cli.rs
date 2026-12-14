@@ -14,6 +14,49 @@ impl Profile {
 }
 
 #[test]
+fn b04_commands_check_install_and_reopen_without_modifying_the_profile() {
+    let profile = Profile::new();
+    let source = Profile::new();
+    let db = source.path().join("ecdict-p03.sqlite");
+    rusqlite::Connection::open(&db)
+        .unwrap()
+        .execute_batch(
+            "CREATE TABLE entries(word TEXT PRIMARY KEY COLLATE NOCASE, translation TEXT);
+         CREATE TABLE forms(form TEXT PRIMARY KEY, lemma TEXT);
+         INSERT INTO entries VALUES ('bilingual','双语的'), ('action','行动');
+         INSERT INTO forms VALUES ('actioned','action');",
+        )
+        .unwrap();
+    let release = glosel_engine::package::Release::for_database(12, &db).unwrap();
+    fs::write(source.path().join("manifest.json"), release.encode()).unwrap();
+    let dir = profile.path().join("Glosel");
+    fs::create_dir(&dir).unwrap();
+    fs::write(dir.join("config.toml"), "invalid").unwrap();
+    fs::write(dir.join("vocabulary.sqlite"), "unchanged").unwrap();
+    let run = |flag| profile.run().arg(flag).arg(source.path()).output().unwrap();
+    assert!(run("--check-dictionary-update").status.success());
+    assert!(!dir.join("dictionaries").exists());
+    assert!(run("--update-dictionary").status.success());
+    assert!(
+        profile
+            .run()
+            .arg("--check-dictionary")
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    assert_eq!(
+        fs::read_to_string(dir.join("config.toml")).unwrap(),
+        "invalid"
+    );
+    assert_eq!(
+        fs::read_to_string(dir.join("vocabulary.sqlite")).unwrap(),
+        "unchanged"
+    );
+}
+
+#[test]
 fn upload_check_counts_only_eligible_rules_without_exposing_paths() {
     let profile = Profile::new();
     let dir = profile.path().join("Glosel");

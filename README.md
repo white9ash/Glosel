@@ -63,6 +63,26 @@ cargo run --locked --release -p glosel
 
 已配置在线服务且允许联网时，普通翻译、缺库或正常未命中的查询先查所选服务的内存缓存，缓存未命中才发请求。翻译只去掉原文首尾空白，保留标点和换行。词库打不开、缺表或查询报错时仍会停止查询，不发送选区。安装或修复词库后请重启 Glosel。
 
+### 手动检查和更新本地词库
+
+开发版只接受可信的本机目录或 `http://127.0.0.1:端口` 回环源。准备独立目录，放入一个已有的 `ecdict-p03.sqlite` 精简库副本。在该目录首次制作 `manifest.json` 时，可用 PowerShell 7 执行下列命令。后续新版本需增大版本号。清单中的摘要用于核对文件完整性，不能证明来源可信。
+
+```powershell
+$db = Get-Item -LiteralPath .\ecdict-p03.sqlite
+@{ version = 1; bytes = $db.Length; sha256 = (Get-FileHash -LiteralPath $db.FullName -Algorithm SHA256).Hash } |
+    ConvertTo-Json | Set-Content -LiteralPath .\manifest.json -Encoding utf8NoBOM -NoClobber
+```
+
+在项目根目录执行以下命令，将示例目录换为实际来源。检查只读取清单，更新命令独立运行，无须启动托盘。
+
+```powershell
+.\target\release\glosel.exe --check-dictionary-update C:\Example\ECDICT
+.\target\release\glosel.exe --update-dictionary C:\Example\ECDICT
+.\target\release\glosel.exe --check-dictionary
+```
+
+托管词库位于 `%APPDATA%\Glosel\dictionaries`，优先于 EXE 旁的手动词库。按版本和摘要单独存放，校验及重开成功后才切换 `active.json`，下一次显式查询生效。旧版本文件保留，暂不自动清理。首次安装前，托管版本显示 0。此功能不会自动检查更新或访问公共发布站。
+
 ### 可选的 Google 在线模式
 
 在项目根目录执行 `cargo build --locked --release -p glosel` 后，选用下表中的一个命令。下表的在线命令行模式下 **Alt + Q 可能将当前选区发送给选定服务**，取词仅使用只读 UIA。检查模式仅发送固定英、日样例，首条失败即停止。两条路径互不切换。

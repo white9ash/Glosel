@@ -153,7 +153,11 @@ pub(super) fn worker(
     check: bool,
     warn_clipboard: impl FnMut(),
 ) {
-    let resolve = query::resolver(&plan, query::local_dictionary);
+    let resolve = query::resolver_with_updates(
+        &plan,
+        query::local_dictionary,
+        super::dictionary_update::installed,
+    );
     serve(incoming, results, warn_clipboard, |job| {
         let start = Instant::now();
         let target = job.target;

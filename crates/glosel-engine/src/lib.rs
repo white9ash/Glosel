@@ -1,6 +1,7 @@
 //! 普通翻译适配器与离线模拟服务。
 mod dictionary;
 mod google;
+pub mod package;
 pub use dictionary::Dictionary;
 use glosel_core::{Failure, Translator};
 pub use google::{Google, WebCheck};

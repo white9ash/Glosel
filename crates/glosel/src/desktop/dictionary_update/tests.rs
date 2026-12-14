@@ -1,0 +1,196 @@
+use super::*;
+use crate::{desktop::query::Lookup, sandbox::Sandbox, startup::RunMode};
+use glosel_core::{Failure, config::Provider};
+use rusqlite::Connection;
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::TcpListener,
+};
+
+fn package(dir: &Path, version: u64) -> Release {
+    let path = dir.join("ecdict-p03.sqlite");
+    let db = Connection::open(&path).unwrap();
+    db.execute_batch("CREATE TABLE IF NOT EXISTS entries(word TEXT PRIMARY KEY COLLATE NOCASE, translation TEXT);
+        CREATE TABLE IF NOT EXISTS forms(form TEXT PRIMARY KEY, lemma TEXT);
+        INSERT OR REPLACE INTO entries VALUES ('action','行动');
+        INSERT OR REPLACE INTO forms VALUES ('actioned','action');").unwrap();
+    db.execute(
+        "INSERT OR REPLACE INTO entries VALUES ('bilingual',?)",
+        [format!("双语的{version}")],
+    )
+    .unwrap();
+    drop(db);
+    let release = Release::for_database(version, &path).unwrap();
+    fs::write(dir.join("manifest.json"), release.encode()).unwrap();
+    release
+}
+
+fn local(dir: &Sandbox) -> PackageSource {
+    PackageSource::new(dir.path().to_str().unwrap()).unwrap()
+}
+
+#[tokio::test]
+async fn b04_activate_only_complete_versions_and_refresh_the_reader() {
+    let source = Sandbox::new();
+    let target = Sandbox::new();
+    let dir = target.path();
+    let store = local(&source);
+    let plan = RunMode::Service(Provider::GoogleWeb).plan(None).unwrap();
+    let resolve = query::resolver_with_updates(&plan, || Ok(None), || active_path(dir));
+    let check = |expected| {
+        let Lookup::Local(entry) = resolve("bilingual".into(), false) else {
+            panic!()
+        };
+        assert_eq!(entry.senses[0].meaning, format!("双语的{expected}"));
+    };
+    assert!(matches!(
+        resolve("bilingual".into(), false),
+        Lookup::Text(_)
+    ));
+    let v1 = package(source.path(), 1);
+    let offered = store.check().await.unwrap();
+    assert!(offered == v1 && current(dir).unwrap().is_none());
+    assert!(install(dir, &store, &v1).await.unwrap());
+    let held = Dictionary::open(&dir.join(v1.filename())).unwrap();
+    check(1);
+    let v2 = package(source.path(), 2);
+    let lock = File::open(dir.join("install.lock")).unwrap();
+    lock.try_lock().unwrap();
+    assert!(install(dir, &store, &v2).await.is_err());
+    drop(lock);
+    check(1);
+    assert!(install(dir, &store, &v2).await.unwrap());
+    check(2);
+    assert_eq!(
+        held.lookup("bilingual").unwrap().unwrap().senses[0].meaning,
+        "双语的1"
+    );
+    assert!(!install(dir, &store, &v2).await.unwrap());
+    assert!(!install(dir, &store, &v1).await.unwrap());
+    check(2);
+    fs::write(dir.join(ACTIVE), b"invalid").unwrap();
+    assert_eq!(
+        resolve("running".into(), false),
+        Lookup::Failed(Failure::DictionaryUnavailable)
+    );
+}
+
+#[tokio::test]
+async fn b04_cancel_download_and_retry_after_a_locked_manifest() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let source = Sandbox::new();
+    let target = Sandbox::new();
+    let dir = target.path();
+    let store = local(&source);
+    let old = package(source.path(), 1);
+    install(dir, &store, &old).await.unwrap();
+    let next = package(source.path(), 2);
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let blocked =
+        PackageSource::new(&format!("http://{}", listener.local_addr().unwrap())).unwrap();
+    tokio::select! {
+        result = install(dir, &blocked, &next) => panic!("下载未等待响应 {result:?}"),
+        peer = listener.accept() => { drop(peer.unwrap()); }
+    }
+    assert!(current(dir).unwrap() == Some(old.clone()));
+    assert!(!dir.join(next.filename()).exists());
+    // 禁止替换当前清单，模拟校验通过后在最后一步失败。
+    let guard = File::options()
+        .read(true)
+        .share_mode(1)
+        .open(dir.join(ACTIVE))
+        .unwrap();
+    assert!(install(dir, &store, &next).await.is_err());
+    drop(guard);
+    assert!(current(dir).unwrap() == Some(old));
+    assert!(install(dir, &store, &next).await.unwrap());
+    assert!(current(dir).unwrap() == Some(next));
+}
+
+#[tokio::test]
+async fn b04_bad_digest_schema_and_sample_never_replace_the_previous_release() {
+    let source = Sandbox::new();
+    let target = Sandbox::new();
+    let dir = target.path();
+    let store = local(&source);
+    let v1 = package(source.path(), 1);
+    let file = source.path().join("ecdict-p03.sqlite");
+    let bytes = fs::read(&file).unwrap();
+    fs::write(&file, b"incomplete").unwrap();
+    assert!(install(dir, &store, &v1).await.is_err());
+    assert!(current(dir).unwrap().is_none());
+    fs::write(&file, &bytes).unwrap();
+    install(dir, &store, &v1).await.unwrap();
+    let v2 = package(source.path(), 2);
+    fs::write(&file, &bytes).unwrap();
+    assert!(install(dir, &store, &v2).await.is_err());
+    for sql in ["DELETE FROM forms", "DROP TABLE forms"] {
+        Connection::open(&file).unwrap().execute_batch(sql).unwrap();
+        let bad = Release::for_database(2, &file).unwrap();
+        assert!(install(dir, &store, &bad).await.is_err());
+        assert!(current(dir).unwrap() == Some(v1.clone()));
+    }
+    assert!(fs::read_dir(dir).unwrap().all(|e| {
+        !e.unwrap()
+            .path()
+            .extension()
+            .is_some_and(|ext| ext == "tmp")
+    }));
+}
+
+#[tokio::test]
+async fn b04_loopback_check_download_and_interruption() {
+    let source = Sandbox::new();
+    let target = Sandbox::new();
+    let dir = target.path();
+    let v1 = package(source.path(), 1);
+    let db = fs::read(source.path().join("ecdict-p03.sqlite")).unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let location = format!("http://{}", listener.local_addr().unwrap());
+    let source = PackageSource::new(&location).unwrap();
+    let server = tokio::spawn(async move {
+        for (path, data) in [
+            ("manifest.json", v1.encode().into_bytes()),
+            ("ecdict-p03.sqlite", db),
+            ("ecdict-p03.sqlite", vec![0]),
+        ] {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut request = [0; 2048];
+            let len = socket.read(&mut request).await.unwrap();
+            assert!(request[..len].starts_with(format!("GET /{path} HTTP/1.1").as_bytes()));
+            socket
+                .write_all(
+                    format!(
+                        "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: {}\r\n\r\n",
+                        data.len()
+                    )
+                    .as_bytes(),
+                )
+                .await
+                .unwrap();
+            socket.write_all(&data).await.unwrap();
+        }
+    });
+    let release = source.check().await.unwrap();
+    assert!(install(dir, &source, &release).await.unwrap());
+    let v2 = package(target.path(), 2);
+    assert!(install(dir, &source, &v2).await.is_err());
+    server.await.unwrap();
+    assert!(current(dir).unwrap() == Some(release));
+    for bad in [
+        "https://example.org",
+        "http://localhost:1234",
+        "http://127.0.0.1:80/path",
+        r"\\host\share",
+    ] {
+        assert!(PackageSource::new(bad).is_err());
+    }
+    for flag in ["--update-dictionary", "--check-dictionary-update"] {
+        assert!(
+            !RunMode::parse(&[flag.into(), location.clone()])
+                .unwrap()
+                .uses_tray()
+        );
+        assert!(RunMode::parse(&[flag.into(), "--google".into()]).is_err());
+    }
+}

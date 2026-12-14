@@ -16,6 +16,7 @@ pub enum RunMode {
     CheckWindow,
     CheckUia,
     CheckDictionary,
+    DictionaryUpdate { location: String, check: bool },
     CheckGoogle(Provider),
     CheckEnglish,
     WebWindow,
@@ -37,6 +38,13 @@ impl RunMode {
             ["--check-uia"] => CheckUia,
             ["--dictionary"] => Service(Offline),
             ["--check-dictionary"] => CheckDictionary,
+            [
+                flag @ ("--check-dictionary-update" | "--update-dictionary"),
+                location,
+            ] if !location.is_empty() && !location.starts_with("--") => DictionaryUpdate {
+                location: (*location).to_owned(),
+                check: *flag == "--check-dictionary-update",
+            },
             ["--google"] => Service(GoogleCloud),
             ["--google-web"] => Service(GoogleWeb),
             ["--check-google"] => CheckGoogle(GoogleCloud),
@@ -60,7 +68,7 @@ impl RunMode {
                 Copy(CopyMode::Edit((*exe).into()), !tail.is_empty())
             }
             _ => bail!(
-                "用法 glosel [--init-config | --check-config | --dictionary | --check-dictionary | --google-web | --check-google-web | --check-google-web-en | --check-google-web-window | --google | --check-google | --demo | --measure | --measure-long | --check-uia | --check-window | --copy-edge-pdf [--check] | --copy-vscode [--check] | --copy-edit 应用.exe [--check]]"
+                "用法 glosel [--init-config | --check-config | --dictionary | --check-dictionary | --check-dictionary-update 来源 | --update-dictionary 来源 | --google-web | --check-google-web | --check-google-web-en | --check-google-web-window | --google | --check-google | --demo | --measure | --measure-long | --check-uia | --check-window | --copy-edge-pdf [--check] | --copy-vscode [--check] | --copy-edit 应用.exe [--check]]"
             ),
         })
     }
@@ -71,6 +79,7 @@ impl RunMode {
             Self::InitConfig
                 | Self::CheckConfig
                 | Self::CheckDictionary
+                | Self::DictionaryUpdate { .. }
                 | Self::CheckGoogle(_)
                 | Self::CheckEnglish
         )
