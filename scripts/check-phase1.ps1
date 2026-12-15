@@ -187,6 +187,16 @@ try {
     # 只复算固定样本，不启动桌面，不以资源达标作为离线检查的通过条件。
     $samples = Join-Path $PSScriptRoot '../docs/phase-2-resources.csv'
     $groups = @(& "$PSScriptRoot/summarize-measure.ps1" -Path $samples -Phase2)
+    $focus = Join-Path $PSScriptRoot '../docs/phase-2-focus-resources.csv'
+    $focusRows = @(Import-Csv -LiteralPath $focus)
+    if (!($focusRows | Where-Object { $_.Stage -eq 'speech' -and $_.SpeechWorkers -eq '1' }) -or
+        ($focusRows | Where-Object { $_.Stage -ne 'speech' -and $_.SpeechWorkers -ne '0' })) {
+        throw '图标复核后的同版回归中，语音子进程与播放阶段不符'
+    }
+    $groups += @(& "$PSScriptRoot/summarize-measure.ps1" -Path $focus -Phase2 | ForEach-Object {
+        $_.Stage = "focus/$($_.Stage)"
+        $_
+    })
     $speech = Join-Path $PSScriptRoot '../docs/phase-2-speech-resources.csv'
     $silent = Join-Path $PSScriptRoot '../docs/phase-2-silent-resources.csv'
     $withVoice = @(Import-Csv -LiteralPath $speech)
