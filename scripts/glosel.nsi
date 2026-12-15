@@ -5,6 +5,7 @@ Name "Glosel"
 OutFile "Glosel-windows-x86_64-prototype.exe"
 !include LogicLib.nsh
 !include x64.nsh
+!include WordFunc.nsh
 LoadLanguageFile "${NSISDIR}\Contrib\Language files\SimpChinese.nlf"
 
 ; 验收包单独编译，不允许通过运行参数重定向正式包的安装位置或注册表。
@@ -21,7 +22,9 @@ LoadLanguageFile "${NSISDIR}\Contrib\Language files\SimpChinese.nlf"
 !endif
 !define APP "$INSTDIR\glosel.exe"
 !define UN "$INSTDIR\Uninstall.exe"
-!define OWNER "Glosel.PerUser.x64.1"
+; 第 2 版卸载器可以继续核验后续三段式版本，旧原型的卸载器只认原版。
+!define OWNER "Glosel.PerUser.x64.2"
+!define TRANSITION "${VERSION}/${SHA256}"
 VIProductVersion "${VERSION}.0"
 VIAddVersionKey "ProductName" "Glosel"
 VIAddVersionKey "FileDescription" "Glosel 当前用户安装原型"
@@ -35,6 +38,9 @@ Var FileName
 Var AppHash
 Var LinkHash
 Var UnHash
+Var Installed
+Var Pending
+Var Staged
 
 ; 用只读文件句柄计算三个固定文件的 SHA-256。拒绝目录、重解析点与异常大小。
 !macro HashFunction Prefix
@@ -160,7 +166,7 @@ FunctionEnd
     !insertmacro RequireAbsent "$INSTDIR\GloselData"
 !macroend
 
-; 只有登记路径、卸载命令和三个文件都属于本次安装时才允许处理。
+; 安装和卸载共用的归属检查。主程序在切换中断时还可能是待提交的版本。
 !macro CheckOwner Prefix
     !insertmacro CheckHome
     ReadRegStr $0 HKCU "${ARP}" "GloselOwner"
@@ -173,11 +179,18 @@ FunctionEnd
     StrCmpS $0 "${APP}" 0 conflict
     ReadRegStr $0 HKCU "${ARP}" "DisplayName"
     StrCmpS $0 "Glosel" 0 conflict
-    ReadRegStr $0 HKCU "${ARP}" "DisplayVersion"
-    StrCmpS $0 "${VERSION}" 0 conflict
+    ReadRegStr $Installed HKCU "${ARP}" "DisplayVersion"
+    StrCmp $Installed "" conflict
+    ReadRegStr $Pending HKCU "${ARP}" "GloselUpgrade"
+    ReadRegStr $AppHash HKCU "${ARP}" "AppSHA256"
+    StrCmp $AppHash "" conflict
+    ; 除了切换后补登记的情况，版本和摘要必须仍与上次提交的记录一致。
+    ${If} $Pending == ""
+        ReadRegStr $0 HKCU "${ARP}" "GloselBuild"
+        StrCmpS $0 "$Installed/$AppHash" 0 conflict
+    ${EndIf}
     !insertmacro ReadHash "${Prefix}" "${UN}" UninstallSHA256
     !insertmacro ReadHash "${Prefix}" "${LINK}" LinkSHA256
-    !insertmacro ReadHash "${Prefix}" "${APP}" AppSHA256
 !macroend
 
 !macro RemoveRegistration
@@ -187,6 +200,7 @@ FunctionEnd
     DeleteRegValue HKCU "${ARP}" "DisplayIcon"
     DeleteRegValue HKCU "${ARP}" "UninstallString"
     DeleteRegValue HKCU "${ARP}" "AppSHA256"
+    DeleteRegValue HKCU "${ARP}" "GloselBuild"
     DeleteRegValue HKCU "${ARP}" "LinkSHA256"
     DeleteRegValue HKCU "${ARP}" "UninstallSHA256"
     DeleteRegValue HKCU "${ARP}" "DisplayName"
@@ -200,7 +214,56 @@ Section "Glosel"
     StrCmp $0 0 0 conflict
     System::Call 'advapi32::RegCloseKey(p r1)'
     !insertmacro CheckOwner ""
+    StrCpy $FileName "${APP}"
+    Call HashFile
+    StrCmp $Hash "" conflict
+    ; 只由同一目标包继续未完成的切换。新文件已就位时只补登记。
+    StrCmp $Pending "" normal
+    StrCmpS $Pending "${TRANSITION}" 0 conflict
+    StrCmp $Hash "${SHA256}" finishUpgrade
+normal:
+    StrCmp $Hash $AppHash 0 conflict
+    ${VersionCompare} "${VERSION}" "$Installed" $0
+    StrCmp $0 1 upgrade
+    StrCmpS $Installed "${VERSION}" 0 conflict
     StrCmp $Hash "${SHA256}" success conflict
+upgrade:
+    ; 不运行旧程序，也不打开用户数据库。已核验的快捷方式和卸载器保持不变。
+    ClearErrors
+    GetTempFileName $Staged "$INSTDIR"
+    IfErrors upgradeFailed
+    File /oname=$Staged "glosel.exe"
+    IfErrors stageFailed
+    StrCpy $FileName $Staged
+    Call HashFile
+    StrCmp $Hash "${SHA256}" 0 stageFailed
+    ClearErrors
+    WriteRegStr HKCU "${ARP}" "GloselUpgrade" "${TRANSITION}"
+    IfErrors stageFailed
+    System::Call 'kernel32::MoveFileExW(w "$Staged", w "${APP}", i 9) i.r0'
+    StrCmp $0 0 moveFailed
+!ifdef C19_ROOT
+!ifdef C20_STOP
+    ; 仅供隔离测试，在文件切换成功、登记尚未提交时退出。
+    SetErrorLevel 86
+    Quit
+!endif
+!endif
+finishUpgrade:
+    ClearErrors
+    WriteRegStr HKCU "${ARP}" "AppSHA256" "${SHA256}"
+    WriteRegStr HKCU "${ARP}" "DisplayVersion" "${VERSION}"
+    WriteRegStr HKCU "${ARP}" "GloselBuild" "${TRANSITION}"
+    IfErrors upgradeFailed
+    DeleteRegValue HKCU "${ARP}" "GloselUpgrade"
+    IfErrors upgradeFailed
+    Goto success
+moveFailed:
+    DeleteRegValue HKCU "${ARP}" "GloselUpgrade"
+stageFailed:
+    Delete "$Staged"
+upgradeFailed:
+    !insertmacro Fail "升级未完成。请退出 Glosel、检查权限及磁盘空间，再用同一安装包重试。"
 fresh:
     ; 卸载后可以留下手动词库。只允许使用空闲的三个目标路径。
     !insertmacro RequireAbsent "${LINK}"
@@ -239,6 +302,7 @@ fresh:
     WriteRegStr HKCU "${ARP}" "DisplayIcon" "${APP}"
     WriteRegStr HKCU "${ARP}" "UninstallString" '"${UN}"'
     WriteRegStr HKCU "${ARP}" "AppSHA256" "$AppHash"
+    WriteRegStr HKCU "${ARP}" "GloselBuild" "${VERSION}/$AppHash"
     WriteRegStr HKCU "${ARP}" "LinkSHA256" "$LinkHash"
     WriteRegStr HKCU "${ARP}" "UninstallSHA256" "$UnHash"
     WriteRegStr HKCU "${ARP}" "DisplayName" "Glosel"
@@ -272,6 +336,8 @@ SectionEnd
 
 Section "Uninstall"
     !insertmacro CheckOwner "un."
+    StrCmp $Pending "" 0 conflict
+    !insertmacro ReadHash "un." "${APP}" AppSHA256
     !insertmacro CheckRemoval "${APP}"
     !insertmacro CheckRemoval "${LINK}"
     !insertmacro CheckRemoval "${UN}"

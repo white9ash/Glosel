@@ -1,4 +1,4 @@
-"""C19 隔离测试。仅供 build-installer.py 编译专用路径的验收包后调用。"""
+"""C19、C20 隔离测试。仅供 build-installer.py 编译专用路径的验收包后调用。"""
 
 from contextlib import contextmanager
 import os
@@ -7,7 +7,7 @@ import subprocess
 import time
 import winreg
 
-from windows_package import digest, require
+from windows_package import digest, make_dictionary, require, snapshot
 
 
 @contextmanager
@@ -63,10 +63,6 @@ def verify(setup: Path, exe: bytes, test_id: str) -> None:
         result = subprocess.run(f'"{copy}" /S _?={home}', cwd=work, timeout=30, env=env)
         require(result.returncode == 1, "意外允许卸载")
 
-    def existing():
-        return {p.relative_to(root): digest(p.read_bytes())
-                for p in root.rglob("*") if p.is_file()}
-
     with registry(test_id) as (key, login):
         winreg.SetValueEx(login, "Glosel", 0, winreg.REG_SZ, foreign)
         home.mkdir(parents=True)
@@ -107,9 +103,9 @@ def verify(setup: Path, exe: bytes, test_id: str) -> None:
         run(app, "--import-vocabulary", "words.csv")
         other = home / "ecdict-p03.sqlite"
         other.write_bytes(b"keep")
-        before = existing()
+        before = snapshot(root)
         run(setup, "/S")
-        require(existing() == before, "重复安装发生写入")
+        require(snapshot(root) == before, "重复安装发生写入")
         require(winreg.QueryValueEx(login, "Glosel")[0] == foreign, "安装篡改登录项")
         print("C19 安装、离线初始化、生词本和同版重装通过", flush=True)
 
@@ -122,12 +118,12 @@ def verify(setup: Path, exe: bytes, test_id: str) -> None:
             reject_uninstall()
         with app.open("rb"):
             reject_uninstall()
-        require(existing() == before, "占用期间误删程序")
+        require(snapshot(root) == before, "占用期间误删程序")
         print("C19 外来程序、主程序和快捷方式占用均阻止卸载", flush=True)
         uninstall()
         for p in (app, un, link):
             del before[p.relative_to(root)]
-        require(existing() == before, "卸载更改用户数据、便携副本或其他文件")
+        require(snapshot(root) == before, "卸载更改用户数据、便携副本或其他文件")
         require(winreg.QueryValueEx(login, "Glosel")[0] == foreign, "误删异路径登录项")
         require(winreg.QueryInfoKey(key)[0] == 1, "卸载登记残留")
         print("C19 卸载保留配置、收藏、手动文件、便携数据与异路径登录项", flush=True)
@@ -152,3 +148,114 @@ def verify(setup: Path, exe: bytes, test_id: str) -> None:
             require(winreg.QueryInfoKey(arp)[1] == 1 and
                     winreg.QueryValueEx(arp, "Other")[0] == "keep", "卸载更改其他登记值")
         print("C19 保留同路径带参数登录项和其他登记值")
+
+
+def verify_upgrade(legacy: Path, stop: Path, current: Path, previous: bytes, exe: bytes,
+                   test_id: str) -> None:
+    work = current.parent
+    root = work / "验收 目录"
+    profile = root / "profile"
+    home = root / "Programs" / "Glosel"
+    app = home / "glosel.exe"
+    data = profile / "Glosel"
+    config = data / "config.toml"
+    env = dict(os.environ, APPDATA=str(profile), TEMP=str(work), TMP=str(work))
+    source = work / "dictionary"
+    make_dictionary(source)
+
+    def run(*args, expected=0):
+        p = subprocess.run(args, cwd=work, timeout=40, env=env, capture_output=True)
+        require(p.returncode == expected, f"{Path(args[0]).name} 退出码 {p.returncode}，预期 {expected}")
+        return p.stdout + p.stderr
+
+    def registration():
+        with winreg.OpenKey(key, "Uninstall") as arp:
+            return dict(winreg.EnumValue(arp, i)[:2] for i in range(winreg.QueryInfoKey(arp)[1]))
+
+    def check():
+        log = run(app, "--check-config")
+        require(all(s in log for s in (b"portable=false", b"provider=GoogleWeb",
+                                        b"copy_upload_rules=1")), "安装版权限改变")
+        run(app, "--check-dictionary")
+        require(b"count=1" in run(app, "--check-vocabulary"), "安装升级丢失收藏")
+
+    with registry(test_id) as (key, login):
+        run(legacy, "/S")
+        require(app.read_bytes() == previous, "旧包未安装预期程序")
+        run(app, "--init-config")
+        config.write_text("""version=1
+translation.provider='google-web'
+selection.copy_enabled=true
+[[apps]]
+path='C:/Sample/Code.exe'
+copy='vscode'
+allow_copy_upload=true
+[[apps]]
+path='C:/Sample/Restricted.exe'
+selection='deny'
+""", encoding="utf-8")
+        run(app, "--update-dictionary", str(source))
+        (work / "words.csv").write_text(
+            "version,kind,original,definition,source,created_at_ms\n"
+            "1,word,bilingual,双语的,user,1700000000123\n", encoding="utf-8")
+        run(app, "--import-vocabulary", "words.csv")
+        run(app, "--export-vocabulary", "before.json")
+        check()
+        original = snapshot(root)
+        old = registration()
+        require(old["DisplayVersion"] == "0.0.0", "未生成旧版登记样例")
+        with winreg.OpenKey(key, "Uninstall", access=winreg.KEY_SET_VALUE) as arp:
+            winreg.SetValueEx(arp, "DisplayVersion", 0, winreg.REG_SZ, "invalid")
+            run(current, "/S", expected=1)
+            winreg.SetValueEx(arp, "DisplayVersion", 0, winreg.REG_SZ, old["DisplayVersion"])
+        with app.open("rb"):
+            run(current, "/S", expected=1)
+        require(snapshot(root) == original and registration() == old, "占用失败后未恢复")
+        require(winreg.QueryInfoKey(login)[1] == 0, "升级引入登录项")
+        print("C20 安装版占用拒绝，旧文件与登记完整", flush=True)
+
+        command = f'"{app}"'
+        winreg.SetValueEx(login, "Glosel", 0, winreg.REG_SZ, command)
+        run(stop, "/S", expected=86)
+        switched = {**original, app.relative_to(root): digest(exe)}
+        pending = registration()
+        require(snapshot(root) == switched and pending["DisplayVersion"] == "0.0.0"
+                and "GloselUpgrade" in pending, "未复现文件已切换但登记尚未更新")
+        run(legacy, "/S", expected=1)
+        require(registration() == pending and snapshot(root) == switched, "其他包接管恢复")
+        run(current, "/S")
+        check()
+        run(app, "--export-vocabulary", "after.json")
+        require((work / "before.json").read_bytes() == (work / "after.json").read_bytes(),
+                "升级后收藏导出发生变化")
+        updated = registration()
+        require(updated["DisplayVersion"] != old["DisplayVersion"]
+                and updated["AppSHA256"].lower() == digest(exe) and "GloselUpgrade" not in updated,
+                "恢复未完成登记")
+        run(legacy, "/S", expected=1)
+        run(current, "/S")
+        require(snapshot(root) == switched and registration() == updated, "重试或降级保护失败")
+        require(winreg.QueryValueEx(login, "Glosel")[0] == command, "登录项变化")
+        print("C20 安装升级中断后原包恢复、降级保护及旧服务、权限、词库、收藏和登录项通过")
+        run(home / "Uninstall.exe", "/S")
+        end = time.monotonic() + 15
+        while winreg.QueryInfoKey(key)[0] != 1 and time.monotonic() < end:
+            time.sleep(0.1)
+        require(winreg.QueryInfoKey(key)[0] == 1 and winreg.QueryInfoKey(login)[1] == 0
+                and not app.exists(), "升级后未能卸载")
+        print("C20 升级后仍能卸载，测试登录项已清除")
+
+        # 正常升级也不得借机初始化坏配置或开启登录启动。
+        run(legacy, "/S")
+        saved_config = config.read_bytes()
+        config.write_bytes(b"version=99")
+        before = snapshot(root)
+        run(current, "/S")
+        run(app, "--check-config", expected=1)
+        run(app, "--init-config", expected=1)
+        require(snapshot(root) == {**before, app.relative_to(root): digest(exe)}
+                and winreg.QueryInfoKey(login)[1] == 0, "普通升级改变用户文件或登录项")
+        config.write_bytes(saved_config)
+        check()
+        require(registration()["DisplayVersion"] == updated["DisplayVersion"], "版本登记不一致")
+        print("C20 普通升级未覆盖版本 99 配置，恢复后复查通过，未添加登录项")

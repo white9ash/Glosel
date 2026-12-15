@@ -11,7 +11,7 @@ import zipfile
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from windows_package import DIST, ROOT, build, digest, require
+from windows_package import DIST, ROOT, add_upgrade_options, build, digest, previous_binary, require
 
 
 PACKAGE = ROOT / "target" / "nsis-tool.3.13.0.nupkg"
@@ -19,7 +19,8 @@ PACKAGE_SHA256 = "11b9880836e6d25389a63d2d3f547fd8638c094e5bed4b7ae436e252f8511e
 NAME = "Glosel-windows-x86_64-prototype.exe"
 
 
-def compile_setup(work: Path, exe: bytes, test_id: str | None) -> Path:
+def compile_setup(work: Path, exe: bytes, test_id: str | None, *,
+                  legacy: bool = False, interrupt: bool = False) -> Path:
     # 只在临时目录解包核验过的编译工具。禁止自动载入机器上的 nsisconf.nsh。
     with PACKAGE.open("rb") as package:
         require(digest(package.read()) == PACKAGE_SHA256, "NSIS 工具包摘要不符")
@@ -31,6 +32,8 @@ def compile_setup(work: Path, exe: bytes, test_id: str | None) -> Path:
         cwd=ROOT,
     ))
     version = next(p["version"] for p in metadata["packages"] if p["name"] == "glosel")
+    if test_id and legacy:
+        version = "0.0.0"  # 仅调整隔离包的登记和文件版本，不修改旧程序。
     require(len(version.split(".")) == 3 and all(v.isdecimal() for v in version.split(".")),
             "安装原型仅支持三段式数字版本")
     (work / "glosel.exe").write_bytes(exe)
@@ -40,6 +43,8 @@ def compile_setup(work: Path, exe: bytes, test_id: str | None) -> Path:
     if test_id:
         require(not any(c in str(work) for c in '$!@"'), "验收临时路径包含脚本保留字符")
         args.extend([f"/DC19_ROOT={work / '验收 目录'}", f"/DC19_ID={test_id}"])
+        if interrupt:
+            args.append("/DC20_STOP")
     subprocess.run([*args, "glosel.nsi"], cwd=work, check=True)
     setup = work / NAME
     require(setup.read_bytes()[:2] == b"MZ", "安装包生成失败")
@@ -50,20 +55,34 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--verify-isolated", action="store_true",
                         help="单独编译并运行写入临时目录和 HKCU 测试子键的测试包")
+    add_upgrade_options(parser)
     args = parser.parse_args()
     require(os.name == "nt", "需要 Windows x86_64")
     require(PACKAGE.is_file(), "请按分发文档准备 target/nsis-tool.3.13.0.nupkg")
+    previous = previous_binary(args)
+    require(previous is None or args.verify_isolated, "安装升级测试需要 --verify-isolated")
     exe = build()
     DIST.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="c19-", dir=DIST) as temp:
         work = Path(temp)
         if args.verify_isolated:
             import uuid
-            from verify_installer import verify
+            from verify_installer import verify, verify_upgrade
 
             test_id = uuid.uuid4().hex
             setup = compile_setup(work, exe, test_id)
             verify(setup, exe, test_id)
+            if previous is not None:
+                require(previous != exe, "新旧程序必须是不同构建")
+                upgrade = work / "upgrade"
+                upgrade.mkdir()
+                test_id = uuid.uuid4().hex
+                legacy = compile_setup(upgrade, previous, test_id, legacy=True)
+                legacy = legacy.rename(upgrade / "previous.exe")
+                stop = compile_setup(upgrade, exe, test_id, interrupt=True)
+                stop = stop.rename(upgrade / "interrupt.exe")
+                current = compile_setup(upgrade, exe, test_id)
+                verify_upgrade(legacy, stop, current, previous, exe, test_id)
             return
         setup = compile_setup(work, exe, None)
         checksum = digest(setup.read_bytes())

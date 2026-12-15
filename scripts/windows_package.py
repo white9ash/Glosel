@@ -1,12 +1,17 @@
 """两种 Windows 分发格式共用的离线构建与检查。"""
 
+import argparse
+from contextlib import closing
 import hashlib
+import json
 import os
 from pathlib import Path
+import sqlite3
 import subprocess
 
 
 ROOT = Path(__file__).resolve().parents[1]
+MANUAL = "ecdict-p03.sqlite"
 TARGET = "x86_64-pc-windows-msvc"
 BUILD = ROOT / "target" / "portable-build"
 DIST = ROOT / "target" / "dist"
@@ -24,6 +29,38 @@ def digest(data: bytes) -> str:
 def snapshot(folder: Path) -> dict[Path, str]:
     return {p.relative_to(folder): digest(p.read_bytes())
             for p in folder.rglob("*") if p.is_file()}
+
+
+def make_dictionary(source: Path) -> None:
+    # 使用合成小库，不依赖开发机的完整 ECDICT，也不把样例库打入包。
+    source.mkdir()
+    with closing(sqlite3.connect(source / MANUAL)) as db:
+        db.executescript("""
+            CREATE TABLE entries(word TEXT PRIMARY KEY COLLATE NOCASE, translation TEXT);
+            CREATE TABLE forms(form TEXT PRIMARY KEY, lemma TEXT);
+            INSERT INTO entries VALUES ('bilingual','双语的'), ('action','行动');
+            INSERT INTO forms VALUES ('actioned','action');
+        """)
+    data = (source / MANUAL).read_bytes()
+    manifest = dict(version=1, bytes=len(data), sha256=digest(data))
+    (source / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+
+def add_upgrade_options(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--verify-upgrade-from", type=Path, metavar="EXE",
+                        help="额外使用可信的上一版程序做 C20 隔离升级和恢复测试")
+    parser.add_argument("--previous-sha256", help="上一版程序的已知 SHA-256")
+
+
+def previous_binary(args: argparse.Namespace) -> bytes | None:
+    previous = None
+    if args.verify_upgrade_from is not None:
+        previous = args.verify_upgrade_from.read_bytes()
+        require(args.previous_sha256 and digest(previous) == args.previous_sha256.lower(),
+                "请核对旧程序和 --previous-sha256")
+    else:
+        require(args.previous_sha256 is None, "缺少 --verify-upgrade-from")
+    return previous
 
 
 def build() -> bytes:

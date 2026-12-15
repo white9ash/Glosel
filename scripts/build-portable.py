@@ -1,11 +1,8 @@
 """离线构建并验证 Windows x86_64 便携原型。仅使用 Python 3.10+ 标准库。"""
 
 import argparse
-from contextlib import closing
-import json
 import os
 from pathlib import Path
-import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -14,12 +11,14 @@ import zipfile
 
 # -I 模式只额外信任本脚本所在目录。
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from windows_package import DIST, ROOT, build, digest, require, snapshot
+from windows_package import (
+    DIST, MANUAL, ROOT, add_upgrade_options, build, digest, make_dictionary,
+    previous_binary, require, snapshot,
+)
 
 
 NAME = "Glosel-windows-x86_64-portable-prototype.zip"
 MARKER = "glosel.portable"
-MANUAL = "ecdict-p03.sqlite"
 
 
 def package(archive: Path, exe: bytes) -> None:
@@ -37,21 +36,6 @@ def package(archive: Path, exe: bytes) -> None:
         require(zipped.namelist() == list(files), "ZIP 清单含缺项、重复项或额外文件")
         for name, data in files.items():
             require(zipped.read(name) == data, f"ZIP 内容或校验不符 {name}")
-
-
-def make_dictionary(source: Path) -> None:
-    # 使用合成小库，不依赖开发机的完整 ECDICT，也不把样例库打入包。
-    source.mkdir()
-    with closing(sqlite3.connect(source / MANUAL)) as db:
-        db.executescript("""
-            CREATE TABLE entries(word TEXT PRIMARY KEY COLLATE NOCASE, translation TEXT);
-            CREATE TABLE forms(form TEXT PRIMARY KEY, lemma TEXT);
-            INSERT INTO entries VALUES ('bilingual','双语的'), ('action','行动');
-            INSERT INTO forms VALUES ('actioned','action');
-        """)
-    data = (source / MANUAL).read_bytes()
-    manifest = dict(version=1, bytes=len(data), sha256=digest(data))
-    (source / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
 
 
 def verify(archive: Path, work: Path) -> None:
@@ -132,18 +116,10 @@ def verify(archive: Path, work: Path) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--verify-upgrade-from", type=Path, metavar="EXE",
-                        help="额外使用可信的上一版程序做 C20 隔离升级和恢复测试")
-    parser.add_argument("--previous-sha256", help="上一版程序的已知 SHA-256")
+    add_upgrade_options(parser)
     args = parser.parse_args()
     require(os.name == "nt", "请在 Windows 上构建与验收")
-    previous = None
-    if args.verify_upgrade_from is not None:
-        previous = args.verify_upgrade_from.read_bytes()
-        require(args.previous_sha256 and digest(previous) == args.previous_sha256.lower(),
-                "请核对旧程序和 --previous-sha256")
-    else:
-        require(args.previous_sha256 is None, "缺少 --verify-upgrade-from")
+    previous = previous_binary(args)
     exe = build()
     DIST.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="c18-", dir=DIST) as temp:
