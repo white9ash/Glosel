@@ -6,7 +6,9 @@
 
 [Phase 1 详细设计](phase-1.md)说明 MVP 对现有模块的拆分、事件顺序、选区复核和配置。[任务清单](phase-1-tasks.md)记录依赖和验收方法。以下整体架构也包含后续版本的功能。
 
-[应用发布模块](../crates/glosel-core/src/release.rs)按工作区版本和 SemVer 优先级判定正式更新，离线校验 GitHub 发布元数据，只返回与固定仓库和标签精确匹配的页面。关于窗口和命令行共用产品版本，不依赖词库版本或服务设置。联网检查和浏览器跳转留给 P3-7.2，详见[版本规则](phase-3-releases.md)。
+[应用发布模块](../crates/glosel-core/src/release.rs)按工作区版本和 SemVer 优先级判定正式更新，离线校验 GitHub 发布元数据，只返回与固定仓库和标签精确匹配的页面。关于窗口和命令行共用产品版本，不依赖词库版本或服务设置。
+
+用户点击「检查更新」后，[关于窗口](../crates/glosel/src/desktop/notice.rs)将[匿名查询](../crates/glosel-engine/src/update.rs)交给 Tokio。常驻模式复用网络线程，独立窗口使用自己的单线程运行时。GPUI 按任务 ID 接收结果，取消或关闭窗口时中止请求。只有用户主动打开新版发布页时才将已校验的地址交给系统浏览器。详见[版本规则与验收](phase-3-releases.md)。
 
 P1-1 的 [startup.rs](../crates/glosel/src/startup.rs) 解析互斥参数和启动计划，[settings.rs](../crates/glosel/src/settings.rs) 负责启动时的文件读写。[核心配置模块](../crates/glosel-core/src/config.rs) 只公开通过校验的配置和权限查询接口。[平台层](../crates/glosel-platform/src/startup.rs) 通过当前会话内按用户 SID 区分的命名互斥体控制托盘实例，安装版与便携版共用实例名，提供目录和同卷文件替换功能。初始化失败先回收已注册的资源，正常退出等待取词线程结束后释放实例句柄。
 

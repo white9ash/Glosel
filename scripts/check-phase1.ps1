@@ -179,6 +179,12 @@ $required = [ordered]@{
     '版本优先级' = 'release::tests::c21_compares_numeric_components_and_precedence'
     '正式渠道过滤' = 'release::tests::c21_rejects_drafts_preview_tags_and_invalid_versions'
     '固定仓库与发布页' = 'release::tests::c21_pins_repository_and_tag_page'
+    '匿名更新和正式版本判定' = 'update::tests::c22_anonymous_check_only_offers_a_newer_official_page'
+    '异常发布信息和重定向' = 'update::tests::c22_rejects_redirects_errors_and_untrusted_metadata'
+    '更新超时与连接取消' = 'update::tests::c22_body_timeout_connection_failure_cancel_and_retry'
+    '更新重试丢弃迟到结果' = 'desktop::notice::tests::c22_cancel_retry_and_ignore_late_results'
+    '取消与关闭中止更新' = 'desktop::notice::tests::c22_cancel_and_window_drop_abort_pending_requests'
+    '手动打开当前发布页' = 'desktop::notice::tests::c22_only_an_explicit_click_opens_the_current_release'
 }
 
 # 只核对可自动运行的子集。A14、B22、C13、C14 另由后面的归档脚本复算。
@@ -239,6 +245,7 @@ $phase3 = [ordered]@{
     C16 = '迁移中断与新版保护','配置与词库重启','只读配置保护','设置保存失败保护','锁定清单恢复','生词本写锁重试','生词本只读保护','生词本结构迁移回滚','生词本批量写入回滚','生词本跨格式交换','生词本收藏到重建检索','生词本坏记录和版本检查'
     C18 = '便携目录移动与双模式隔离','异常便携目录禁止回退','便携引导不注册','便携登录项隔离','登录启动项归属','实例重复与异常释放'
     C21 = '工作区与程序版本一致','版本优先级','正式渠道过滤','固定仓库与发布页'
+    C22 = '匿名更新和正式版本判定','异常发布信息和重定向','更新超时与连接取消','更新重试丢弃迟到结果','取消与关闭中止更新','手动打开当前发布页'
 }
 
 function Assert-GloselCases($Cases, $Prefix, [int[]]$Numbers, $Passed) {
@@ -288,7 +295,7 @@ try {
     }
     Assert-GloselCases $phase1 A (1..13) $passed
     Assert-GloselCases $phase2 B (1..21) $passed
-    Assert-GloselCases $phase3 C (1..12 + 15,16,18,21) $passed
+    Assert-GloselCases $phase3 C (1..12 + 15,16,18,21,22) $passed
     Write-Output "工作区通过 $($passed.Count) 项，覆盖全部 $($required.Count) 组代表用例。"
     & "$PSScriptRoot/check-phase0.ps1"
     & "$PSScriptRoot/check-mvp.ps1"

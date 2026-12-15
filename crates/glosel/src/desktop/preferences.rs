@@ -471,7 +471,7 @@ fn title(label: &'static str) -> Div {
         .font_weight(FontWeight::SEMIBOLD)
         .child(label)
 }
-fn button(
+pub(super) fn button(
     p: crate::theme::Palette,
     id: impl Into<ElementId>,
     label: &'static str,

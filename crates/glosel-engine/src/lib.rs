@@ -9,6 +9,7 @@ mod openai;
 pub use openai::{OpenAi, check_openai_connection};
 pub mod package;
 pub mod pronunciation;
+pub mod update;
 pub use dictionary::Dictionary;
 use glosel_core::{Failure, Translator};
 pub use google::{Google, WebCheck};

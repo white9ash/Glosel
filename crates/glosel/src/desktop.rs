@@ -445,7 +445,7 @@ fn start_session(
                                 Input::Close
                             }
                             Ok(Command::About)=>{
-                                notice::show(&mut notice,notice::ABOUT,cx).await;
+                                notice::show(&mut notice,notice::Content::About(handle.clone()),cx).await;
                                 Input::Close
                             }
                             Ok(Command::ToggleIcon(enabled)) | Ok(Command::IconSaved(enabled)) => {

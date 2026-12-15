@@ -44,7 +44,9 @@ cargo run --locked --release -p glosel
 
 ### 应用版本
 
-从托盘右键菜单选择「关于 Glosel」，或运行 `glosel.exe --about` 查看版本。`glosel.exe --version` 和 `-V` 输出同一版本。正式发布渠道为 [GitHub Releases](https://github.com/white9ash/Glosel/releases)。当前只完成[版本判定与打包](docs/phase-3-releases.md)，应用内检查更新仍待接入。
+从托盘右键菜单选择「关于 Glosel」，或运行 `glosel.exe --about` 查看版本。`glosel.exe --version` 和 `-V` 输出同一版本。正式发布渠道为 [GitHub Releases](https://github.com/white9ash/Glosel/releases)。
+
+点击「检查更新」才会匿名查询最新正式版，检查中可以取消，失败后可重试。发现新版时点击「打开发布页」，在浏览器中自行选择下载。Glosel 不会自动下载或安装，也不会在检查时发送选区或翻译凭据。详见[手动检查更新](docs/phase-3-releases.md#p3-72-手动检查更新)。
 
 ### 安装版与便携版
 
@@ -276,7 +278,7 @@ cargo fetch --locked --target x86_64-pc-windows-msvc
 ./scripts/check-phase1.ps1
 ```
 
-脚本检查格式、Clippy 和工作区测试，逐项核对 A01–A13、B01–B21、C01–C12、C15–C16、C18、C21 的离线代表用例，复算 Phase 0 至 Phase 3 的历史归档。网络测试仅使用本机回环服务和模拟凭据。桌面、系统剪贴板、外部词库及设备专项默认跳过。详见[稳定性与隐私回归](docs/phase-3-stability.md)。
+脚本检查格式、Clippy 和工作区测试，逐项核对 A01–A13、B01–B21、C01–C12、C15–C16、C18、C21–C22 的离线代表用例，复算 Phase 0 至 Phase 3 的历史归档。网络测试仅使用本机回环服务和模拟凭据。桌面、系统剪贴板、外部词库及设备专项默认跳过。详见[稳定性与隐私回归](docs/phase-3-stability.md)。
 
 只复核 MVP 数据可运行 `./scripts/check-mvp.ps1`。它读取 [55 条桌面记录](docs/phase-1-desktop.csv)和[性能归档](docs/phase-1-performance.md)，无需 Rust、联网或真实词库。A14 的三组查询后空闲平均专用工作集为 36.17–38.40 MB。分钟级采样未覆盖全天运行。
 
