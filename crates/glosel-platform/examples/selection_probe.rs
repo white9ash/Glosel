@@ -73,6 +73,7 @@ fn main() -> std::process::ExitCode {
                 classify(&value)
             }
             Err(SelectionError::Empty) => "empty",
+            Err(SelectionError::EditorUnavailable) => "editor_unavailable",
             Err(SelectionError::PdfUnavailable) => "pdf_unavailable",
             Err(SelectionError::Protected) => "protected",
             Err(SelectionError::Unsupported) => "unsupported",

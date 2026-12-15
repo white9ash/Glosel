@@ -226,6 +226,12 @@ $db = Get-Item -LiteralPath .\ecdict-p03.sqlite
 
 两种在线模式均优先使用本地词典命中结果和各自的内存缓存，未安装词库时可能直接联网。网页模式参考 Zotero PDF Translate 的默认 Google 服务。**网页请求使用 GET，选区原文会进入 URL**，请勿选中敏感内容。本机已通过英、日整句桌面验证，仍可能出现 HTTP 429。Cloud 需先完成[个人密钥配置](docs/google-translation.md)。AI 服务的启用方式见[多服务配置](#多服务配置)。
 
+### VS Code 与 Edge PDF 取词
+
+如果 VS Code 里文字已高亮，但没有「译」图标，按 Alt + Q 也提示未读到选区，可以在 VS Code 设置中搜索 `editor.accessibilitySupport`，将它设为 `on` 后重新划词。这会启用读屏优化，可随时恢复原设置。Glosel 不会修改编辑器设置。Windows 11 上的[同配置实测](docs/phase-3-selection.md)表明，保留受限模式和禁用模拟复制也能读取样例选区。
+
+Edge 内置 PDF 的末词或跨行选区可能与屏幕高亮不一致。遇到「无法确认 PDF 选区」时，先试单行重新选择，或用 Chrome 打开同一文件。此时 Glosel 不提交查询。
+
 ### 离线取词实验
 
 **默认关闭模拟复制。** Chrome 内置 PDF 的混合换行修复默认生效。Edge 内置 PDF 选区无法确认时，可用 `--copy-edge-pdf` 试验定向复制。VS Code 可先配置只在编辑器有选区时生效的 F24，再用 `--copy-vscode` 启动。经典 Edit 可单独用 `--copy-edit 应用.exe` 试验。这三个专项命令互斥，均不发送 Ctrl+C。请先阅读[配置、手动验证步骤和剪贴板风险](docs/safe-copy.md)，只用公开样例测试。

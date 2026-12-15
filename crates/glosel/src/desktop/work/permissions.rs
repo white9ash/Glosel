@@ -42,6 +42,66 @@ fn selected(source: SelectionSource) -> SelectionSnapshot {
 }
 
 #[test]
+fn c02_unreadable_editor_selection_never_submits_or_reuses_previous_text() {
+    let config = Config::parse("version=1\ntranslation.provider='google-web'").unwrap();
+    let plan = RunMode::Resident.plan(Some(config)).unwrap();
+    for path in [
+        r"C:\Editor\CODE.EXE",
+        "D:/Code - Insiders.exe",
+        "D:/OtherCode.exe",
+    ] {
+        let (tx, rx) = async_channel::bounded(1);
+        let mut flow = Coordinator::new(tx);
+        flow.apply(Input::Hotkey(1, Instant::now()));
+        let mut first = rx.try_recv().unwrap();
+        let previous = execute(
+            &mut first,
+            &plan,
+            Some(path),
+            |_| Ok(selected(Focused)),
+            |_, _| panic!(),
+        );
+        for error in [
+            SelectionError::Empty,
+            SelectionError::Unsupported,
+            SelectionError::Protected,
+        ] {
+            let protected = matches!(error, SelectionError::Protected);
+            flow.apply(Input::Hotkey(1, Instant::now()));
+            let mut job = rx.try_recv().unwrap();
+            let output = execute(
+                &mut job,
+                &plan,
+                Some(path),
+                |mode| {
+                    assert!(matches!(mode, CopyMode::Off));
+                    Err(error)
+                },
+                |_, _| panic!("取词失败不能查库"),
+            );
+            let Some(Delivery::Finished(_, _, Access::LocalOnly, Err(reason))) =
+                flow.deliver((job, output), |_| true)
+            else {
+                panic!("应给出本地提示")
+            };
+            if protected {
+                assert!(matches!(reason, SelectionError::Protected));
+            } else if path.ends_with("OtherCode.exe") {
+                assert!(matches!(
+                    reason,
+                    SelectionError::Empty | SelectionError::Unsupported
+                ));
+            } else {
+                assert!(matches!(reason, SelectionError::EditorUnavailable));
+            }
+            assert!(rx.is_empty());
+        }
+        assert!(flow.deliver((first, previous), |_| true).is_none());
+        assert!(rx.is_empty());
+    }
+}
+
+#[test]
 fn resident_keeps_source_and_confines_only_copied_text_to_dictionary() {
     let plan = plan();
     for (path, copied) in [

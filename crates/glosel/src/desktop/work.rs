@@ -142,7 +142,23 @@ fn execute<T>(
             access,
         ));
     }
-    let selection = read(&mode)?;
+    // 只调整只读热键失败时的提示。进程名不能用来授权复制，也不能覆盖保护或焦点错误。
+    let selection = match read(&mode) {
+        Err(SelectionError::Empty | SelectionError::Unsupported)
+            if matches!(job.work, Work::Hotkey)
+                && matches!(mode, CopyMode::Off)
+                && path
+                    .and_then(|p| p.rsplit(['\\', '/']).next())
+                    .is_some_and(|name| {
+                        ["Code.exe", "Code - Insiders.exe"]
+                            .iter()
+                            .any(|exe| name.eq_ignore_ascii_case(exe))
+                    }) =>
+        {
+            return Err(SelectionError::EditorUnavailable);
+        }
+        result => result?,
+    };
     if !mode.allows_source(selection.source) {
         return Err(SelectionError::Denied);
     }

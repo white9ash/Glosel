@@ -34,6 +34,11 @@ pub enum SelectionError {
     /// 没有选中有效字符。
     #[error("未选中文字")]
     Empty,
+    /// 编辑器未提供可读选区，无法据此判断用户是否已经选中内容。
+    #[error(
+        "未读到 VS Code 选区。若已选中文字，可在编辑器设置中将 editor.accessibilitySupport 设为 on 后重试。"
+    )]
+    EditorUnavailable,
     /// 阅读器没有提供范围或跨行边界不可靠。
     #[error("无法确认 PDF 选区，请重新选取或换用 Chrome")]
     PdfUnavailable,
@@ -248,8 +253,19 @@ fn unreliable_pdf_range(count: i32, text: &str) -> bool {
         || (!text.trim().is_empty() && text.trim_end_matches(['\r', '\n']).contains(['\r', '\n']))
 }
 
-fn separate_rows(top: f64, height: f64, next: f64) -> bool {
-    top.is_finite() && height.is_finite() && next.is_finite() && height > 0. && top + height <= next
+// 同一行可分成多个字形矩形。只有所有矩形共享垂直区间，才能确认它们在同一行。
+// 不依赖返回顺序，遇到无效矩形时不把它当作允许复制的证据。
+fn separate_rows(rows: impl IntoIterator<Item = (f64, f64)>) -> Option<bool> {
+    let (mut top, mut bottom) = (f64::NEG_INFINITY, f64::INFINITY);
+    for (y, height) in rows {
+        let end = y + height;
+        if !y.is_finite() || !end.is_finite() || end <= y {
+            return None;
+        }
+        top = top.max(y);
+        bottom = bottom.min(end);
+    }
+    top.is_finite().then_some(top >= bottom)
 }
 
 // UIA 明确返回空白时直接结束。仅在没有可用范围等特定失败时允许进入一次平台复核。
@@ -299,35 +315,40 @@ fn range_bounds(range: &IUIAutomationTextRange) -> Option<[f64; 8]> {
     }
 }
 
-fn spans_rows(ranges: &IUIAutomationTextRangeArray) -> windows::core::Result<bool> {
+fn spans_rows(ranges: &IUIAutomationTextRangeArray) -> Result<bool, SelectionError> {
     use windows_sys::Win32::System::Ole::{
         SafeArrayDestroy, SafeArrayGetElement, SafeArrayGetLBound,
     };
     // SAFETY: 调用者已确认有且仅有一个选区。系统返回一维矩形数组，四个 double 为一组。
-    // 检查维数、元素宽度和数量后按下界取前两组坐标。无有效坐标时不据此触发复制。
+    // 检查维数、元素宽度和数量后按下界读取每组的顶边和高度。离开前释放数组。
     unsafe {
         let array = ranges.GetElement(0)?.GetBoundingRectangles()?;
         if array.is_null() {
-            return Ok(false);
+            return Err(SelectionError::Unsupported);
         }
         let mut base = 0i32;
-        let mut values = [0f64; 3];
-        let ok = (*array).cDims == 1
+        let count = (*array).rgsabound[0].cElements;
+        let valid = (*array).cDims == 1
             && (*array).cbElements as usize == size_of::<f64>()
-            && (*array).rgsabound[0].cElements >= 8
-            && (*array).rgsabound[0].cElements.is_multiple_of(4)
-            && SafeArrayGetLBound(array.cast(), 1, &mut base) >= 0
-            && [1, 3, 5]
-                .into_iter()
-                .zip(&mut values)
-                .all(|(offset, value)| {
-                    base.checked_add(offset).is_some_and(|index| {
-                        SafeArrayGetElement(array.cast(), &index, std::ptr::from_mut(value).cast())
-                            >= 0
-                    })
-                });
+            && count.is_multiple_of(4)
+            && SafeArrayGetLBound(array.cast(), 1, &mut base) >= 0;
+        let result = valid.then(|| {
+            let read = |offset| {
+                let mut value = 0f64;
+                let index = base.checked_add_unsigned(offset)?;
+                (SafeArrayGetElement(array.cast(), &index, std::ptr::from_mut(&mut value).cast())
+                    >= 0)
+                    .then_some(value)
+            };
+            separate_rows((0..count).step_by(4).map(|i| {
+                (
+                    read(i + 1).unwrap_or(f64::NAN),
+                    read(i + 3).unwrap_or(f64::NAN),
+                )
+            }))
+        });
         SafeArrayDestroy(array.cast());
-        Ok(ok && separate_rows(values[0], values[1], values[2]))
+        result.flatten().ok_or(SelectionError::Unsupported)
     }
 }
 
@@ -601,7 +622,8 @@ impl Foreground {
             let text = parts.join("\n");
             // Edge PDF 可能高亮末词却返回零个范围，也可能在跨行时多报末字符。
             // 无法从 UIA 区分这两类边界是否可靠，不猜测正文，只有专用策略可回退。
-            let check_rows = count == 1 && text.contains(' ') && !text.trim().is_empty();
+            // 多栏和无空格语言跨行时可能根本没有分隔符，不能只检查包含空格的文本。
+            let check_rows = count == 1 && !text.trim().is_empty();
             let uncertain = unreliable_pdf_range(count, &text);
             if source == SelectionSource::ParentDocument
                 && (uncertain || check_rows)
@@ -741,14 +763,20 @@ mod tests {
     }
 
     #[test]
-    fn separate_pdf_rows_require_valid_non_overlapping_rectangles() {
-        assert!(separate_rows(442., 38., 495.));
-        assert!(separate_rows(-60., 30., -30.));
-        assert!(!separate_rows(442., 38., 442.));
-        assert!(!separate_rows(442., 38., 460.));
-        assert!(!separate_rows(442., 0., 495.));
-        assert!(!separate_rows(f64::NAN, 38., 495.));
-        assert!(!separate_rows(442., 38., f64::INFINITY));
+    fn c02_pdf_checks_all_rows_in_either_direction() {
+        assert_eq!(separate_rows([(442., 38.)]), Some(false));
+        assert_eq!(separate_rows([(442., 38.), (460., 38.)]), Some(false));
+        for rows in [
+            [(442., 38.), (442., 38.), (495., 38.)],
+            [(495., 38.), (442., 38.), (495., 38.)],
+            [(-30., 30.), (-60., 30.), (-60., 30.)],
+        ] {
+            assert_eq!(separate_rows(rows), Some(true));
+        }
+        assert_eq!(separate_rows([]), None);
+        for invalid in [(442., 0.), (f64::NAN, 38.), (0., f64::INFINITY)] {
+            assert_eq!(separate_rows([(1., 1.), (3., 1.), invalid]), None);
+        }
     }
 
     #[test]
