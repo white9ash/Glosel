@@ -2,7 +2,7 @@
 
 2026-12-15 · 8 个专项，33 项实施任务，25 项验收用例 · [开发计划](phase-3.md) · [路线图](roadmap.md) · [Phase 2 移交](phase-2-acceptance.md#后续复测与移交条件)
 
-**当前进度**　5/33。C01 和 [C07 首次使用与设置](phase-3-ui.md#p3-23-设置与生词本)在 [Windows 11 单屏 125% 基线](phase-3-baseline.md)范围内通过。C02 [编辑器与 PDF](phase-3-selection.md)、C03 [Word 预览与复核](phase-3-word.md)、C04 [五类应用权限](phase-3-compatibility.md)、C05 [受限复制](phase-3-compatibility.md#p3-15-受限复制离线对照)、C06、C08 和 C16 的[界面与数据验证](phase-3-ui.md)部分通过。实施进度和验收结论分别维护，见[完成判定](#完成判定)。
+**当前进度**　6/33。C01 和 [C07 首次使用与设置](phase-3-ui.md#p3-23-设置与生词本)在 [Windows 11 单屏 125% 基线](phase-3-baseline.md)范围内通过。C02 [编辑器与 PDF](phase-3-selection.md)、C03 [Word 预览与复核](phase-3-word.md)、C04 [五类应用权限](phase-3-compatibility.md)、C05 [受限复制](phase-3-compatibility.md#p3-15-受限复制离线对照)、C06、C08 和 C16 的[界面与数据验证](phase-3-ui.md)部分通过。实施进度和验收结论分别维护，见[完成判定](#完成判定)。
 
 ## 开发顺序
 
@@ -70,7 +70,7 @@ Get-FileHash .\target\release\glosel.exe -Algorithm SHA256
 
 | 状态 | 编号 | 依赖 | 交付内容与完成条件 | 验收 |
 | --- | --- | --- | --- | --- |
-| [ ] | P3-3.1 | Phase 2 | 在[数据源记录](source-acceptance.md)上逐项补来源、许可依据、费用、缓存、收藏、导出、署名、可分发文件及缺口。覆盖 ECDICT、Collins、翻译服务、录音和 Piper 模型 | C09、C23 |
+| [x] | P3-3.1 | Phase 2 | 已在[来源与交付清单](source-acceptance.md#p3-31-来源与交付清单)记录词典、翻译、录音、Piper 和系统音色的来源、许可、费用、缓存、收藏、导出、署名和分发缺口。随包文件仍须在 C23 复核 | C09、C23 |
 | [ ] | P3-3.2 | P3-3.1 | 回归本机安装、更新失败和词典分流。获准后接入并验证公开词库源和真实 Collins 英汉接口。未获准时验证不开放并记录替代路径 | C09 |
 | [ ] | P3-3.3 | P3-1.1、P3-3.1 | 对照[回环测试](phase-2-ai-acceptance.md)分时复测 Google 网页。按授权分别验证 Cloud、兼容服务连接、真实流式显示和取消。记录计费提示及未测组合 | C10、C15 |
 | [ ] | P3-3.4 | P3-1.1、P3-3.1 | 按[语音移交](phase-2-acceptance.md#语音实施与待验边界)核对英美录音、Piper、Windows 音色与来源。实听原文、切换、停声和缺失回退，记录设备与音色 | C11 |

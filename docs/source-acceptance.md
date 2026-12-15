@@ -1,4 +1,43 @@
-# P0-3 翻译与数据源收尾验收
+# 翻译与数据源验收
+
+## P3-3.1 来源与交付清单
+
+2026-12-15 · [任务清单](phase-3-tasks.md#p3-3词典翻译与发音) · 基线 `0db7882`。以下是源码试用与候选包的工程边界。价格为核查日公开档位，实际以项目、地区及合同为准。标记「待核」的资料不列入本次分发范围。C23 仍要按最终 ZIP 和安装包逐文件复核。
+
+### 词典
+
+| 来源与费用 | 当前读写及署名 | 分发范围与缺口 |
+| --- | --- | --- |
+| [ECDICT 固定版本](https://github.com/skywind3000/ECDICT/tree/39cfb9672c0906b63569e0453c2e6abfb9ab182a)，本地查询无服务费 | [MIT](https://github.com/skywind3000/ECDICT/blob/39cfb9672c0906b63569e0453c2e6abfb9ab182a/LICENSE)，Copyright (c) 2025 Linwei。保留完整版权及许可声明。只读 SQLite，保留已安装版本。用户主动收藏本地命中后可按[交换约定](vocabulary.md)导出快照，须有相应内容使用权 | 可交付 Glosel 读取器和本机安装功能。暂不携带 CSV、SQLite、词库清单或收藏。公开源关闭。发布数据前补齐第三方词表、释义、音标和派生字段的授权链及随附声明 |
+| [Collins 英汉及词条发音](https://api.collinsdictionary.com/api/v1/documentation/html)，[双语档](https://www.collinsdictionary.com/collins-api)前 5,000 次/月免费，5,001–30,000 次为 £75/月另加 VAT | [API 条款](https://blog.collinsdictionary.com/terms-conditions-collins-api/)区分个人非商业用途与商业许可，按应用申请密钥，按授权显示来源及版权，禁止用存储替代后续请求。当前仅显示「Collins · 本机模拟」，不缓存、收藏或导出 | 仅保留回环模拟。无真实词条、音频、密钥或公共接口。待核英汉产品编码、展示与裁剪、音频重放、持久化及分发授权。可改用获准的本机词库 |
+
+本轮重算本地 CSV、LICENSE 和 45,789,184 字节精简库的 SHA-256，与下方 P0-3 三项摘要一致。摘要只用于识别文件。用户导入的 CSV、JSON 及其中自报的来源也不能充当再分发许可。
+
+### 翻译
+
+Google 和兼容服务只在各自实例的[内存缓存](../crates/glosel-engine/src/cache.rs)内保存完整成功结果，最多 32 条，每条另有 32 KiB 预算。退出即失效，不写生词本，不提供译文文件导出。用户可主动复制已完成的译文正文。服务端保留、客户缓存权和输出使用权须按各自条款核对。候选包不含用户配置、凭据、请求或响应样本。
+
+| 来源与费用 | 标识、许可依据与缺口 | 可交付范围 |
+| --- | --- | --- |
+| [Google Translate 网页](https://translate.google.com/)，免密钥实验选项，无已确认的 API 免费配额 | [通用条款](https://policies.google.com/terms?hl=en)限制违反机器可读指令的自动访问。原文进入 URL，未确认该网页路径的第三方客户端授权、缓存及服务保障 | 仅记录现有试用能力。正式发布前单独决定是否开放，不附会话材料或共享凭据。可退回离线或由用户另选已授权服务 |
+| [Cloud Translation API](https://cloud.google.com/translate)，用户自备凭据和结算项目。[NMT 基础档](https://cloud.google.com/products/translate/pricing)按目标语及输入字符计，每月首 50 万字符以 10 美元抵扣覆盖，后续基础档 20 美元/百万字符 | [专项条款](https://cloud.google.com/terms/service-terms)及[归属要求](https://docs.cloud.google.com/translate/attribution)要求清楚说明机器翻译，结果旁提供官方标识，应用说明和帮助链接至服务。按[数据说明](https://docs.cloud.google.com/translate/data-usage)核对云端处理 | 可保留适配器、帮助链接和按规范展示的标识。待按实际合同及最终界面复核，未验个人密钥成功响应 |
+| 用户指定的 OpenAI 兼容端点，按服务商、模型及输入输出计费，回环模拟无外部账单 | 界面标识 AI 服务序号，配置预览可查地址与模型。协议兼容不代表特定提供商的条款。实际端点未指定，费用、留存、训练、缓存、输出权及额外署名均待核 | 仅交付通用适配器和无密钥示例。无模型、第三方客户端或用户提示词随包。逐端点确认后才测真实请求 |
+
+两条 Google 路径共用[结果栏](../crates/glosel/src/popup.rs)中的[官方图片](../crates/glosel/assets/google-translate.png)。来自[官方资源包](https://docs.cloud.google.com/static/translate/images/google-translate-attribution.zip)的 `png/color-regular@2x.png`，仓库文件 SHA-256 为 `13BA2624DD65B0BD00B41CF775DF73F5A1D6C898C78EA7675485DC8B10715380`。该图已嵌入程序，C23 需核对使用场景、背景对比度和尺寸，不能当作 Glosel 自有图标。
+
+### 录音与合成
+
+语音不进入收藏或 CSV、JSON。录音不缓存。Piper 和 Windows 已完成的合成音频只在语音子进程内复用，最多 8 条、合计 4 MiB，停止或关闭时释放。以下可选组件均不随包提供，仅保留 Glosel 的调用代码、来源说明及用户自备步骤。
+
+| 来源与费用 | 署名、许可与实际处理 | 不随包提供及待核内容 |
+| --- | --- | --- |
+| [Free Dictionary API](https://dictionaryapi.dev/) 免费索引及 Wikimedia Commons 录音，无项目付费密钥 | 点击后按单词和口音核验文件、作者及许可，展示作者和许可链接。[英式 apple](https://commons.wikimedia.org/wiki/File:En-uk-apple.ogg) 为 Association Shtooka、Judith Franck，CC BY 3.0 US。[美式 apple](https://commons.wikimedia.org/wiki/File:En-us-apple.ogg) 为 Dvortygirl，采用 CC BY-SA 3.0 | 不含索引、原录音或 MP3 转码。其他文件逐一核对，改编须核对更改说明和相同方式共享要求。缺署名或不支持的许可走系统回退 |
+| [Piper 1.9.1](https://pypi.org/project/piper-tts/1.9.1/) 与 [LJSpeech medium](https://huggingface.co/rhasspy/piper-voices/blob/main/en/en_US/ljspeech/medium/MODEL_CARD)，本机推理，无按次 API 费 | 界面标示 Piper。PyPI 标注 GPL-3.0-or-later。[模型文件](https://huggingface.co/rhasspy/piper-voices/blob/main/en/en_US/ljspeech/medium/en_US-ljspeech-medium.onnx)所在仓库标注 MIT，模型卡将训练集列为公共领域。分别审查引擎、权重和语料 | 不含 Python 环境、引擎、ONNX Runtime、模型及其 JSON。捆绑前逐项复核适用许可、声明、对应源码提供方式及依赖，记录具体版本 |
+| [Windows 系统合成](https://learn.microsoft.com/en-us/uwp/api/windows.media.speechsynthesis.speechsynthesizer)及桌面 SAPI，使用已装音色，无在线请求费 | 标示系统语音或回退，按语言和口音匹配。具体使用条件取决于[系统许可](https://www.microsoft.com/en-us/useterms)及音色提供方 | 不复制系统组件、音色或合成样本，不自动安装。外部音色与音频再利用权待逐项核对 |
+
+早期评估的 Google 在线 TTS 未接入，费用及限制见下方历史记录。当前功能与回退条件见[语音来源](phase-2-voice-sources.md)。
+
+## P0-3 翻译与数据源收尾验收
 
 2026-12-13 · Windows 11 x86_64 构建 26300 · Rust 1.100.1 MSVC · [路线图](roadmap.md) · [产品需求](requirements.md)
 
