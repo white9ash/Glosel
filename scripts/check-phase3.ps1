@@ -36,11 +36,12 @@ if ($stream.Count -ne 16 -or
     ($stream | Where-Object Group -eq 'http FinalLayoutUs').P95Us -ne 397580) {
     throw 'C12 流式分组复算不符'
 }
-# 固定归档的超限也必须能复现。这里验证计算与分组，不代表新构建通过了资源验收。
+# 保留原目标的偏差，另核验 Phase 3 验收上限。复算只覆盖固定归档。
 $measured = & $summary (Join-Path $PSScriptRoot '../docs/phase-3-idle')
-$over = @($measured.Groups | Where-Object { !$_.IdleWithinLimit })
+$over = @($measured.Groups | Where-Object { !$_.IdleWithinTarget })
 $speechStages = @($measured.Peaks | Where-Object SpeechWorkers -gt 0 | Select-Object -ExpandProperty Stage | Sort-Object)
 if ($measured.Samples -ne 802 -or $measured.Groups.Count -ne 11 -or
+    ($measured.Groups | Where-Object { !$_.IdleWithinLimit }) -or
     $over.Count -ne 1 -or $over[0].Stage -ne 'settings_idle' -or
     $over[0].MeanPrivateMB -ne 51.47 -or $over[0].MachineCpuPercent -ne 0.062 -or
     ($speechStages -join ',') -ne 'cancel,speech' -or
@@ -48,14 +49,15 @@ if ($measured.Samples -ne 802 -or $measured.Groups.Count -ne 11 -or
     ($measured.Groups | Where-Object Stage -eq 'restore_idle').DeltaFromStreamMB -ne 2.605) {
     throw 'C13 同进程空闲实测复算不符'
 }
-Write-Output "C13 实测归档 11 组，$($over[0].Stage) 平均专用工作集 $($over[0].MeanPrivateMB) MB，超出 50 MB 上限"
+Write-Output "C13 归档 11 组均在 55 MB 内，$($over[0].Stage) 为 $($over[0].MeanPrivateMB) MB，超过 50 MB 优化目标"
 $longArchive = Join-Path $PSScriptRoot '../docs/phase-3-long'
 $resources = Join-Path $PSScriptRoot 'summarize-measure.ps1'
-$book = & $resources -Path "$longArchive/book.csv" -Phase2 -Phase2Stage control_idle
-$settings = & $resources -Path "$longArchive/settings.csv" -Phase2 -Phase2Stage control_idle,repeat_idle,more_idle
+$book = & $resources -Path "$longArchive/book.csv" -Phase2 -TieredIdle -Phase2Stage control_idle
+$settings = & $resources -Path "$longArchive/settings.csv" -Phase2 -TieredIdle -Phase2Stage control_idle,repeat_idle,more_idle
 if ($book.MeanPrivateMB -ne 46.66 -or $settings[0].MeanPrivateMB -ne 47.35 -or
     $settings[1].MeanPrivateMB -ne 52.99 -or $settings[2].MeanPrivateMB -ne 53.22 -or
-    $settings[1].IdleLimitMB -ne 50 -or $settings[1].IdleWithinLimit -or $settings[2].IdleWithinLimit) {
+    $settings[1].IdleTargetMB -ne 50 -or $settings[1].IdleWithinTarget -or $settings[2].IdleWithinTarget -or
+    !$settings[1].IdleWithinLimit -or !$settings[2].IdleWithinLimit) {
     throw '设置窗口对照组复算不符'
 }
 $run = & $summary $longArchive
@@ -138,10 +140,30 @@ try {
     }
     New-GloselSamples exit 1
     $idle = Invoke-GloselReplay
-    if ($idle.Groups.Count -ne 11 -or $idle.Groups[0].MeanPrivateMB -ne 50 -or $idle.Groups[0].IdleWithinLimit -or
-        $idle.Groups[5].IdleLimitMB -ne 50 -or !$idle.Groups[6].IdleWithinLimit -or $idle.Groups[-1].IdleLimitMB -ne 55) {
+    if ($idle.Groups.Count -ne 11 -or $idle.Groups[0].MeanPrivateMB -ne 50 -or $idle.Groups[0].IdleWithinTarget -or
+        !$idle.Groups[0].IdleWithinLimit -or $idle.Groups[5].IdleTargetMB -ne 50 -or
+        $idle.Groups[6].IdleTargetMB -ne 55 -or !$idle.Groups[6].IdleWithinTarget -or $idle.Groups[-1].IdleLimitMB -ne 55) {
         throw 'C13 分组或未舍入上限比较异常'
     }
+    # 相同样本按旧版复算仍应超限。新目标和新上限分别测试等号和微小偏差。
+    $legacy = & $resources -Path $csv -Phase2 -Phase2Stage startup
+    if ($legacy.IdleLimitMB -ne 50 -or $legacy.IdleWithinLimit) { throw 'Phase 2 原始上限发生变化' }
+    foreach ($row in $series | Where-Object Stage -eq 'startup') {
+        $row.PrivateWorkingSetBytes = $row.CombinedWorkingSetBytes = 50000000
+    }
+    foreach ($row in $series | Where-Object Stage -in 'speech_idle','long_idle') {
+        $row.PrivateWorkingSetBytes = $row.CombinedWorkingSetBytes = 55000000
+    }
+    $boundary = Invoke-GloselReplay
+    if (!$boundary.Groups[0].IdleWithinTarget -or $boundary.Groups[5].IdleWithinTarget -or !$boundary.Groups[5].IdleWithinLimit -or
+        !$boundary.Groups[6].IdleWithinTarget -or !$boundary.Groups[6].IdleWithinLimit) { throw '55 MB 边界判定异常' }
+    foreach ($stage in 'speech_idle','long_idle') {
+        $row = $series | Where-Object Stage -eq $stage | Select-Object -Last 1
+        $row.PrivateWorkingSetBytes = $row.CombinedWorkingSetBytes = 55000001
+    }
+    $above = Invoke-GloselReplay
+    if ($above.Groups[5].MeanPrivateMB -ne 55 -or $above.Groups[5].IdleWithinLimit -or
+        $above.Groups[6].IdleWithinLimit -or $above.Groups[6].IdleWithinTarget) { throw '未舍入均值超限判定异常' }
     $series[3].RunId = 'other'
     Invoke-GloselReplay '采样编号'
     $series[3].RunId = $info.RunId

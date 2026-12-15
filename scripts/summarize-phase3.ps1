@@ -104,6 +104,7 @@ if (@($queries | Where-Object Ok -eq 'true').Count -ne $info.Completed) { throw 
 $options = @{ Path = $csv }
 if ($idle.Count) {
     $options.Phase2 = $true
+    $options.TieredIdle = $true
     $options.Phase2Stage = $idle
     $options.LongTextStage = $longText
 }

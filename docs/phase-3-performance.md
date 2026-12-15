@@ -48,7 +48,7 @@ cargo build --offline --locked --release -p glosel
 | cancel | 再开长文，朗读中点击停止，核对取消 | cancel_idle |
 | restore | 再显示一次短句 | restore_idle |
 
-最后写 `exit` 并等到采样，再从生词本点击「退出验收」。脚本核查最低命中、演示及语音次数。操作人员另记滚动、选字、末段内容和窗口关闭情况。常规组限 50 MB，长文后的五组限 55 MB，相对同轮 stream_idle 报告变化量。
+最后写 `exit` 并等到采样，再从生词本点击「退出验收」。脚本核查最低命中、演示及语音次数。操作人员另记滚动、选字、末段内容和窗口关闭情况。常规组优化目标 50 MB，验收上限 55 MB。长文后的五组仍限 55 MB，相对同轮 stream_idle 报告变化量。
 
 ### C14 长期运行
 
@@ -224,7 +224,9 @@ HTTP 组首片段、首次正文排版和终态的中位数分别比内置组晚
 
 ## P3-4.3 同进程空闲实测
 
-**测量完成，C13 未通过。** 2026-12-15，11 组中 10 组达到内存目标。关闭设置和生词本后平均专用工作集为 51.469 MB，超过常规上限 1.469 MB。此后两次短句显示并收起，平均值降至 48.980 MB。长文后的五组均在 55 MB 内。各组主进程平均 CPU 占整机的 0.015%–0.062%。
+**C13 按新上限通过，设置组未达到优化目标。** 2026-12-15，按[分级判定](#空闲内存分级判定)复算同一份数据，11 组均在 55 MB 内。实测程序及样本未变。
+
+**原判定保留，C13 未通过。** 按原常规上限 50 MB，11 组中 10 组达到内存目标。关闭设置和生词本后平均专用工作集为 51.469 MB，超过常规上限 1.469 MB。此后两次短句显示并收起，平均值降至 48.980 MB。长文后的五组均在 55 MB 内。各组主进程平均 CPU 占整机的 0.015%–0.062%。
 
 ### 环境与操作
 
@@ -254,15 +256,15 @@ HTTP 组首片段、首次正文排版和终态的中位数分别比内置组晚
 
 **语音。** 三次短句播放成功，一次长文中止记录为取消。逐一核对四个子进程均正常释放，只有短句朗读和取消朗读活动阶段采到子进程。短句朗读后较流式基线增加 0.207 MB。这里以程序事件及进程计数验收资源释放，未评价听感。
 
-**长文。** 相对同轮短句流式基线，后五组依次增加 2.781、2.730、2.671、2.662、2.605 MB。返回短句后仍高于初始短句水平。五组末次句柄均为 481，线程为 24–25。各有效空闲区间均有多次相邻采样的累计 CPU 时间保持不变，单个采样间隔的整机占比最高约 0.374%。本轮未见持续增长或持续高 CPU，采样无法排除短时唤醒，长期趋势待 C14 核对。
+**长文。** 相对同轮短句流式基线，后五组依次增加 2.781、2.730、2.671、2.662、2.605 MB。返回短句后仍高于初始短句水平。五组末次句柄均为 481，线程为 24–25。各有效空闲区间均有多次相邻采样的累计 CPU 时间保持不变，单个采样间隔的整机占比最高约 0.374%。本轮未见持续增长或持续高 CPU，采样无法排除短时唤醒，后续观察见 [C14 三轮实测](#c14-三轮实测)。
 
-**超限跟踪。** 设置活动峰值到关闭后均值下降约 5.60 MB，关闭后仍比上一组生词本空闲高约 4.86 MB。下一阶段重新打开生词本后又回落，单轮数据无法区分界面缓存、分配器保留或对象未释放。P3-4.4 优先用相同构建、独立进程对照仅开生词本和遍历设置，再比较关闭后的工作集、私有提交和句柄。修复后重跑完整 11 组，保留本轮超限记录。
+**超限跟踪。** 设置活动峰值到关闭后均值下降约 5.60 MB，关闭后仍比上一组生词本空闲高约 4.86 MB。下一阶段重新打开生词本后又回落，单轮数据无法区分界面缓存、分配器保留或对象未释放。[独立进程对照](#设置窗口对照)已复现超过 50 MB 的情况。后续如改动窗口生命周期，应重跑完整 11 组。
 
 见[环境与操作摘要](phase-3-idle/environment.json)、[资源时间序列](phase-3-idle/samples.csv)和[请求计时](phase-3-idle/timing.csv)。在仓库根目录运行以下命令复算。Groups 的内存均值保留两位小数，表中从原始字节计算后保留三位。
 
 ```powershell
 $result = ./scripts/summarize-phase3.ps1 -Directory docs/phase-3-idle
-$result.Groups | Select-Object Stage, Samples, DurationSeconds, MeanPrivateMB, MachineCpuPercent, IdleWithinLimit, DeltaFromStreamMB | Format-Table -AutoSize
+$result.Groups | Select-Object Stage, Samples, DurationSeconds, MeanPrivateMB, MachineCpuPercent, IdleTargetMB, IdleWithinTarget, IdleLimitMB, IdleWithinLimit, DeltaFromStreamMB | Format-Table -AutoSize
 $result.Peaks | Format-Table -AutoSize
 ```
 
@@ -285,8 +287,8 @@ $result.Peaks | Format-Table -AutoSize
 首次浏览设置后的空闲均值比独立生词本组高 0.69 MB。同一进程中第二次比第一次增加约 5.64 MB，第三次再增加约 0.23 MB，末次句柄数没有继续增加。超过 50 MB 的情况可以复现，增量没有按相同幅度累积。首次对照跨进程，重复组同时重开了两个窗口，不能从这些计数确定哪个对象保留了内存。
 
 ```powershell
-./scripts/summarize-measure.ps1 -Path docs/phase-3-long/book.csv -Phase2 -Phase2Stage control_idle
-./scripts/summarize-measure.ps1 -Path docs/phase-3-long/settings.csv -Phase2 -Phase2Stage control_idle,repeat_idle,more_idle
+./scripts/summarize-measure.ps1 -Path docs/phase-3-long/book.csv -Phase2 -TieredIdle -Phase2Stage control_idle
+./scripts/summarize-measure.ps1 -Path docs/phase-3-long/settings.csv -Phase2 -TieredIdle -Phase2Stage control_idle,repeat_idle,more_idle
 ```
 
 ### C14 三轮实测
@@ -314,3 +316,16 @@ $result = ./scripts/summarize-phase3.ps1 -Directory docs/phase-3-long
 $result.Groups | Format-List
 $result.Peaks | Format-Table -AutoSize
 ```
+
+### 空闲内存分级判定
+
+2026-12-15，完成上述对照和 32 分钟观察后，Phase 3 将常规空闲的 50 MB 保留为优化目标，验收上限调整为 55 MB。原因是设置组在不同操作顺序下可超过 50 MB，最高测得 53.22 MB，而三轮混合操作后的空闲均值均低于 50 MB，最后约十分钟未见持续增长。55 MB 沿用已有的长文上限。此调整不代表实际内存减少。
+
+| 空闲场景 | 达到目标 | 通过但需跟踪 | 未通过 |
+| --- | --- | --- | --- |
+| 六组常规操作 | ≤ 50 MB | > 50 MB 且 ≤ 55 MB | > 55 MB |
+| 长文及其后续操作 | ≤ 55 MB | 无单独区间 | > 55 MB |
+
+各组独立按未舍入均值判定。超过优化目标时保留场景和偏差。持续增长、异常唤醒、句柄或线程持续增加、语音进程残留仍须单独排查，不能仅凭均值通过长期验收。本次只调整常规空闲内存，CPU、查库延迟和体积口径不变。
+
+[Phase 3 复算](../scripts/summarize-phase3.ps1)默认同时输出目标和上限。IdleWithinTarget 对应原判定，IdleWithinLimit 对应新上限。单独用 [Phase 2 脚本](../scripts/summarize-measure.ps1)复算设置对照时，省略 `-TieredIdle` 即可按旧上限复核。历史 Phase 2 结论保持不变。

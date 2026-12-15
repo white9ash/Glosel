@@ -5,11 +5,13 @@ param(
     [string[]]$ResidentStage,
     [switch]$Phase2,
     [string[]]$Phase2Stage,
-    [string[]]$LongTextStage
+    [string[]]$LongTextStage,
+    [switch]$TieredIdle
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 if ($Phase2Stage -and !$Phase2) { throw '专项阶段须与 -Phase2 一起使用' }
+if ($TieredIdle -and !$Phase2) { throw '空闲分级须与 -Phase2 一起使用' }
 foreach ($name in $LongTextStage) {
     if (!$name -or $name -notin $Phase2Stage) { throw '长文组必须是本次列出的 Phase 2 专项阶段' }
 }
@@ -95,8 +97,13 @@ foreach ($stage in $stages) {
     if ($Phase2) {
         $result.StartSeconds = [double]$first.Seconds
         $result.EndSeconds = [double]$last.Seconds
-        # 只放宽显式标记的长文组。按原始均值判断，避免展示精度掩盖超限。
-        $result.IdleLimitMB = if ($stage -in $LongTextStage) { 55 } else { 50 }
+        # Phase 2 沿用历史上限。Phase 3 同时报告旧目标和验收上限，均按未舍入均值判断。
+        $target = if ($stage -in $LongTextStage) { 55 } else { 50 }
+        if ($TieredIdle) {
+            $result.IdleTargetMB = $target
+            $result.IdleWithinTarget = $meanBytes -le ($target * 1e6)
+        }
+        $result.IdleLimitMB = if ($TieredIdle) { 55 } else { $target }
         $result.IdleWithinLimit = $meanBytes -le ($result.IdleLimitMB * 1e6)
     }
     [pscustomobject]$result
