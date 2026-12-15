@@ -9,7 +9,7 @@ import subprocess
 import sys
 import zipfile
 
-from windows_package import digest, require, snapshot
+from windows_package import digest, move_after_exit, require, snapshot
 
 
 def verify_upgrade(archive: Path, previous: bytes, source: Path) -> None:
@@ -118,7 +118,7 @@ with zipfile.ZipFile(sys.argv[1]) as z:
     require(snapshot(live) == before, "占用试验改变旧目录")
     print("C20 便携解压中断、替换前取消、文件占用及旧程序运行中拒绝覆盖通过")
 
-    candidate.replace(app)
+    move_after_exit(candidate, app, replace=True)
     check()
     run("--export-vocabulary", "after.json")
     require((work / "before.json").read_bytes() == (work / "after.json").read_bytes(),

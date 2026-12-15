@@ -147,6 +147,13 @@ pub fn run() -> Result<()> {
                 .map_err(|_| anyhow::anyhow!("启动参数编码无效"))
         })
         .collect::<Result<Vec<_>>>()?;
+    if args == ["--version"] || args == ["-V"] {
+        println!("{}", glosel_core::release::PRODUCT);
+        return Ok(());
+    }
+    if args == ["--about"] {
+        return notice::run();
+    }
     if args == ["--measure-dictionary"] {
         anyhow::ensure!(profiling, "词库计时需要 GLOSEL_PERF=1");
         return perf::measure_dictionary();
@@ -438,7 +445,7 @@ fn start_session(
                                 Input::Close
                             }
                             Ok(Command::About)=>{
-                                notice::show(&mut notice,"Windows 划词翻译工具。选中文字后点击「译」或使用翻译快捷键，按 Esc 收起。左击托盘打开生词本，右击调整设置。",cx).await;
+                                notice::show(&mut notice,notice::ABOUT,cx).await;
                                 Input::Close
                             }
                             Ok(Command::ToggleIcon(enabled)) | Ok(Command::IconSaved(enabled)) => {

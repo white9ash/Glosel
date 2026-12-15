@@ -2,12 +2,15 @@
 
 import argparse
 from contextlib import closing
+from dataclasses import dataclass
 import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import sqlite3
 import subprocess
+import time
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -24,6 +27,19 @@ def require(condition: bool, message: str) -> None:
 
 def digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
+
+
+def move_after_exit(path: Path, destination: Path, *, replace: bool = False) -> Path:
+    # Windows 子进程退出后文件有时仍短暂被占用。仅在明确等到退出的正向用例中重试。
+    move = path.replace if replace else path.rename
+    deadline = time.monotonic() + 2
+    while True:
+        try:
+            return move(destination)
+        except PermissionError as error:
+            if error.winerror not in (5, 32) or time.monotonic() >= deadline:
+                raise
+            time.sleep(0.05)
 
 
 def snapshot(folder: Path) -> dict[Path, str]:
@@ -63,7 +79,42 @@ def previous_binary(args: argparse.Namespace) -> bytes | None:
     return previous
 
 
-def build() -> bytes:
+@dataclass(frozen=True)
+class WindowsRelease:
+    version: str
+    prototype: bool
+
+    @property
+    def tag(self) -> str:
+        return f"v{self.version}"
+
+    def filename(self, *, portable: bool) -> str:
+        kind, ext = ("portable", "zip") if portable else ("installer", "exe")
+        suffix = "-prototype" if self.prototype else ""
+        return f"Glosel-{self.tag}-windows-x86_64-{kind}{suffix}.{ext}"
+
+
+def release_info(metadata: dict, tag: str | None) -> WindowsRelease:
+    members = [p for p in metadata["packages"] if p["id"] in metadata["workspace_members"]]
+    versions = {p["version"] for p in members}
+    require(len(versions) == 1 and any(p["name"] == "glosel" for p in members),
+            "工作区版本不一致或缺少 glosel")
+    version = versions.pop()
+    parts = version.split(".")
+    require(len(parts) == 3 and all(re.fullmatch(r"0|[1-9][0-9]{0,4}", v)
+                                   and int(v) <= 65535 for v in parts),
+            "正式渠道只打包三段式数字版本，每段不超过 65535")
+    release = WindowsRelease(version, prototype=tag is None)
+    require(tag is None or tag == release.tag, "发布标签与工作区版本不符")
+    return release
+
+
+def build(tag: str | None) -> tuple[bytes, WindowsRelease]:
+    metadata = json.loads(subprocess.check_output(
+        ["cargo", "metadata", "--no-deps", "--offline", "--locked", "--format-version=1"],
+        cwd=ROOT,
+    ))
+    release = release_info(metadata, tag)
     # 独立构建缓存，避免把 Cargo、工具链和工作区的本机路径打入原型。
     paths = {Path(os.environ["USERPROFILE"]): "/user", ROOT: "/glosel"}
     for key in ("CARGO_HOME", "RUSTUP_HOME"):
@@ -75,7 +126,8 @@ def build() -> bytes:
          "--bin", "glosel", "--target", TARGET, "--target-dir", BUILD],
         cwd=ROOT, env=dict(os.environ, CARGO_ENCODED_RUSTFLAGS=flags), check=True,
     )
-    exe = (BUILD / TARGET / "release" / "glosel.exe").read_bytes()
+    path = BUILD / TARGET / "release" / "glosel.exe"
+    exe = path.read_bytes()
     offset = int.from_bytes(exe[60:64], "little")
     require(exe[:2] == b"MZ" and exe[offset:offset + 6] == b"PE\0\0\x64\x86",
             "程序不是 Windows AMD64 PE")
@@ -84,4 +136,8 @@ def build() -> bytes:
         for name in (str(folder), folder.as_posix()):
             for encoding in ("utf-8", "utf-16le"):
                 require(name.encode(encoding).lower() not in lower, "程序仍含本机构建路径")
-    return exe
+    product = subprocess.check_output([path, "--version"], cwd=ROOT, timeout=15)
+    require(product.strip() == f"Glosel {release.version}".encode("ascii"),
+            "关于窗口与工作区版本不一致")
+    print(f"C21 {product.decode('ascii').strip()}  {release.tag}")
+    return exe, release

@@ -6,6 +6,8 @@
 
 [Phase 1 详细设计](phase-1.md)说明 MVP 对现有模块的拆分、事件顺序、选区复核和配置。[任务清单](phase-1-tasks.md)记录依赖和验收方法。以下整体架构也包含后续版本的功能。
 
+[应用发布模块](../crates/glosel-core/src/release.rs)按工作区版本和 SemVer 优先级判定正式更新，离线校验 GitHub 发布元数据，只返回与固定仓库和标签精确匹配的页面。关于窗口和命令行共用产品版本，不依赖词库版本或服务设置。联网检查和浏览器跳转留给 P3-7.2，详见[版本规则](phase-3-releases.md)。
+
 P1-1 的 [startup.rs](../crates/glosel/src/startup.rs) 解析互斥参数和启动计划，[settings.rs](../crates/glosel/src/settings.rs) 负责启动时的文件读写。[核心配置模块](../crates/glosel-core/src/config.rs) 只公开通过校验的配置和权限查询接口。[平台层](../crates/glosel-platform/src/startup.rs) 通过当前会话内按用户 SID 区分的命名互斥体控制托盘实例，安装版与便携版共用实例名，提供目录和同卷文件替换功能。初始化失败先回收已注册的资源，正常退出等待取词线程结束后释放实例句柄。
 
 无参启动时先校验配置，只有文件确实缺失才显示[首次引导](../crates/glosel/src/desktop/welcome.rs)。引导和托盘共用一个 GPUI 事件循环。完成前没有全局监听。保存时先检查所选 Cloud 凭据和可选词库包，再独占创建配置。已安装的词库独立于配置，后续保存失败时不删除词库。便携模式在访问注册表前停止登录项操作。安装版首次引导保留勾选并保存成功或用户在设置中主动开启时，平台层通过 Windows 专用的 `windows-registry` 写入当前用户的登录启动项。同名不同值不覆盖也不删除，注册失败保留已保存的配置。

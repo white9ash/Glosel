@@ -2,7 +2,7 @@ Unicode true
 RequestExecutionLevel user
 SetCompressor zlib
 Name "Glosel"
-OutFile "Glosel-windows-x86_64-prototype.exe"
+OutFile "${OUTPUT}"
 !include LogicLib.nsh
 !include x64.nsh
 !include WordFunc.nsh
@@ -27,7 +27,8 @@ LoadLanguageFile "${NSISDIR}\Contrib\Language files\SimpChinese.nlf"
 !define TRANSITION "${VERSION}/${SHA256}"
 VIProductVersion "${VERSION}.0"
 VIAddVersionKey "ProductName" "Glosel"
-VIAddVersionKey "FileDescription" "Glosel 当前用户安装原型"
+VIAddVersionKey "FileDescription" "Glosel 当前用户安装程序"
+VIAddVersionKey "ProductVersion" "${VERSION}"
 VIAddVersionKey "FileVersion" "${VERSION}"
 VIAddVersionKey "LegalCopyright" "Glosel contributors"
 Page instfiles

@@ -13,11 +13,10 @@ import zipfile
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from windows_package import (
     DIST, MANUAL, ROOT, add_upgrade_options, build, digest, make_dictionary,
-    previous_binary, require, snapshot,
+    move_after_exit, previous_binary, require, snapshot,
 )
 
 
-NAME = "Glosel-windows-x86_64-portable-prototype.zip"
 MARKER = "glosel.portable"
 
 
@@ -92,7 +91,7 @@ def verify(archive: Path, work: Path) -> None:
     old = folder
     parent = work / "移动 后"
     parent.mkdir()
-    folder = old.rename(parent / "Glosel")
+    folder = move_after_exit(old, parent / "Glosel")
     data = folder / "GloselData"
     require("portable=true" in run("--check-config"), "移动后未使用便携配置")
     require("count=1" in run("--check-vocabulary"), "移动后收藏数量错误")
@@ -116,14 +115,16 @@ def verify(archive: Path, work: Path) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--release-tag", help="校验正式发布标签，未指定时生成原型")
     add_upgrade_options(parser)
     args = parser.parse_args()
     require(os.name == "nt", "请在 Windows 上构建与验收")
     previous = previous_binary(args)
-    exe = build()
+    exe, release = build(args.release_tag)
+    name = release.filename(portable=True)
     DIST.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="c18-", dir=DIST) as temp:
-        archive = Path(temp) / NAME
+        archive = Path(temp) / name
         package(archive, exe)
         verify(archive, Path(temp))
         if previous is not None:
@@ -132,13 +133,13 @@ def main() -> None:
             verify_upgrade(archive, previous, Path(temp) / "source")
         checksum = digest(archive.read_bytes())
         sidecar = archive.with_suffix(".zip.sha256")
-        sidecar.write_text(f"{checksum}  {NAME}\n", encoding="ascii", newline="\n")
+        sidecar.write_text(f"{checksum}  {name}\n", encoding="ascii", newline="\n")
         # 验收失败时保留此前原型。成功后只替换本脚本的两个输出文件。
-        archive.replace(DIST / NAME)
+        archive.replace(DIST / name)
         sidecar.replace(DIST / sidecar.name)
     print("C18 解压、跨目录启动、词库、移动和覆盖检查通过")
     print(f"EXE {len(exe)} bytes  {digest(exe)}")
-    print(f"ZIP {(DIST / NAME).stat().st_size} bytes  {checksum}  target/dist/{NAME}")
+    print(f"ZIP {(DIST / name).stat().st_size} bytes  {checksum}  target/dist/{name}")
 
 
 if __name__ == "__main__":

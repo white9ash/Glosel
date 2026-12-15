@@ -2,7 +2,7 @@
 
 2026-12-15 · [任务清单](phase-3-tasks.md#验收矩阵) · [平台入口](../crates/glosel-platform/src/startup.rs) · [配置读写](../crates/glosel/src/settings.rs)
 
-**P3-6.1、P3-6.2 已完成，C18–C20 部分通过。** 同一程序区分两种布局。现有源码构建和未带标记的旧版目录继续使用安装版规则。最新原型摘要见[便携升级](#p3-64-便携升级与恢复)和[安装升级](#p3-64-安装升级与恢复)。干净账户和两版交替运行仍待验证。
+**P3-6.1、P3-6.2 已完成，C18–C20 部分通过。** 同一程序区分两种布局。现有源码构建和未带标记的旧版目录继续使用安装版规则。本页保留 P3-6 历史产物名称和摘要，当前带版本号的产物见 [C21 验收记录](phase-3-releases.md#c21-验收记录)。干净账户和两版交替运行仍待验证。
 
 ## 目录与实例
 
@@ -48,8 +48,8 @@ Windows 11 x64、Rust 1.100.1，基于 `9ed3b71` 加本轮变更。使用临时�
 
 ```powershell
 python -I -X utf8 scripts/build-portable.py
-Get-FileHash -Algorithm SHA256 -LiteralPath target/dist/Glosel-windows-x86_64-portable-prototype.zip
-Get-Content -LiteralPath target/dist/Glosel-windows-x86_64-portable-prototype.zip.sha256
+Get-FileHash -Algorithm SHA256 -LiteralPath target/dist/Glosel-v0.1.0-windows-x86_64-portable-prototype.zip
+Get-Content -LiteralPath target/dist/Glosel-v0.1.0-windows-x86_64-portable-prototype.zip.sha256
 ```
 
 [打包脚本](../scripts/build-portable.py)只需 Python 3.10+ 标准库。使用独立构建目录和 `--locked --offline --release --target x86_64-pc-windows-msvc`，检查 PE 架构并重映射工作区、用户目录和指定的 Cargo、Rustup 根路径。检查这些路径的 UTF-8 与 UTF-16LE 字节，不据此推断已排除所有敏感信息。ZIP 只允许 `Glosel/glosel.exe`、空的 `Glosel/glosel.portable` 和 [`Glosel/README.txt`](portable-readme.txt)。逐项重读核对后在临时目录验收，通过后才替换输出。未打入配置、凭据、词库、生词本或运行日志。
@@ -92,8 +92,8 @@ Get-Content -LiteralPath target/dist/Glosel-windows-x86_64-portable-prototype.zi
 New-Item -ItemType Directory -Force target | Out-Null
 Invoke-WebRequest https://api.nuget.org/v3-flatcontainer/nsis-tool/3.13.0/nsis-tool.3.13.0.nupkg -OutFile target/nsis-tool.3.13.0.nupkg
 python -I -X utf8 scripts/build-installer.py
-Get-FileHash -LiteralPath target/dist/Glosel-windows-x86_64-prototype.exe
-Get-Content -LiteralPath target/dist/Glosel-windows-x86_64-prototype.exe.sha256
+Get-FileHash -LiteralPath target/dist/Glosel-v0.1.0-windows-x86_64-installer-prototype.exe
+Get-Content -LiteralPath target/dist/Glosel-v0.1.0-windows-x86_64-installer-prototype.exe.sha256
 ```
 
 本次常规安装包为 8,832,088 字节，SHA-256 为 `AFE45A4995C5FFFD2197A1677E6316729DDCF5C89BD80C7557C857D34198C1C2`。文件版本取自工作区 `0.1.0`。与上节 ZIP 复用[同一份主程序](../scripts/windows_package.py)，主程序摘要一致。安装原型未签名、未发布。不同构建的安装器摘要可能不同，使用同次生成的校验文件。

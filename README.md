@@ -42,6 +42,10 @@ cargo run --locked --release -p glosel
 
 无参数常驻时，左击托盘打开生词本，右键菜单依次为「启用划词图标」「生词本」「设置」「关于 Glosel」「退出」。中键打开配置目录。托盘切换和常驻设置页保存后立即更新图标开关，其他取词权限和排除规则重启后生效。此进程内重复打开设置或生词本会激活已有窗口。翻译快捷键被占用时，托盘会提示不可用，仍可通过设置更换。专项命令保留左键示例、右键退出。
 
+### 应用版本
+
+从托盘右键菜单选择「关于 Glosel」，或运行 `glosel.exe --about` 查看版本。`glosel.exe --version` 和 `-V` 输出同一版本。正式发布渠道为 [GitHub Releases](https://github.com/white9ash/Glosel/releases)。当前只完成[版本判定与打包](docs/phase-3-releases.md)，应用内检查更新仍待接入。
+
 ### 安装版与便携版
 
 **当前用户安装原型**　[构建与验收说明](docs/phase-3-distribution.md#p3-63-当前用户安装原型)给出 NSIS 工具包和校验步骤。程序固定安装到 `%LOCALAPPDATA%\Programs\Glosel`，通过开始菜单打开。安装过程不启用登录启动，首次引导中可关闭默认勾选的登录启动。退出托盘后从 Windows「已安装的应用」卸载，保留设置、收藏、词库和 Windows 凭据。当前仅通过隔离路径测试，未签名，尚待干净账户验证。
@@ -50,7 +54,7 @@ cargo run --locked --release -p glosel
 
 **便携版原型**
 
-在 Windows x86_64 上备好上述构建工具、已缓存的 Cargo 依赖和 Python 3.10+，从仓库根目录运行 `python -I -X utf8 scripts/build-portable.py`。离线检查通过后，`target\dist` 下会生成 `Glosel-windows-x86_64-portable-prototype.zip` 和对应的 `.zip.sha256`。这是[本机验收原型](docs/phase-3-distribution.md#p3-62-便携版-zip-原型)，运行它无需 Python。
+在 Windows x86_64 上备好上述构建工具、已缓存的 Cargo 依赖和 Python 3.10+，从仓库根目录运行 `python -I -X utf8 scripts/build-portable.py`。离线检查通过后，`target\dist` 下会生成 `Glosel-v0.1.0-windows-x86_64-portable-prototype.zip` 和对应的 `.zip.sha256`。这是[本机验收原型](docs/phase-3-distribution.md#p3-62-便携版-zip-原型)，运行它无需 Python。
 
 将 ZIP 完整解压到可信、可写的本地目录，打开 `Glosel\glosel.exe`。包内不含词库，可在首次引导选择本机词库包。升级时先从托盘退出，备份完整便携目录。在同一磁盘的另一个空目录解压新包，核对完整性后只替换主程序，详见[便携升级与恢复](docs/phase-3-distribution.md#p3-64-便携升级与恢复)。请勿转发使用过的目录。
 
@@ -272,7 +276,7 @@ cargo fetch --locked --target x86_64-pc-windows-msvc
 ./scripts/check-phase1.ps1
 ```
 
-脚本检查格式、Clippy 和工作区测试，逐项核对 A01–A13、B01–B21、C01–C12、C15–C16、C18 的离线代表用例，复算 Phase 0 至 Phase 3 的历史归档。网络测试仅使用本机回环服务和模拟凭据。桌面、系统剪贴板、外部词库及设备专项默认跳过。详见[稳定性与隐私回归](docs/phase-3-stability.md)。
+脚本检查格式、Clippy 和工作区测试，逐项核对 A01–A13、B01–B21、C01–C12、C15–C16、C18、C21 的离线代表用例，复算 Phase 0 至 Phase 3 的历史归档。网络测试仅使用本机回环服务和模拟凭据。桌面、系统剪贴板、外部词库及设备专项默认跳过。详见[稳定性与隐私回归](docs/phase-3-stability.md)。
 
 只复核 MVP 数据可运行 `./scripts/check-mvp.ps1`。它读取 [55 条桌面记录](docs/phase-1-desktop.csv)和[性能归档](docs/phase-1-performance.md)，无需 Rust、联网或真实词库。A14 的三组查询后空闲平均专用工作集为 36.17–38.40 MB。分钟级采样未覆盖全天运行。
 

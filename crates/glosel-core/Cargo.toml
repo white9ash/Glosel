@@ -5,6 +5,8 @@ version.workspace = true
 publish.workspace = true
 
 [dependencies]
+# 复用锁定的跨平台 SemVer 解析器，按版本优先级比较应用更新。
+semver = "1"
 regex = "1"
 tokio.workspace = true
 thiserror.workspace = true

@@ -3,6 +3,7 @@ pub mod config;
 pub mod dictionary;
 pub mod filter;
 pub mod interaction;
+pub mod release;
 pub mod speech;
 pub mod text;
 pub mod vocabulary;

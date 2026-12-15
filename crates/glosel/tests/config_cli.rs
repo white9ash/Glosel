@@ -14,6 +14,21 @@ impl Profile {
 }
 
 #[test]
+fn c21_version_matches_about_and_never_initializes_a_profile() {
+    let profile = Profile::new();
+    assert_eq!(glosel_core::release::VERSION, env!("CARGO_PKG_VERSION"));
+    for flag in ["--version", "-V"] {
+        let output = profile.run().arg(flag).output().unwrap();
+        assert!(output.status.success() && output.stderr.is_empty());
+        assert_eq!(
+            String::from_utf8(output.stdout).unwrap().trim_end(),
+            glosel_core::release::PRODUCT
+        );
+    }
+    assert!(!profile.path().join("Glosel").exists());
+}
+
+#[test]
 fn b09_worker_exits_on_eof_or_incomplete_frame_without_loading_profile() {
     use std::{io::Write, process::Stdio};
     let profile = Profile::new();

@@ -101,7 +101,7 @@ impl RunMode {
                 Copy(CopyMode::Edit((*exe).into()), !tail.is_empty())
             }
             _ => bail!(
-                "用法 glosel [--init-config | --check-config | --settings | --credential-target 服务ID | --check-credentials | --check-service 服务ID | --dictionary | --check-dictionary | --vocabulary | --import-vocabulary 文件 | --export-vocabulary 文件 | --check-vocabulary | --check-dictionary-update 来源 | --update-dictionary 来源 | --google-web | --check-google-web | --check-google-web-en | --check-google-web-window | --google | --check-google | --demo | --measure | --measure-long | --check-uia | --check-window | --copy-edge-pdf [--check] | --copy-vscode [--check] | --copy-edit 应用.exe [--check]]"
+                "用法 glosel [--version | --about | --init-config | --check-config | --settings | --credential-target 服务ID | --check-credentials | --check-service 服务ID | --dictionary | --check-dictionary | --vocabulary | --import-vocabulary 文件 | --export-vocabulary 文件 | --check-vocabulary | --check-dictionary-update 来源 | --update-dictionary 来源 | --google-web | --check-google-web | --check-google-web-en | --check-google-web-window | --google | --check-google | --demo | --measure | --measure-long | --check-uia | --check-window | --copy-edge-pdf [--check] | --copy-vscode [--check] | --copy-edit 应用.exe [--check]]"
             ),
         })
     }
