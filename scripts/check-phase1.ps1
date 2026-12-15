@@ -142,6 +142,7 @@ $required = [ordered]@{
     '设置预览与测试权限' = 'desktop::preferences::tests::c07_preview_separates_resident_queries_from_explicit_probes'
     '托管库改写阻止外发' = 'desktop::work::queries::c09_modified_managed_database_never_submits_a_false_miss'
     '等长损坏与更新恢复' = 'desktop::dictionary_update::tests::c09_same_size_damage_stops_routing_until_a_valid_update'
+    '网页限流停止样例' = 'desktop::loopback::c10_web_limit_stops_before_second_public_sample'
 }
 
 # 每个 B 编号至少关联一个真实通过的测试。仅代表可离线验证的部分。

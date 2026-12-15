@@ -157,10 +157,11 @@ fn c06_corners_reuse_one_popup_for_each_layout_and_font() -> Result<()> {
             });
             for x in [coord(work.left()), coord(work.right()) - 1] {
                 for y in [coord(work.top()), coord(work.bottom()) - 1] {
-                    for (text, meaning) in [
-                        ("running", Some("奔跑；运转")),
-                        ("take into account", Some("重视，考虑")),
-                        ("It works.", None),
+                    for (text, meaning, source) in [
+                        ("running", Some("奔跑；运转"), Source::Fixture),
+                        ("take into account", Some("重视，考虑"), Source::Fixture),
+                        ("It works.", None, Source::Fixture),
+                        ("It works.", None, Source::Google("Google 网页翻译")),
                     ] {
                         let id = session.begin();
                         ensure!(original.is_current(), "第 {} 次打开前焦点改变", count + 1);
@@ -169,7 +170,7 @@ fn c06_corners_reuse_one_popup_for_each_layout_and_font() -> Result<()> {
                             Some(window),
                             tx.clone(),
                             id,
-                            PopupTrigger::Query(Source::Fixture, Some(Anchor { x, y })),
+                            PopupTrigger::Query(source, Some(Anchor { x, y })),
                             WindowCheck::Geometry,
                             measure.clone(),
                         )

@@ -456,7 +456,15 @@ impl Render for Popup {
                             .child("Glosel"),
                     )
                     .when(badge, |title| {
-                        title.child(img(Arc::clone(&GOOGLE_BADGE)).w(px(176.)).h(px(16.)))
+                        title
+                            .child(div().text_xs().text_color(p.muted).child("机器翻译"))
+                            .child(
+                                div()
+                                    .bg(rgb(0xffffff))
+                                    .rounded_sm()
+                                    .p_1()
+                                    .child(img(Arc::clone(&GOOGLE_BADGE)).w(px(176.)).h(px(16.))),
+                            )
                     })
                     .when_some(self.visible_source().filter(|_| !badge), |title, source| {
                         title.child(div().text_xs().text_color(p.muted).child(source.label()))

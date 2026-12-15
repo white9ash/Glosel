@@ -230,7 +230,7 @@ $db = Get-Item -LiteralPath .\ecdict-p03.sqlite
 | Google Translate 网页接口，免密钥 | `.\target\release\glosel.exe --google-web` | `.\target\release\glosel.exe --check-google-web` |
 | [Google Cloud Basic v2](https://cloud.google.com/translate)，BYOK，可能计费 | `.\target\release\glosel.exe --google` | `.\target\release\glosel.exe --check-google` |
 
-两种在线模式均优先使用本地词典命中结果和各自的内存缓存，未安装词库时可能直接联网。网页模式参考 Zotero PDF Translate 的默认 Google 服务。**网页请求使用 GET，选区原文会进入 URL**，请勿选中敏感内容。本机已通过英、日整句桌面验证，仍可能出现 HTTP 429。Cloud 需先完成[个人密钥配置](docs/google-translation.md)。AI 服务的启用方式见[多服务配置](#多服务配置)。
+两种在线模式均优先使用本地词典命中结果和各自的内存缓存，未安装词库时可能直接联网。网页模式参考 Zotero PDF Translate 的默认 Google 服务。**网页请求使用 GET，选区原文会进入 URL**，请勿选中敏感内容。本机曾通过英、日整句桌面验证，[Phase 3 复测](docs/phase-3-services.md#p3-33-网页限流与翻译回环)首条即收到 HTTP 429，已停止。Cloud 需先完成[个人密钥配置](docs/google-translation.md)。AI 服务的启用方式见[多服务配置](#多服务配置)。
 
 ### VS Code 与 Edge PDF 取词
 

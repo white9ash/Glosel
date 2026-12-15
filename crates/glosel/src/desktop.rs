@@ -83,7 +83,18 @@ fn measure(tx: async_channel::Sender<Command>, long: bool) {
 async fn check_google(engine: &Google, samples: &[(&str, &str)]) -> Result<()> {
     for &(lang, text) in samples {
         let start = Instant::now();
-        let (translated, detected) = engine.translate_detected(text).await?;
+        let (translated, detected) =
+            engine
+                .translate_detected(text)
+                .await
+                .inspect_err(|reason| {
+                    tracing::warn!(
+                        source = lang,
+                        elapsed_ms = start.elapsed().as_millis(),
+                        %reason,
+                        "Google 固定样例失败，停止后续检查"
+                    );
+                })?;
         if detected != lang || !translated.chars().any(|c| ('一'..='鿿').contains(&c)) {
             bail!("公开样例未通过语言或中文正文检查");
         }

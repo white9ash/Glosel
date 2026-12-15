@@ -335,6 +335,37 @@ async fn b10_selected_google_probe_reads_only_its_own_credential_and_sends_one_s
 }
 
 #[tokio::test]
+async fn c10_web_limit_stops_before_second_public_sample() {
+    use glosel_core::{Failure, PauseReason};
+
+    let mode = RunMode::parse(&["--check-google-web".into()]).unwrap();
+    let plan = mode.plan(None).unwrap();
+    let servers = Endpoints::bind().await;
+    let service = servers
+        .assemble(&plan, || panic!("网页检查不应读取凭据"))
+        .unwrap();
+    let (result, ()) = timeout(Duration::from_secs(3), async {
+        tokio::join!(run_fixed(&mode, &service), async {
+            let (socket, provider, _) = servers.pending(Sample::English).await;
+            assert_eq!(provider, Provider::GoogleWeb);
+            Endpoints::respond(socket, "429 Too Many Requests", "private-marker").await;
+        })
+    })
+    .await
+    .unwrap();
+    let error = result.unwrap_err();
+    assert_eq!(
+        error.downcast_ref::<Failure>(),
+        Some(&Failure::Paused {
+            reason: PauseReason::WebLimit,
+            seconds: 60,
+        })
+    );
+    assert!(!error.to_string().contains("private-marker"));
+    servers.assert_idle().await;
+}
+
+#[tokio::test]
 async fn fixed_checks_only_send_built_in_samples_on_explicit_execution() {
     use Provider::*;
     use Sample::*;
