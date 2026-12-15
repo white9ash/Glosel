@@ -99,6 +99,8 @@ Windows 系统语音使用同一 EXE 的 `--speech-worker` 入口。后台队列
 
 WinRT 缺少匹配音色时，尝试 [SAPI 桌面英语音色](../crates/glosel-platform/src/speech/sapi.rs)。只读检查本机 Microsoft Hazel、Zira、David 令牌和语言属性，英美按钮不互相替代。复用已锁定的 `windows`，仅在 Windows 增加 `Win32_Media_Speech` 功能。SAPI 按纯文本异步合成到内存，使用 22,050 Hz 单声道 16 位 PCM，封装为 WAV 后复用同一播放器。缓存按 WinRT 或 SAPI、音色、原文、语言、操作分开。未安装对应音色时仍提示缺失。
 
+[Free Dictionary API 适配器](../crates/glosel-engine/src/pronunciation.rs)只接受已启用且允许外发的英语单词口音请求。以 API 的 `phonetics` 匹配口音，提取 Commons 来源编号，不直接跟随外部 URL。用文件名核对单词与地区，只访问固定 Wikimedia 域名，检查署名、许可和音频类型。仅播放用户选择的一份转码，返回作者、文件页及许可链接供弹窗展示。全程限时 9 秒，单响应上限 512 KiB，不缓存。
+
 仅向当前操作所需的服务发送必要文本。默认不记录原文、译文、剪贴板内容、音频或凭据。日志和连接测试错误中避免输出带敏感信息的请求头、请求体和完整 URL。导出仅包含生词本数据。
 
 ## 4. 资源管理与工程约定
