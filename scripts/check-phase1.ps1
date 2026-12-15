@@ -151,9 +151,44 @@ $required = [ordered]@{
     '延迟样例命中核验' = 'desktop::perf::tests::c12_accepts_only_the_expected_dictionary_paths'
     '托管库预开后复核' = 'desktop::dictionary_update::tests::c12_preopen_rechecks_manifest_before_first_lookup'
     '流式回环三片段' = 'desktop::popup_check::stream::c12_loopback_matches_fixture_without_cache'
+    '预览到期取消' = 'cancellation_wins_at_deadline_and_old_icon_cannot_consume_next_selection'
+    '整段过滤' = 'filter::tests::whole_selection_only'
+    '禁用复制不取快照' = 'blocked_paths_do_not_even_snapshot'
+    '多格式恢复' = 'restores_every_format_before_returning_text_or_error'
+    '编辑器空选区' = 'desktop::work::permissions::c02_unreadable_editor_selection_never_submits_or_reuses_previous_text'
+    'PDF 全部矩形' = 'selection::tests::c02_pdf_checks_all_rows_in_either_direction'
+    '预览取消不启动读取' = 'selection::tests::c03_cancelled_preview_never_starts_com_even_when_measured'
+    '阻塞后改选' = 'desktop::work::tests::c03_reselection_discards_blocked_preview_and_verification_before_hotkey'
+    '图标排除和拒绝' = 'desktop::work::permissions::c04_icon_exclusion_and_application_denial_gate_reads_independently'
+    '空白与受保护选区' = 'desktop::work::permissions::c04_blank_or_protected_selection_never_queues_lookup_on_either_entry'
+    '无效复制不查库' = 'desktop::work::upload::c05_unusable_copy_never_reaches_lookup_or_service_even_with_upload_enabled'
+    '候选缺失凭据' = 'desktop::loopback::routing::b12_missing_credentials_skip_only_authorized_candidates'
+    '配置诊断标记' = 'invalid_data_never_appears_in_diagnostics'
+    '转交与日志标记' = 'desktop::work::queries::streaming::c15_stream_failover_and_restricted_copy_leave_no_private_markers'
+    '只读配置保护' = 'settings::tests::b18_read_only_config_and_changed_ai_address_do_not_replace_the_original'
+    '锁定清单恢复' = 'desktop::dictionary_update::tests::b04_cancel_download_and_retry_after_a_locked_manifest'
+    '生词本写锁重试' = 'b14_lock_conflict_can_be_retried'
+    '配置与词库重启' = 'c16_restart_preserves_bad_profiles_and_retries_read_only_manifest'
+    '迁移中断与新版保护' = 'c16_interrupted_migration_recovers_on_restart_and_rejects_newer_files'
 }
 
-# 每个 B 编号至少关联一个真实通过的测试。仅代表可离线验证的部分。
+# 只核对可自动运行的子集。A14、B22、C13、C14 另由后面的归档脚本复算。
+$phase1 = [ordered]@{
+    A01 = '配置与子进程','快捷键冲突保护'
+    A02 = '预览时序','预览到期取消','预览零请求'
+    A03 = '整段过滤','图标复核'
+    A04 = '拒绝先于读取','图标排除和拒绝','空白与受保护选区'
+    A05 = '图标复核','阻塞后改选'
+    A06 = '禁用复制不取快照','无效复制不查库'
+    A07 = '复制恢复','复制外发权限','多格式恢复'
+    A08 = '凭据隔离','托管库改写阻止外发','回环与冷却'
+    A09 = '取消与迟到结果'
+    A10 = '模拟调度与回退','回环与冷却'
+    A11 = '词典、缓存与弹窗'
+    A12 = '词典、缓存与弹窗','取消与迟到结果'
+    A13 = '选区与全文复制'
+}
+
 $phase2 = [ordered]@{
     B01 = '文本预处理'
     B02 = '候选词典分流','词典分类与原文回退'
@@ -176,6 +211,38 @@ $phase2 = [ordered]@{
     B19 = '快捷键冲突保护','托盘菜单','托盘图标和权限','登录启动项归属'
     B20 = '外观配置兼容','主题配色'
     B21 = '预览零请求','图标复核','复制恢复','复制外发权限','取消与迟到结果','拒绝先于读取'
+}
+
+$phase3 = [ordered]@{
+    C01 = '预览零请求','词典、缓存与弹窗'
+    C02 = '编辑器空选区','PDF 全部矩形'
+    C03 = '预览取消不启动读取','阻塞后改选','图标复核'
+    C04 = '图标排除和拒绝','空白与受保护选区'
+    C05 = '无效复制不查库','多格式恢复','复制恢复','复制外发权限'
+    C06 = '拖动松手后的弹窗边界','大字号与弹窗最小高度','选区与全文复制'
+    C07 = '引导安装失败后跳过','设置预览与测试权限','引导与设置跨重启'
+    C08 = '快捷键冲突保护','托盘菜单','登录启动项归属'
+    C09 = '托管库改写阻止外发','等长损坏与更新恢复','回环词典取消'
+    C10 = '网页限流停止样例','主动连接测试','流式查询取消与改选'
+    C11 = '改选与销毁撤销朗读','本机语音回退','连续朗读取消'
+    C12 = '正文排版排除提示','延迟样例命中核验','托管库预开后复核','流式回环三片段'
+    C15 = '转交与日志标记','配置诊断标记','配置检查脱敏','候选缺失凭据','端点凭据隔离','旧配置与显式入口不转交','跨服务转交限制','流式查询取消与改选','多服务复制授权'
+    C16 = '迁移中断与新版保护','配置与词库重启','只读配置保护','设置保存失败保护','锁定清单恢复','生词本写锁重试','生词本只读保护','生词本结构迁移回滚','生词本批量写入回滚','生词本跨格式交换','生词本收藏到重建检索','生词本坏记录和版本检查'
+}
+
+function Assert-GloselCases($Cases, $Prefix, [int[]]$Numbers, $Passed) {
+    $expected = $Numbers | ForEach-Object { '{0}{1:D2}' -f $Prefix, $_ }
+    if (($Cases.Keys -join ',') -cne ($expected -join ',')) { throw "$Prefix 系列代表用例编号缺失或乱序" }
+    foreach ($id in $Cases.Keys) {
+        $groups = @($Cases[$id])
+        if (!$groups.Count) { throw "$id 没有配置离线用例" }
+        foreach ($group in $groups) {
+            if (!$required.Contains($group) -or $Passed -cnotcontains $required[$group]) {
+                throw "$id 缺少通过记录，请检查 $group"
+            }
+        }
+        Write-Output "$id 离线代表用例通过　$($groups -join '、')"
+    }
 }
 
 $offline = $env:CARGO_NET_OFFLINE
@@ -208,18 +275,9 @@ try {
             throw "缺少通过记录，$group 需核对 $($required[$group])"
         }
     }
-    $expected = 1..21 | ForEach-Object { 'B{0:D2}' -f $_ }
-    if (($phase2.Keys -join ',') -cne ($expected -join ',')) { throw 'Phase 2 代表用例编号缺失或乱序' }
-    foreach ($id in $phase2.Keys) {
-        $groups = @($phase2[$id])
-        if (!$groups.Count) { throw "$id 没有配置离线用例" }
-        foreach ($group in $groups) {
-            if (!$required.Contains($group) -or $passed -cnotcontains $required[$group]) {
-                throw "$id 缺少通过记录，请检查 $group"
-            }
-        }
-        Write-Output "$id 离线代表用例通过　$($groups -join '、')"
-    }
+    Assert-GloselCases $phase1 A (1..13) $passed
+    Assert-GloselCases $phase2 B (1..21) $passed
+    Assert-GloselCases $phase3 C (1..12 + 15,16) $passed
     Write-Output "工作区通过 $($passed.Count) 项，覆盖全部 $($required.Count) 组代表用例。"
     & "$PSScriptRoot/check-phase0.ps1"
     & "$PSScriptRoot/check-mvp.ps1"

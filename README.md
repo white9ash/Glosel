@@ -256,7 +256,7 @@ cargo fetch --locked --target x86_64-pc-windows-msvc
 ./scripts/check-phase1.ps1
 ```
 
-脚本检查格式、Clippy 和工作区测试，逐项核对 B01–B21 的离线代表用例，并复核 Phase 0、MVP 和 Phase 2 资源归档。测试仅使用本机回环服务和模拟凭据。桌面、系统剪贴板与外部词库专项默认跳过，按各项说明单独运行。
+脚本检查格式、Clippy 和工作区测试，逐项核对 A01–A13、B01–B21、C01–C12、C15–C16 的离线代表用例，复算 Phase 0 至 Phase 3 的历史归档。网络测试仅使用本机回环服务和模拟凭据。桌面、系统剪贴板、外部词库及设备专项默认跳过。详见[稳定性与隐私回归](docs/phase-3-stability.md)。
 
 只复核 MVP 数据可运行 `./scripts/check-mvp.ps1`。它读取 [55 条桌面记录](docs/phase-1-desktop.csv)和[性能归档](docs/phase-1-performance.md)，无需 Rust、联网或真实词库。A14 的三组查询后空闲平均专用工作集为 36.17–38.40 MB。分钟级采样未覆盖全天运行。
 
