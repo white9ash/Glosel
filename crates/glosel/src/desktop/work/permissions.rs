@@ -102,6 +102,117 @@ fn c02_unreadable_editor_selection_never_submits_or_reuses_previous_text() {
 }
 
 #[test]
+fn c04_icon_exclusion_and_application_denial_gate_reads_independently() {
+    for exe in [
+        "Notepad.exe",
+        "chrome.exe",
+        "WINWORD.EXE",
+        "Code.exe",
+        "msedge.exe",
+    ] {
+        let path = format!(r"C:\Public Samples\{exe}");
+        for (rule, allow_hotkey) in [
+            (format!("icon.excluded_apps=['{exe}']"), true),
+            (
+                format!("[[apps]]\npath='C:/Public Samples/{exe}'\nselection='deny'"),
+                false,
+            ),
+        ] {
+            let config = Config::parse(&format!(
+                "version=1\ntranslation.provider='offline'\n{rule}"
+            ))
+            .unwrap();
+            let plan = RunMode::Resident.plan(Some(config)).unwrap();
+            let (tx, rx) = async_channel::bounded(1);
+            let mut flow = Coordinator::new(tx);
+            let mut reads = 0;
+            let at = Instant::now();
+            for event in [
+                Input::Release(1, Anchor { x: -1, y: 2 }, at),
+                Input::Hotkey(1, at),
+            ] {
+                flow.apply(event);
+                let mut job = rx.try_recv().unwrap();
+                let output = execute(
+                    &mut job,
+                    &plan,
+                    Some(&path),
+                    |mode| {
+                        reads += 1;
+                        assert!(matches!(mode, CopyMode::Off));
+                        Ok(selected(Focused))
+                    },
+                    |_, _| panic!("取词阶段不能查库"),
+                );
+                if allow_hotkey && matches!(event, Input::Hotkey(..)) {
+                    assert!(matches!(
+                        flow.deliver((job, output), |_| true),
+                        Some(Delivery::Querying(_, None))
+                    ));
+                    assert!(matches!(
+                        rx.try_recv().unwrap().work,
+                        Work::Lookup {
+                            from_icon: false,
+                            ..
+                        }
+                    ));
+                } else {
+                    assert!(matches!(output, Err(SelectionError::Denied)));
+                    assert!(!matches!(
+                        flow.deliver((job, output), |_| true),
+                        Some(Delivery::Querying(..))
+                    ));
+                }
+                assert!(flow.icon_deadline().is_none());
+                assert!(rx.is_empty());
+            }
+            assert_eq!(reads, usize::from(allow_hotkey));
+        }
+    }
+}
+
+#[test]
+fn c04_blank_or_protected_selection_never_queues_lookup_on_either_entry() {
+    let plan = RunMode::Resident
+        .plan(Some(Config::parse("version=1").unwrap()))
+        .unwrap();
+    let (tx, rx) = async_channel::bounded(1);
+    let mut flow = Coordinator::new(tx);
+    for text in [Some(""), Some(" \r\n\t　"), None] {
+        let at = Instant::now();
+        for event in [
+            Input::Release(1, Anchor { x: 0, y: 0 }, at),
+            Input::Hotkey(1, at),
+        ] {
+            flow.apply(event);
+            let mut job = rx.try_recv().unwrap();
+            let output = execute(
+                &mut job,
+                &plan,
+                Some("C:/Chrome.exe"),
+                |mode| {
+                    assert!(matches!(mode, CopyMode::Off));
+                    let mut selection = selected(Focused);
+                    selection.text = text.ok_or(SelectionError::Protected)?.into();
+                    Ok(selection)
+                },
+                |_, _| panic!("空白和受保护选区不得查库"),
+            );
+            assert!(matches!(
+                (&output, text),
+                (Err(SelectionError::Protected), None) | (Err(SelectionError::Empty), Some(_))
+            ));
+            assert!(!matches!(
+                flow.deliver((job, output), |_| true),
+                Some(Delivery::Querying(..))
+            ));
+            assert!(flow.icon_deadline().is_none());
+            assert!(rx.is_empty());
+        }
+    }
+}
+
+#[test]
 fn resident_keeps_source_and_confines_only_copied_text_to_dictionary() {
     let plan = plan();
     for (path, copied) in [
