@@ -410,6 +410,77 @@ async fn phrase_candidates_require_a_hit_and_misses_keep_the_original_spacing() 
 }
 
 #[tokio::test]
+async fn b06_six_selections_share_layout_and_copy_rules_on_both_paths() {
+    use Expected::*;
+    use glosel_core::dictionary::EntryKind;
+    enum Layout {
+        Dictionary(EntryKind),
+        Translation(Sample),
+    }
+    use Layout::*;
+    let dir = Sandbox::new();
+    // 后三项故意收录，防止分类错误时仍因缺词而通过。
+    install(&dir)
+        .execute_batch(
+            "INSERT INTO entries VALUES
+            ('take into account','','考虑到'),
+            ('in the middle of nowhere','','偏远之地'),
+            ('right in the middle of nowhere','','错误命中'),
+            ('It works','','错误命中'),
+            ('これはペンです。','','错误命中')",
+        )
+        .unwrap();
+    let lines: Vec<_> = include_str!("../../../../../fixtures/Glosel-B06.txt")
+        .lines()
+        .collect();
+    let servers = Endpoints::bind().await;
+    for provider in ["google-web", "offline"] {
+        let plan = plan(provider);
+        let resolve = query::resolver(&plan, || query::open_in(dir.path()));
+        let mut q = Queries::new(&plan, &servers, &resolve);
+        let cases = [
+            (Dictionary(EntryKind::Word), "跑步", "跑"),
+            (Dictionary(EntryKind::Phrase), "考虑到", "考虑"),
+            (Dictionary(EntryKind::Phrase), "偏远之地", "之地"),
+            (Translation(Sample::SixWords), "就在荒郊野外", "荒郊"),
+            (Translation(Sample::ShortSentence), "它有效。", "有效"),
+            (Translation(Sample::Japanese), "这是一支笔。", "一支笔"),
+        ];
+        assert_eq!(lines.len(), cases.len());
+        for (text, (layout, body, part)) in lines.iter().zip(cases) {
+            let (kind, first, second) = match layout {
+                Dictionary(kind) => (Some(kind), Entry(body), Entry(body)),
+                Translation(_) if provider == "offline" => (
+                    None,
+                    Failed(Failure::DictionaryMiss),
+                    Failed(Failure::DictionaryMiss),
+                ),
+                Translation(sample) => (None, Request(sample, body), Cached(body)),
+            };
+            // finish 在成功时通过内存写入器核对完整正文，失败时禁止复制。
+            let ready = !matches!(first, Failed(_));
+            let start = body.find(part).unwrap();
+            let end = start + part.len();
+            q.click(text);
+            q.finish(first).await;
+            if ready {
+                q.popup.assert_layout(text, kind);
+                q.popup.check_partial_copy(start, end, part);
+            }
+            let id = q.flow.popup_id().unwrap();
+            assert_eq!(q.flow.apply(Input::Dismiss(id)), Action::Clear);
+            q.popup.reset(None, Source::Echo);
+            q.popup.assert_cleared();
+            q.hotkey(text, second).await;
+            if ready {
+                q.popup.assert_layout(text, kind);
+                q.popup.check_partial_copy(end, start, part);
+            }
+        }
+    }
+}
+
+#[tokio::test]
 async fn online_misses_preserve_text_and_reuse_cache_only_after_dictionary_lookup() {
     use Expected::*;
     let servers = Endpoints::bind().await;

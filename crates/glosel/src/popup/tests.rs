@@ -8,6 +8,21 @@ const CLOUD: Source = Source::Google("Google Cloud · BYOK");
 
 // 由常驻查询联测复用，仅在测试构建中检查私有显示状态与复制输出。
 impl Popup {
+    pub(crate) fn assert_layout(&self, original: &str, kind: Option<super::EntryKind>) {
+        if let Some(kind) = kind {
+            assert_eq!(self.mode, DisplayMode::Ready(BodyKind::Entry(kind)));
+            let entry = self.entry.as_ref().unwrap();
+            assert_eq!(entry.original, original);
+            if kind == super::EntryKind::Phrase {
+                assert!(super::word_details(entry).is_empty());
+            }
+        } else {
+            assert_eq!(self.mode, DisplayMode::Ready(BodyKind::Text));
+            assert!(self.entry.is_none());
+            self.assert_reading_offer(original);
+        }
+    }
+
     pub(crate) fn copied_selection(&self) -> Option<bool> {
         self.copied.then_some(!self.selection.is_empty())
     }

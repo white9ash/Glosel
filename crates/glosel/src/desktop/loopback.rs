@@ -17,6 +17,8 @@ pub(super) enum Sample {
     Word,
     Wrapped,
     UnknownPhrase,
+    SixWords,
+    ShortSentence,
     Paragraph,
     English,
     Japanese,
@@ -79,6 +81,14 @@ impl Endpoints {
     pub(super) async fn pending(&self, sample: Sample) -> (TcpStream, Provider, String) {
         let (query, encoded, source, detected, translation) = match sample {
             Sample::Word => ("GloselUnknown", "GloselUnknown", "auto", "en", "词"),
+            Sample::SixWords => (
+                "right in the middle of nowhere",
+                "right%20in%20the%20middle%20of%20nowhere",
+                "auto",
+                "en",
+                "就在荒郊野外",
+            ),
+            Sample::ShortSentence => ("It works.", "It%20works.", "auto", "en", "它有效。"),
             Sample::UnknownPhrase => (
                 "unknown  phrase",
                 "unknown%20%20phrase",

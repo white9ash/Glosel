@@ -3,7 +3,7 @@ use crate::{desktop::query::Lookup, sandbox::Sandbox, startup::RunMode};
 use glosel_core::{Failure, config::Provider};
 use rusqlite::Connection;
 use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
+    io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
     net::TcpListener,
 };
 
@@ -73,6 +73,52 @@ async fn b04_activate_only_complete_versions_and_refresh_the_reader() {
         resolve("running".into(), false),
         Lookup::Failed(Failure::DictionaryUnavailable)
     );
+}
+
+#[tokio::test]
+async fn b04_queries_keep_old_version_during_partial_download() {
+    let source = Sandbox::new();
+    let target = Sandbox::new();
+    let dir = target.path();
+    let v1 = package(source.path(), 1);
+    install(dir, &local(&source), &v1).await.unwrap();
+    let plan = RunMode::Service(Provider::Offline).plan(None).unwrap();
+    let resolve = query::resolver_with_updates(&plan, || Ok(None), || active_path(dir));
+    let check = |version| {
+        let Lookup::Local(entry) = resolve("bilingual".into(), true) else {
+            panic!("更新期间丢失了可用词库")
+        };
+        assert_eq!(entry.senses[0].meaning, format!("双语的{version}"));
+    };
+    check(1);
+    let v2 = package(source.path(), 2);
+    let data = fs::read(source.path().join("ecdict-p03.sqlite")).unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let remote = PackageSource::new(&format!("http://{}", listener.local_addr().unwrap())).unwrap();
+    // 服务端只发送一半文件，查询返回后才允许下载完成，不依赖睡眠或网速。
+    let serve = async {
+        let (mut socket, _) = listener.accept().await?;
+        let mut request = BufReader::new(&mut socket);
+        let mut line = String::new();
+        loop {
+            line.clear();
+            assert_ne!(request.read_line(&mut line).await?, 0);
+            if line == "\r\n" {
+                break;
+            }
+        }
+        let header = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", data.len());
+        socket.write_all(header.as_bytes()).await?;
+        let (first, last) = data.split_at(data.len() / 2);
+        socket.write_all(first).await?;
+        assert!(current(dir)? == Some(v1));
+        check(1);
+        socket.write_all(last).await?;
+        Ok(())
+    };
+    let (updated, ()) = tokio::try_join!(install(dir, &remote, &v2), serve).unwrap();
+    assert!(updated);
+    check(2);
 }
 
 #[tokio::test]
