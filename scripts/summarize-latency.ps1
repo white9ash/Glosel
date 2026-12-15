@@ -1,15 +1,20 @@
 # 复算 C12 本地词库归档。只检查记录完整性，超出目标的测量仍保留。
-param([string]$Directory = (Join-Path $PSScriptRoot '../docs/phase-3-latency'))
+param(
+    [string]$Directory = (Join-Path $PSScriptRoot '../docs/phase-3-latency'),
+    [switch]$Preopened
+)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+if ($Preopened) { $Directory = Join-Path $Directory 'preopen' }
 $probe = @(Import-Csv -LiteralPath (Join-Path $Directory 'probe.csv'))
 $desktop = @(Import-Csv -LiteralPath (Join-Path $Directory 'desktop.csv'))
-if ($probe.Count -ne 260 -or $desktop.Count -ne 160) { throw 'C12 归档行数不符' }
+$expectedDesktop = if ($Preopened) { 80 } else { 160 }
+if ($probe.Count -ne 260 -or $desktop.Count -ne $expectedDesktop) { throw 'C12 归档行数不符' }
 
 function Test-GloselDurations($row, [bool]$verified, [bool]$desktopRow) {
     $fields = @('ResolveUs')
     if ($verified) { $fields += 'VerifyUs' }
-    elseif ($row.VerifyUs) { throw '非托管首查含摘要校验' }
+    elseif ($row.VerifyUs) { throw '查询阶段出现额外摘要校验' }
     if ($desktopRow) {
         $fields += 'StartUs','ReadUs','LookupUs','TerminalUs','FirstLayoutUs','BodyLayoutUs','AfterTerminalUs'
         if ($row.Via -eq 'icon') { $fields += 'IconUs' }
@@ -43,6 +48,22 @@ function Measure-GloselLatency($group, $values, [bool]$lookup = $false) {
     }
 }
 
+if ($Preopened) {
+    $startup = @(Import-Csv -LiteralPath (Join-Path $Directory 'startup.csv'))
+    if ($startup.Count -ne 20) { throw '预开进程数不符' }
+    $timings = 'BaselineReadyUs','ReadyUs','VerifyUs','PreopenUs'
+    for ($i = 0; $i -lt $startup.Count; $i++) {
+        $row = $startup[$i]
+        if ($row.Run -ne "$($i+1)" -or $row.ExitWindowError -notmatch '^[01]$' -or
+            $row.CpuMs -notmatch '^[0-9]+(\.[0-9]+)?$') { throw '启动记录不完整' }
+        foreach ($field in $timings + 'WorkingSetBytes','PrivateBytes') {
+            if ($row.$field -notmatch '^[1-9][0-9]*$') { throw "启动数据缺失 $field" }
+        }
+        if ([long]$row.VerifyUs -gt [long]$row.PreopenUs) { throw '校验超过预开耗时' }
+    }
+    foreach ($field in $timings) { Measure-GloselLatency "startup $field" $startup.$field }
+}
+
 foreach ($kind in 'manual','managed') {
     foreach ($mode in 'reopen','warm') {
         $rows = @($probe | Where-Object { $_.Dictionary -ceq $kind -and $_.Mode -ceq $mode })
@@ -56,6 +77,9 @@ foreach ($kind in 'manual','managed') {
         Measure-GloselLatency "$kind $mode probe" $rows.ResolveUs $true
         if ($verified) { Measure-GloselLatency "$kind $mode verify" $rows.VerifyUs }
     }
+    # 新版只复测了托管库的桌面路径。摘要校验已单列在启动阶段。
+    if ($Preopened -and $kind -eq 'manual') { continue }
+    $verifyOnFirst = $kind -eq 'managed' -and !$Preopened
     $sessions = @($desktop | Where-Object Dictionary -CEQ $kind)
     foreach ($run in 1..20) {
         $rows = @($sessions | Where-Object Run -CEQ "$run")
@@ -66,7 +90,7 @@ foreach ($kind in 'manual','managed') {
         foreach ($row in $rows) {
             if ($row.Query -notmatch '^[1-9][0-9]*$' -or [int]$row.Query -le $last -or
                 (!$last -and $row.Query -ne '1')) { throw "请求编号异常 $kind $run" }
-            Test-GloselDurations $row ($kind -eq 'managed' -and !$last) $true
+            Test-GloselDurations $row ($verifyOnFirst -and !$last) $true
             $last = [int]$row.Query
         }
     }
@@ -78,7 +102,7 @@ foreach ($kind in 'manual','managed') {
             foreach ($field in 'ReadUs','ResolveUs','TerminalUs','FirstLayoutUs','BodyLayoutUs','AfterTerminalUs') {
                 Measure-GloselLatency "$group $field" $rows.$field
             }
-            if ($kind -eq 'managed' -and $mode -eq 'first') {
+            if ($verifyOnFirst -and $mode -eq 'first') {
                 Measure-GloselLatency "$group verify" $rows.VerifyUs
             }
         }

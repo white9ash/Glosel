@@ -19,6 +19,15 @@ if ($reopen.MedianUs -ne 25213.5 -or $reopen.Over30ms -ne 1 -or
     ($latency | Where-Object Group -eq 'icon').Samples -ne 80) {
     throw 'C12 词库与双入口复算不符'
 }
+$preopened = & "$PSScriptRoot/summarize-latency.ps1" -Preopened
+if (($preopened | Where-Object Group -eq 'startup PreopenUs').MedianUs -ne 43101.5 -or
+    ($preopened | Where-Object Group -eq 'managed reopen probe').Over30ms -ne 3 -or
+    ($preopened | Where-Object Group -eq 'managed icon first lookup').P95Us -ne 25102 -or
+    ($preopened | Where-Object Group -eq 'managed hotkey first lookup').P95Us -ne 8189 -or
+    ($preopened | Where-Object Group -eq 'managed icon warm BodyLayoutUs').Samples -ne 30 -or
+    ($preopened | Where-Object Group -eq 'icon').Samples -ne 40) {
+    throw 'C12 预开复测归档不符'
+}
 $dir = Join-Path $PSScriptRoot ("../target/check-phase3-" + [guid]::NewGuid().ToString('N'))
 $null = New-Item -ItemType Directory -Path $dir
 $csv = Join-Path $dir 'samples.csv'
