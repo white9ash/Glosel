@@ -4,11 +4,15 @@ param(
     [switch]$Long,
     [string[]]$ResidentStage,
     [switch]$Phase2,
-    [string[]]$Phase2Stage
+    [string[]]$Phase2Stage,
+    [string[]]$LongTextStage
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 if ($Phase2Stage -and !$Phase2) { throw '专项阶段须与 -Phase2 一起使用' }
+foreach ($name in $LongTextStage) {
+    if (!$name -or $name -notin $Phase2Stage) { throw '长文组必须是本次列出的 Phase 2 专项阶段' }
+}
 if (($Long -and $ResidentStage) -or ($Phase2 -and ($Long -or $ResidentStage))) { throw '不同采样模式须分开复算' }
 $stages = if ($Phase2Stage) {
     $Phase2Stage
@@ -76,15 +80,22 @@ foreach ($stage in $stages) {
     # 长测后段不能仅凭几条开头样本判断驻留趋势。
     if ($Long -and $stage -eq 'idle3' -and $elapsed -lt 50) { throw '末轮空闲有效观测不足 50 秒' }
     $usage = ([double]$last.CpuSeconds - [double]$first.CpuSeconds) / $elapsed
-    [pscustomobject]@{
+    $meanBytes = ($values | Measure-Object PrivateWorkingSetBytes -Average).Average
+    $result = [ordered]@{
         Stage = $stage
         Samples = $values.Count
         DurationSeconds = [math]::Round($elapsed, 3)
-        MeanPrivateMB = [math]::Round(($values | Measure-Object PrivateWorkingSetBytes -Average).Average / 1e6, 2)
+        MeanPrivateMB = [math]::Round($meanBytes / 1e6, 2)
         MachineCpuPercent = [math]::Round(100 * $usage / $cores, 3)
         LastWorkingSetMB = [math]::Round([long]$last.PrivateWorkingSetBytes / 1e6, 2)
         LastPrivateMB = [math]::Round([long]$last.PrivateBytes / 1e6, 2)
         LastHandles = [int]$last.Handles
         LastThreads = [int]$last.Threads
     }
+    if ($Phase2) {
+        # 只放宽显式标记的长文组。按原始均值判断，避免展示精度掩盖超限。
+        $result.IdleLimitMB = if ($stage -in $LongTextStage) { 55 } else { 50 }
+        $result.IdleWithinLimit = $meanBytes -le ($result.IdleLimitMB * 1e6)
+    }
+    [pscustomobject]$result
 }

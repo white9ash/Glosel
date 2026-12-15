@@ -31,9 +31,9 @@
 | 无声组，短句 | 42 | 60.939 | 41.95 | 0.058% | 459 / 22 |
 | 无声组，长文 | 42 | 61.789 | 45.08 | 0.044% | 459 / 23 |
 
-**短句播放后达到 50 MB 目标，混合长文组仍超出 0.43 MB。** [前轮](phase-2-desktop.md#b22-常驻资源)短句前后增量为 5.56 MB，本轮为 0.26 MB。三次朗读共用一个子进程，分别耗时 3247、3022、3462 ms，含播放时间。播放阶段采到合计峰值 61.08 MB，长文取消阶段为 65.61 MB，最后一次播放中退出阶段为 70.05 MB。独立进程增加了活动期资源和冷启动成本。
+**按原 50 MB 目标，短句达标，混合长文组超出 0.43 MB。按[现行分组目标](roadmap.md#性能目标与测量建议)，长文组低于 55 MB 上限。** [前轮](phase-2-desktop.md#b22-常驻资源)短句前后增量为 5.56 MB，本轮为 0.26 MB。三次朗读共用一个子进程，分别耗时 3247、3022、3462 ms，含播放时间。播放阶段采到合计峰值 61.08 MB，长文取消阶段为 65.61 MB，最后一次播放中退出阶段为 70.05 MB。独立进程增加了活动期资源和冷启动成本。
 
-长文混合操作后的增量为 2.70 MB。无声对照同样出现 3.13 MB 增量，说明无须调用语音也能复现相近的增长。后续应分别对比只打开长文、滚动及选字、隐藏和销毁结果窗，跟踪排版、渲染与内存分配，复核 5 分钟和 15 分钟空闲。当前证据不足以将超标归因于特定缓存或泄漏。
+长文混合操作后的增量为 2.70 MB。无声对照同样出现 3.13 MB 增量，说明无须调用语音也能复现相近的增长。后续[驻留对照](phase-2-retention.md)已比较只打开长文、滚动及选字、隐藏和销毁结果窗，5 分钟和 15 分钟空闲仍待复核。当前证据不足以将超标归因于特定缓存或泄漏。
 
 ## 桌面补测
 
@@ -50,8 +50,8 @@
 按[上轮说明](phase-2-desktop.md#离线复测)准备本地词库和两个未使用的标签，分别运行采样脚本。使用生词本内的「流式样例」和「长文样例」。在朗读组标记 stream_idle、speech、speech_idle、cancel、cancel_idle、exit，无声组标记 short_idle、long、long_idle、exit。每个 idle 区间在关窗后至少留出 70 秒。每组退出后用相应 CSV 复算。以下命令只读归档。
 
 ```powershell
-./scripts/summarize-measure.ps1 -Path docs/phase-2-speech-resources.csv -Phase2 -Phase2Stage stream_idle,speech_idle,cancel_idle
-./scripts/summarize-measure.ps1 -Path docs/phase-2-silent-resources.csv -Phase2 -Phase2Stage short_idle,long_idle
+./scripts/summarize-measure.ps1 -Path docs/phase-2-speech-resources.csv -Phase2 -Phase2Stage stream_idle,speech_idle,cancel_idle -LongTextStage cancel_idle
+./scripts/summarize-measure.ps1 -Path docs/phase-2-silent-resources.csv -Phase2 -Phase2Stage short_idle,long_idle -LongTextStage long_idle
 ```
 
-图标仍需物理鼠标复核。启动隔离实例后在记事本双击 bilingual，鼠标从选区直接移到「译」，按下并在图标内松开。预期焦点留在记事本，日志出现 verify=true，弹窗显示「双语的」。改选 actioned 后重复，预期显示原形 action。若失败，记录图标是否消失、原选区是否保留以及是否看到提示，无需提供私人文本。
+[后续图标修复](phase-2-retention.md#b21-图标点击)仍需物理鼠标复核。启动隔离实例后在记事本双击 bilingual，鼠标从选区直接移到「译」，按下并在图标内松开。预期焦点留在记事本，日志出现 verify=true，弹窗显示「双语的」。改选 actioned 后重复，预期显示原形 action。若失败，记录图标是否消失、原选区是否保留以及是否看到提示，无需提供私人文本。
