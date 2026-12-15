@@ -271,6 +271,18 @@ impl Endpoints {
     }
 }
 
+pub(super) async fn check_restricted_copy(servers: &Endpoints, plan: &LaunchPlan) {
+    for case in [
+        Case::Miss,
+        Case::Hit,
+        Case::BrokenDb,
+        Case::RestoreFailed,
+        Case::Switch,
+    ] {
+        assert_eq!(servers.count(plan, CODE, case).await, (1, 1, 0));
+    }
+}
+
 #[tokio::test]
 async fn b10_ordered_services_do_not_expand_copy_upload_permissions() {
     use crate::desktop::loopback::routing;
@@ -285,15 +297,7 @@ async fn b10_ordered_services_do_not_expand_copy_upload_permissions() {
         );
         let plan = RunMode::Resident.plan(Some(config)).unwrap();
         assert!(plan.ordered_config().is_some());
-        for case in [
-            Case::Miss,
-            Case::Hit,
-            Case::BrokenDb,
-            Case::RestoreFailed,
-            Case::Switch,
-        ] {
-            assert_eq!(servers.count(&plan, CODE, case).await, (1, 1, 0));
-        }
+        check_restricted_copy(&servers, &plan).await;
         routing::idle(&ai).await;
     }
 }

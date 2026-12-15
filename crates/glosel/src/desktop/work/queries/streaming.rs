@@ -42,6 +42,101 @@ async fn finish(q: &mut Queries<'_>, mut updates: Updates, source: Source, body:
     q.popup.assert_result(source, body);
 }
 
+// 在单线程运行时捕获常驻程序的真实日志过滤器。只替换日志目的地和外部输入。
+#[tokio::test(flavor = "current_thread")]
+async fn c15_stream_failover_and_restricted_copy_leave_no_private_markers() {
+    timeout(Duration::from_secs(30), async {
+        for perf in [false, true] {
+            let dir = Sandbox::new();
+            let log = dir.path().join("trace.log");
+            let subscriber = crate::subscriber_with_writer(perf, fs::File::create(&log).unwrap());
+            let guard = tracing::subscriber::set_default(subscriber);
+            let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let google = Endpoints::bind().await;
+            let config = routing::settings(
+                &server,
+                "order=['a','b']\nallow_fallback=true\n[selection]\ncopy_enabled=true\n\
+                 [[apps]]\npath='C:/Code.exe'\ncopy='vscode'\nallow_copy_upload=false",
+            );
+            let plan = RunMode::Resident.plan(Some(config)).unwrap();
+            super::super::upload::check_restricted_copy(&google, &plan).await;
+            routing::idle(&server).await;
+            let resolve = query::resolver(&plan, || Ok(None));
+            let mut q = Queries::new(&plan, &google, &resolve);
+            let input = "C15Original sample.";
+            q.read_hotkey(input);
+            let (mut updates, mut first) = start(&mut q, &server, input).await;
+            part(&mut first, "残片C15Partial").await;
+            q.consume(
+                updates.recv().await.unwrap(),
+                Some(Update::Chunk("残片C15Partial".into())),
+            );
+            q.popup
+                .assert_streaming(Source::OpenAi(1), "残片C15Partial");
+            routing::idle(&server).await;
+            if perf {
+                // 保持连接直到客户端实际超时。另一轮在半句后主动断流。
+                assert_eq!(first.read(&mut [0]).await.unwrap_or(0), 0);
+            }
+            drop(first);
+            q.consume(updates.recv().await.unwrap(), Some(Update::Reset));
+            q.popup.assert_blank(Some(input));
+            let second = routing::receive_text(&server, "b", 1, input).await;
+            Endpoints::respond(
+                second,
+                "200 OK",
+                r#"{"choices":[{"message":{"content":"C15Translated"}}]}"#,
+            )
+            .await;
+            q.consume(
+                updates.recv().await.unwrap(),
+                Some(Update::Chunk("C15Translated".into())),
+            );
+            finish(&mut q, updates, Source::OpenAi(2), "C15Translated").await;
+
+            // 同文仍须请求 A。429 即使已有 B 缓存也不能转交或显示备用结果。
+            q.read_hotkey(input);
+            let (_, submitted, mut events) = q.submit();
+            assert!(submitted);
+            let retry = routing::receive_text(&server, "a", 0, input).await;
+            Endpoints::respond(retry, "429 Too Many Requests", "C15ErrorBody").await;
+            q.consume(events.recv().await.unwrap(), Some(Update::Reset));
+            q.consume(
+                events.recv().await.unwrap(),
+                Some(Update::End(Err(Failure::Quota))),
+            );
+            assert!(events.recv().await.is_none());
+            routing::idle(&server).await;
+            google.assert_idle().await;
+            drop(guard);
+
+            let trace = fs::read_to_string(log).unwrap();
+            assert!(trace.contains("本地 ECDICT"));
+            assert_eq!(trace.contains("lookup_return"), perf);
+            let saved = plan.ordered_config().unwrap().encode().unwrap();
+            // 配置按设计保留端点。日志中连端点、请求路径和正文结构也不能有。
+            assert!(saved.contains("127.0.0.1"));
+            for marker in ["127.0.0.1", "chat/completions", "messages", "Bearer"] {
+                assert!(!trace.contains(marker));
+            }
+            for marker in [
+                "C15Original",
+                "C15Partial",
+                "C15Translated",
+                "C15ErrorBody",
+                "GloselAlpha",
+                "GloselBravo",
+                "fixture-0",
+                "fixture-1",
+            ] {
+                assert!(!trace.contains(marker) && !saved.contains(marker));
+            }
+        }
+    })
+    .await
+    .unwrap();
+}
+
 // B22 只计模拟触发到事件消费的时间。先消费首片段才允许服务发送结束帧。
 // 不以机器性能作为通过条件，也不把此处的事件耗时作为可见首帧。
 #[tokio::test]

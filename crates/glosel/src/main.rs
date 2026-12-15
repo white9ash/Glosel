@@ -15,6 +15,14 @@ mod theme;
 
 #[cfg(windows)]
 fn subscriber(perf: bool) -> impl tracing::Subscriber + Send + Sync {
+    subscriber_with_writer(perf, std::io::stdout)
+}
+
+#[cfg(windows)]
+fn subscriber_with_writer(
+    perf: bool,
+    writer: impl for<'a> tracing_subscriber::fmt::MakeWriter<'a> + Send + Sync + 'static,
+) -> impl tracing::Subscriber + Send + Sync {
     use tracing_subscriber::prelude::*;
     // 仅打开自有计时事件，不能把 HTTP 客户端的调试日志一并打开。
     let mut filter = tracing_subscriber::filter::Targets::new().with_default(tracing::Level::INFO);
@@ -24,6 +32,7 @@ fn subscriber(perf: bool) -> impl tracing::Subscriber + Send + Sync {
     tracing_subscriber::registry()
         .with(
             tracing_subscriber::fmt::layer()
+                .with_writer(writer)
                 .with_target(false)
                 .without_time()
                 .with_ansi(false),
