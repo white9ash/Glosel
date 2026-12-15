@@ -123,6 +123,43 @@ fn b17_first_run_skip_and_restart_without_registration() {
 }
 
 #[test]
+fn c07_skip_after_failed_install_keeps_offline_choices_on_restart() {
+    let dir = Sandbox::new();
+    let store = Settings::isolated(dir.path());
+    let mut choices = Choices {
+        package: Some(dir.path().join("公开词库 Sample")),
+        autostart: false,
+        ..Choices::default()
+    };
+    let error = choices
+        .finish(
+            &store,
+            || panic!(),
+            |_| anyhow::bail!("清单无效"),
+            || panic!(),
+        )
+        .err()
+        .unwrap();
+    assert!(error.to_string().contains("跳过"));
+    assert!(store.source().unwrap().is_none());
+    choices.package = None;
+    let done = choices
+        .finish(&store, || panic!(), |_| panic!(), || panic!())
+        .unwrap();
+    assert!(!done.registration_failed);
+    let config = Settings::isolated(dir.path()).load().unwrap().unwrap();
+    assert!(!needed(&RunMode::Resident, Some(&config)));
+    assert_eq!(config.provider(), Provider::Offline);
+    assert_eq!(config.upload_rule_count(), 0);
+    assert!(config.hotkeys().vocabulary.is_none());
+    let access = config
+        .access(Trigger::Hotkey, Some("C:/Samples/Code.exe"))
+        .unwrap();
+    assert_eq!(access.copy, Adapter::Off);
+    assert!(!access.allow_copy_upload);
+}
+
+#[test]
 fn b17_upgrade_and_invalid_profiles_never_trigger_setup() {
     let dir = Sandbox::new();
     let store = Settings::isolated(dir.path());

@@ -33,7 +33,7 @@ impl Settings {
             .as_deref()
             .map(Config::parse)
             .transpose()
-            .context("config.toml 校验失败，未启动取词")
+            .with_context(|| format!("config.toml 校验失败，未启动取词。请修正 {LOCATION} 后重启，或运行 glosel --check-config 复查"))
     }
 
     pub(crate) fn source(&self) -> Result<Option<String>> {

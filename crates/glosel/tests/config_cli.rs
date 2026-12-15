@@ -216,6 +216,8 @@ fn config_commands_are_isolated_and_redacted() {
     assert!(!result.status.success());
     let diagnostic = String::from_utf8_lossy(&result.stderr);
     assert!(diagnostic.contains("第 2 行"));
+    assert!(diagnostic.contains(r"%APPDATA%\Glosel\config.toml"));
+    assert!(diagnostic.contains("glosel --check-config"));
     assert!(!diagnostic.contains("PRIVATE"));
     assert!(!init().status.success());
     assert_eq!(fs::read_to_string(path).unwrap(), invalid);

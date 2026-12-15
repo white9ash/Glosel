@@ -273,98 +273,150 @@ impl Render for Welcome {
             "保存并进入托盘"
         };
         let login_label = if self.choices.autostart {
-            "✓ 登录 Windows 时自动启动"
+            "✓ 已开启"
         } else {
-            "登录 Windows 时不自动启动"
+            "已关闭"
         };
         let body = div()
-            .flex()
-            .flex_col()
-            .gap_3()
-            .p_6()
-            .child(
-                div()
-                    .text_2xl()
-                    .font_weight(FontWeight::BOLD)
-                    .child("开始使用 Glosel"),
-            )
-            .child("选中英文后，点击「译」或按 Alt + Q。仅划词不会提交查询，模拟复制默认关闭。")
-            .child(div().font_weight(FontWeight::BOLD).child("选择查询服务"))
-            .child(providers.opacity(if locked { 0.65 } else { 1. }))
-            .child(div().text_color(p.muted).child(detail))
-            .child(
-                div()
-                    .font_weight(FontWeight::BOLD)
-                    .child("本机 ECDICT 词库"),
-            )
+            .id("welcome")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
             .child(
                 div()
                     .flex()
-                    .gap_2()
+                    .flex_col()
+                    .gap_3()
+                    .p_6()
                     .child(
-                        control(p, "skip", "跳过安装", !selected).on_click(cx.listener(
-                            |this, _, _, cx| {
-                                if !this.busy && this.saved.is_none() {
-                                    this.choices.package = None;
-                                    this.error = None;
-                                    cx.notify();
-                                }
-                            },
-                        )),
+                        div()
+                            .text_2xl()
+                            .font_weight(FontWeight::BOLD)
+                            .child("开始使用 Glosel"),
+                    )
+                    .child("选中文字后，点击「译」或按 Alt + Q 查询。仅划词不会提交查询。")
+                    .child(div().font_weight(FontWeight::BOLD).child("选择查询服务"))
+                    .child(providers.opacity(if locked { 0.65 } else { 1. }))
+                    .child(div().text_color(p.muted).child(detail))
+                    .child(
+                        div()
+                            .font_weight(FontWeight::BOLD)
+                            .child("本机 ECDICT 词库"),
                     )
                     .child(
-                        control(
-                            p,
-                            "package",
-                            if selected {
-                                "重新选择目录"
-                            } else {
-                                "选择本地包目录"
-                            },
-                            selected,
-                        )
-                        .on_click(cx.listener(|this, _, _, cx| this.select_package(cx))),
+                        div()
+                            .flex()
+                            .gap_2()
+                            .child(
+                                control(p, "skip", "跳过安装", !selected).on_click(cx.listener(
+                                    |this, _, _, cx| {
+                                        if !this.busy && this.saved.is_none() {
+                                            this.choices.package = None;
+                                            this.error = None;
+                                            cx.notify();
+                                        }
+                                    },
+                                )),
+                            )
+                            .child(
+                                control(
+                                    p,
+                                    "package",
+                                    if selected {
+                                        "重新选择目录"
+                                    } else {
+                                        "选择本地包目录"
+                                    },
+                                    selected,
+                                )
+                                .on_click(cx.listener(|this, _, _, cx| this.select_package(cx))),
+                            ),
+                    )
+                    .child(
+                        div().text_color(p.muted).child(
+                            self.choices
+                                .package
+                                .as_ref()
+                                .map(|path| format!("保存时校验并安装 {}", path.display()))
+                                .unwrap_or_else(|| {
+                                    "可稍后在「设置 → 词库」安装。跳过会保留已有词库。".into()
+                                }),
+                        ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .border_t_1()
+                            .border_color(p.border)
+                            .pt_3()
+                            .child(
+                                div()
+                                    .font_weight(FontWeight::BOLD)
+                                    .child("登录 Windows 时自动启动"),
+                            )
+                            .child(
+                                control(p, "autostart", login_label, self.choices.autostart)
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        if !this.busy && this.saved.is_none() {
+                                            this.choices.autostart = !this.choices.autostart;
+                                            cx.notify();
+                                        }
+                                    })),
+                            ),
                     ),
-            )
-            .child(
-                div().text_color(p.muted).child(
-                    self.choices
-                        .package
-                        .as_ref()
-                        .map(|path| format!("保存时校验并安装 {}", path.display()))
-                        .unwrap_or_else(|| {
-                            "可以稍后安装。跳过不会移除已有词库，也不影响在线服务。".into()
-                        }),
-                ),
-            )
-            .child(
-                control(p, "autostart", login_label, self.choices.autostart).on_click(cx.listener(
-                    |this, _, _, cx| {
-                        if !this.busy && this.saved.is_none() {
-                            this.choices.autostart = !this.choices.autostart;
-                            cx.notify();
-                        }
-                    },
-                )),
-            )
-            .when_some(self.error.clone(), |body, error| {
-                body.child(div().text_color(p.danger).child(error))
+            );
+        // 主操作和错误提示固定在滚动区外，避免长目录挤走保存、取消入口。
+        let footer = div()
+            .flex_none()
+            .bg(p.panel)
+            .border_t_1()
+            .border_color(p.border)
+            .px_6()
+            .py_4()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .when_some(self.error.clone(), |footer, error| {
+                footer.child(div().text_color(p.danger).child(error))
             })
             .child(
-                div().flex().justify_end().child(
-                    control(p, "save", save_label, true)
-                        .on_click(cx.listener(|this, _, _, cx| this.save(cx))),
-                ),
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(div().flex_1().text_color(p.muted).text_xs().child(
+                        if self.saved.is_some() {
+                            "配置已保存，关闭窗口即可退出。"
+                        } else {
+                            "保存后开始监听划词和快捷键。模拟复制默认关闭。"
+                        },
+                    ))
+                    .when(!locked, |row| {
+                        row.child(control(p, "cancel", "取消", false).on_click(cx.listener(
+                            |this, _, w, _| {
+                                if !this.busy && this.saved.is_none() {
+                                    w.remove_window();
+                                }
+                            },
+                        )))
+                    })
+                    .child(
+                        control(p, "save", save_label, true)
+                            .on_click(cx.listener(|this, _, _, cx| this.save(cx))),
+                    ),
             );
         div()
-            .id("welcome")
             .size_full()
-            .overflow_y_scroll()
+            .flex()
+            .flex_col()
             .bg(p.bg)
             .font_family(font)
             .text_color(p.text)
             .text_sm()
             .line_height(rems(1.4375))
             .child(body)
+            .child(footer)
     }
 }
