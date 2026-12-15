@@ -1,6 +1,6 @@
 # Glosel 开发路线
 
-Phase 0 已完成[本机原型总体验收](phase-0-acceptance.md)。Phase 1 已完成 [MVP 本机验收与移交](phase-1-acceptance.md)，[Phase 2](phase-2.md) 已完成[阶段汇总与移交](phase-2-acceptance.md)，仍有 3 项语音任务待补。当前试用范围为 Windows 11 x86_64 单屏 125% 的已测场景。详见 [MVP 任务清单](phase-1-tasks.md)、[产品需求](requirements.md)和[技术架构](architecture.md)。
+Phase 0 已完成[本机原型总体验收](phase-0-acceptance.md)。Phase 1 已完成 [MVP 本机验收与移交](phase-1-acceptance.md)，[Phase 2](phase-2.md) 已完成[阶段汇总与移交](phase-2-acceptance.md)，32 项实施任务均已交付。当前试用范围为 Windows 11 x86_64 单屏 125% 的已测场景。详见 [MVP 任务清单](phase-1-tasks.md)、[产品需求](requirements.md)和[技术架构](architecture.md)。
 
 ## Phase 0　技术原型
 
@@ -64,12 +64,12 @@ Phase 0 已完成[本机原型总体验收](phase-0-acceptance.md)。Phase 1 已
 
 ## Phase 2　功能迭代
 
-[阶段验收报告](phase-2-acceptance.md)记录 B01–B22 的证据和复测条件。实施任务完成 29/32，[三种布局与词典联测](phase-2-layouts.md)已按本机范围完成，剩余[三项语音任务](phase-2-acceptance.md#未完成的实施任务)。v0.4 使用本机 ECDICT 和回环词典，v0.5 只接 Windows 系统语音，已完成[本机缓存、取消与退出复测](phase-2-windows-speech.md)。真人与在线语音暂缓，[同版桌面补测](phase-2-focus.md)覆盖五类应用和六组空闲，VS Code 和 Edge PDF 仍受限，短句播放后平均专用工作集 49.04 MB，此前[混合长文组](phase-2-speech.md) 50.43 MB，分别满足常规和[长文空闲目标](phase-2-retention.md)。下表保留规划目标，每项补充对应的单元测试、集成测试和手动验收记录。版本号是规划标记。[开发计划](phase-2.md)说明各版本的实现范围与待定项，[任务与验收清单](phase-2-tasks.md)记录依赖、进度和 B01–B22 的验收条件。
+[阶段验收报告](phase-2-acceptance.md)记录 B01–B22 的证据和复测条件。实施任务完成 32/32，[三种布局与词典联测](phase-2-layouts.md)和[语音联测](phase-2-voice-sources.md)均按本轮范围完成。v0.4 使用本机 ECDICT 和回环词典，v0.5 使用词典录音、Piper 和 Windows 语音，实听另验。[同版桌面补测](phase-2-focus.md)覆盖五类应用和六组空闲，VS Code 和 Edge PDF 仍受限，短句播放后平均专用工作集 49.04 MB，此前[混合长文组](phase-2-speech.md) 50.43 MB，分别满足常规和[长文空闲目标](phase-2-retention.md)。下表保留规划目标，每项补充对应的单元测试、集成测试和手动验收记录。版本号是规划标记。[开发计划](phase-2.md)说明各版本的实现范围与待定项，[任务与验收清单](phase-2-tasks.md)记录依赖、进度和 B01–B22 的验收条件。
 
 | 里程碑 | 交付内容 | 重点验收 |
 | --- | --- | --- |
 | v0.4 词典 | 可选 ECDICT 下载与更新、Collins、预处理、词形还原及三种布局 | 词典缺失、短语 5 词边界、短句、非英语、更新失败保留旧库 |
-| v0.5 发音 | 英美真人发音、在线和系统 TTS、内存音频缓存 | 手动播放、正确朗读隐藏原文、在线失败回退 |
+| v0.5 发音 | 英美真人录音、Piper 和系统 TTS、内存音频缓存 | 手动播放、正确朗读隐藏原文、失败回退 |
 | [v0.6 AI 翻译](phase-2-ai-acceptance.md) | OpenAI 兼容配置、凭据管理、流式输出、优先级与回退 | 未配置时跳过、连接测试、取消流、回退时不混合译文。离线与回环通过，真实连接和桌面待验 |
 | v0.7 生词本 | 收藏、查看、删除、检索、时间排序、CSV 和 JSON 交换 | 重启后收藏保留，中文及特殊字符导出再导入可正确读取 |
 | v0.8 设置与引导 | 首次引导、主题字体、自启动、快捷键录制、应用策略、托盘菜单 | 引导可跳过词典，快捷键冲突有提示，自启动可关闭，后续启动静默 |

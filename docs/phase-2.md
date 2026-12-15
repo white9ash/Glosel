@@ -14,8 +14,8 @@
 | --- | --- | --- |
 | `glosel` | [启动计划](../crates/glosel/src/startup.rs)、[工作队列](../crates/glosel/src/desktop/work.rs)、[查询入口](../crates/glosel/src/desktop/query.rs)、[弹窗](../crates/glosel/src/popup.rs) | 装配多种服务和后台任务。GPUI 管理三种结果视图、播放状态、生词本、设置和引导 |
 | `glosel-core` | [Session、Translator 和 Update](../crates/glosel-core/src/lib.rs)、[配置与权限](../crates/glosel-core/src/config.rs) | 分离原文与查询文本，定义结构化词条、服务选择、发音策略和生词本读写规则。业务测试注入时钟、存储及服务替身 |
-| `glosel-engine` | [只读 ECDICT](../crates/glosel-engine/src/dictionary.rs)、[Google](../crates/glosel-engine/src/google.rs)、[缓存与暂停](../crates/glosel-engine/src/google/availability.rs) | 增加短语查询、词库版本校验、Collins、真人音频、在线 TTS 和 OpenAI 兼容适配器。逐服务处理超时、解析和缓存 |
-| `glosel-platform` | [目录与实例](../crates/glosel-platform/src/startup.rs)、[托盘和快捷键](../crates/glosel-platform/src/desktop.rs)、[语音探针](../crates/glosel-platform/examples/speech_probe.rs) | 提供独立凭据、系统音色和播放、自启动、热键重注册、文件替换。平台能力由入口注入，引擎不直接依赖 Win32 |
+| `glosel-engine` | [只读 ECDICT](../crates/glosel-engine/src/dictionary.rs)、[Google](../crates/glosel-engine/src/google.rs)、[缓存与暂停](../crates/glosel-engine/src/google/availability.rs) | 增加短语查询、词库版本校验、Collins、[词典录音](../crates/glosel-engine/src/pronunciation.rs)和 OpenAI 兼容适配器。逐服务处理超时、解析和缓存 |
+| `glosel-platform` | [目录与实例](../crates/glosel-platform/src/startup.rs)、[托盘和快捷键](../crates/glosel-platform/src/desktop.rs)、[语音探针](../crates/glosel-platform/examples/speech_probe.rs) | 提供独立凭据、[本机 Piper](../crates/glosel-platform/src/speech/piper.rs)、系统音色和播放、自启动、热键重注册、文件替换。平台能力由入口注入，引擎不直接依赖 Win32 |
 
 ### 所有版本都要保持的行为
 
@@ -78,11 +78,11 @@ v0.8 起无参数且首次启动时显示引导，专项入口仍可独立运行
 
 ## 3. v0.5　发音与朗读
 
-**本轮范围（2026-12-14）**　按用户确认，仅实现 Windows 系统语音。英式和美式按钮按指定地区匹配本机音色，短语和普通翻译按原文语言匹配。保留以下完整产品目标，真人录音、在线 TTS 和对应的在线回退验收暂缓。不得因启用翻译服务自动启用语音外发。
+**最终范围（2026-12-15）**　已按用户选择完成[词典录音和 Piper 本地合成](phase-2-voice-sources.md)，保留 Windows 回退。两项独立授权，默认关闭。启用翻译服务不会自动启用录音外发。
 
-**2026-12-15 [Windows 补测](phase-2-windows-speech.md)**　P2-2.4 按系统单一来源完成。三个布局已核对缺音色提示和播放入口，三种中文音色的缓存分别命中。英文音色、设备听感与物理点击焦点待验。
+[前次 Windows 补测](phase-2-windows-speech.md)使用 WinRT。后续补入 SAPI 的本机美式音色，英式系统语音、设备听感与物理点击焦点仍需复核。
 
-播放只由用户点击触发。单词同时提供英式和美式按钮，先取对应口音的真人录音。短语及普通译文按原文语言调用在线 TTS。隐藏原文时仍朗读原文，不能改读中文译文。在线未启用、外发受限或服务失败时尝试匹配的 Windows 系统 TTS。区分真人和合成音，缺少合适音色时提示安装或不可用。
+播放只由用户点击触发。单词同时提供英式和美式按钮，先取对应口音的真人录音。短语及普通译文按原文语言匹配已启用的本机 Piper。隐藏原文时仍朗读原文，不能改读中文译文。录音外发受限、选定来源未启用或不可用时尝试匹配的 Windows 系统 TTS。区分真人和合成音，缺少合适音色时提示安装或不可用。
 
 建议播放任务携带可见结果编号和播放序号。连点切换口音时停止前一段，改选、关闭、退出时终止下载和播放。只对允许缓存的完整音频使用有容量上限的内存缓存，按来源、原文、语言、口音和音色区分，退出清空。用合成测试音和替身验证调度，真实设备另验听感、口音和停止行为。
 
@@ -130,7 +130,7 @@ v0.8 起无参数且首次启动时显示引导，专项入口仍可独立运行
 
 ## 7. 交付与移交
 
-2026-12-15，[阶段验收报告](phase-2-acceptance.md)已汇总实际配置、构建和 B01–B22 证据。接手时先核对[尚未完成的实施任务](phase-2-acceptance.md#未完成的实施任务)和[Phase 3 复测清单](phase-2-acceptance.md#后续复测与移交条件)。
+2026-12-15，[阶段验收报告](phase-2-acceptance.md)已汇总实际配置、构建和 B01–B22 证据。接手时先核对[语音验证边界](phase-2-acceptance.md#语音实施与待验边界)和[Phase 3 复测清单](phase-2-acceptance.md#后续复测与移交条件)。
 
 各版本先用固定样例和模拟服务验证异常路径，再按[验收矩阵](phase-2-tasks.md#验收矩阵)记录用户实测、获准的桌面验证及缺测项。外部授权待定时，先交付可验证的本地功能和模拟适配器，单列未开放能力及复测条件。真实词库分发、服务接通和真人录音播放分别需要相应证据。
 
