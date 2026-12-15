@@ -35,7 +35,11 @@ impl Preferences {
         let m = k.modifiers;
         self.message = None;
         if k.key != "escape" {
-            match Shortcut::new(m.control, m.alt, m.shift, &k.key) {
+            let recorded = Shortcut::new(m.control, m.alt, m.shift, &k.key).or_else(|err| {
+                let digit = glosel_platform::shifted_digit(&k.key).ok_or(err)?;
+                Shortcut::new(m.control, m.alt, true, &digit.to_string())
+            });
+            match recorded {
                 Ok(key) if !m.platform && !m.function => {
                     let mut keys = self.draft.hotkeys;
                     match binding {

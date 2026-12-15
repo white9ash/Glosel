@@ -43,6 +43,33 @@ const SELECT: i32 = 1;
 const DISMISS: i32 = 2;
 const BOOK: i32 = 3;
 
+/// GPUI 把 Shift 加数字折叠为符号。按当前输入布局还原，只接受数字行的 Shift 组合。
+pub fn shifted_digit(key: &str) -> Option<char> {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::VkKeyScanW;
+    let mut units = key.encode_utf16();
+    let unit = units.next()?;
+    if units.next().is_some() {
+        return None;
+    }
+    // SAFETY: 仅传入单个 UTF-16 码元，不读取键盘状态或其他窗口的输入。
+    from_scan(unsafe { VkKeyScanW(unit) })
+}
+
+fn from_scan(scan: i16) -> Option<char> {
+    let [key, modifiers] = scan.to_le_bytes();
+    (modifiers == 1 && key.is_ascii_digit()).then_some(key as char)
+}
+
+#[test]
+fn b19_decodes_shifted_digits_but_rejects_altgr_and_oem_keys() {
+    assert_eq!(from_scan(0x0139), Some('9'));
+    assert_eq!(from_scan(0x0130), Some('0'));
+    for code in [-1, 0x0039, 0x0639, 0x0141, 0x01bf] {
+        assert!(from_scan(code).is_none());
+    }
+    assert!(shifted_digit("escape").is_none());
+}
+
 fn register(hwnd: HWND, id: i32, key: Shortcut) -> bool {
     let (ctrl, alt, shift, key) = key.parts();
     let mut flags = MOD_NOREPEAT;
