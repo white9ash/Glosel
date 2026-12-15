@@ -21,6 +21,11 @@ def digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def snapshot(folder: Path) -> dict[Path, str]:
+    return {p.relative_to(folder): digest(p.read_bytes())
+            for p in folder.rglob("*") if p.is_file()}
+
+
 def build() -> bytes:
     # 独立构建缓存，避免把 Cargo、工具链和工作区的本机路径打入原型。
     paths = {Path(os.environ["USERPROFILE"]): "/user", ROOT: "/glosel"}

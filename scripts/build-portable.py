@@ -1,5 +1,6 @@
 """离线构建并验证 Windows x86_64 便携原型。仅使用 Python 3.10+ 标准库。"""
 
+import argparse
 from contextlib import closing
 import json
 import os
@@ -13,7 +14,7 @@ import zipfile
 
 # -I 模式只额外信任本脚本所在目录。
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from windows_package import DIST, ROOT, build, digest, require
+from windows_package import DIST, ROOT, build, digest, require, snapshot
 
 
 NAME = "Glosel-windows-x86_64-portable-prototype.zip"
@@ -51,11 +52,6 @@ def make_dictionary(source: Path) -> None:
     data = (source / MANUAL).read_bytes()
     manifest = dict(version=1, bytes=len(data), sha256=digest(data))
     (source / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
-
-
-def snapshot(folder: Path) -> dict[Path, str]:
-    return {p.relative_to(folder): digest(p.read_bytes())
-            for p in folder.rglob("*") if p.is_file()}
 
 
 def verify(archive: Path, work: Path) -> None:
@@ -135,13 +131,29 @@ def verify(archive: Path, work: Path) -> None:
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--verify-upgrade-from", type=Path, metavar="EXE",
+                        help="额外使用可信的上一版程序做 C20 隔离升级和恢复测试")
+    parser.add_argument("--previous-sha256", help="上一版程序的已知 SHA-256")
+    args = parser.parse_args()
     require(os.name == "nt", "请在 Windows 上构建与验收")
+    previous = None
+    if args.verify_upgrade_from is not None:
+        previous = args.verify_upgrade_from.read_bytes()
+        require(args.previous_sha256 and digest(previous) == args.previous_sha256.lower(),
+                "请核对旧程序和 --previous-sha256")
+    else:
+        require(args.previous_sha256 is None, "缺少 --verify-upgrade-from")
     exe = build()
     DIST.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="c18-", dir=DIST) as temp:
         archive = Path(temp) / NAME
         package(archive, exe)
         verify(archive, Path(temp))
+        if previous is not None:
+            from verify_portable_upgrade import verify_upgrade
+
+            verify_upgrade(archive, previous, Path(temp) / "source")
         checksum = digest(archive.read_bytes())
         sidecar = archive.with_suffix(".zip.sha256")
         sidecar.write_text(f"{checksum}  {NAME}\n", encoding="ascii", newline="\n")
