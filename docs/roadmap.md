@@ -1,6 +1,6 @@
 # Glosel 开发路线
 
-Phase 0 已完成[本机原型总体验收](phase-0-acceptance.md)。Phase 1 已完成 [MVP 本机验收与移交](phase-1-acceptance.md)，[Phase 2](phase-2.md) 已完成[阶段汇总与移交](phase-2-acceptance.md)，仍有 6 项实施任务待补。当前试用范围为 Windows 11 x86_64 单屏 125% 的已测场景。详见 [MVP 任务清单](phase-1-tasks.md)、[产品需求](requirements.md)和[技术架构](architecture.md)。
+Phase 0 已完成[本机原型总体验收](phase-0-acceptance.md)。Phase 1 已完成 [MVP 本机验收与移交](phase-1-acceptance.md)，[Phase 2](phase-2.md) 已完成[阶段汇总与移交](phase-2-acceptance.md)，仍有 4 项语音任务待补。当前试用范围为 Windows 11 x86_64 单屏 125% 的已测场景。详见 [MVP 任务清单](phase-1-tasks.md)、[产品需求](requirements.md)和[技术架构](architecture.md)。
 
 ## Phase 0　技术原型
 
@@ -64,7 +64,7 @@ Phase 0 已完成[本机原型总体验收](phase-0-acceptance.md)。Phase 1 已
 
 ## Phase 2　功能迭代
 
-[阶段验收报告](phase-2-acceptance.md)记录 B01–B22 的证据和复测条件。实施任务完成 26/32，剩余[三种布局、词典联测与语音](phase-2-acceptance.md#未完成的实施任务)。v0.4 使用本机 ECDICT 和回环词典，v0.5 只接 Windows 系统语音。真人与在线语音暂缓，[同版桌面补测](phase-2-focus.md)覆盖五类应用和六组空闲，VS Code 和 Edge PDF 仍受限，短句播放后平均专用工作集 49.04 MB，此前[混合长文组](phase-2-speech.md) 50.43 MB，分别满足常规和[长文空闲目标](phase-2-retention.md)。下表保留规划目标，每项补充对应的单元测试、集成测试和手动验收记录。版本号是规划标记。[开发计划](phase-2.md)说明各版本的实现范围与待定项，[任务与验收清单](phase-2-tasks.md)记录依赖、进度和 B01–B22 的验收条件。
+[阶段验收报告](phase-2-acceptance.md)记录 B01–B22 的证据和复测条件。实施任务完成 28/32，[三种布局与词典联测](phase-2-layouts.md)已按本机范围完成，剩余[四项语音任务](phase-2-acceptance.md#未完成的实施任务)。v0.4 使用本机 ECDICT 和回环词典，v0.5 只接 Windows 系统语音。真人与在线语音暂缓，[同版桌面补测](phase-2-focus.md)覆盖五类应用和六组空闲，VS Code 和 Edge PDF 仍受限，短句播放后平均专用工作集 49.04 MB，此前[混合长文组](phase-2-speech.md) 50.43 MB，分别满足常规和[长文空闲目标](phase-2-retention.md)。下表保留规划目标，每项补充对应的单元测试、集成测试和手动验收记录。版本号是规划标记。[开发计划](phase-2.md)说明各版本的实现范围与待定项，[任务与验收清单](phase-2-tasks.md)记录依赖、进度和 B01–B22 的验收条件。
 
 | 里程碑 | 交付内容 | 重点验收 |
 | --- | --- | --- |

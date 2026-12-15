@@ -2,7 +2,7 @@
 
 Windows 划词翻译工具。选中文字后左击「译」或按翻译快捷键（默认 **Alt + Q**）查询，按 **Esc** 收起。支持本地英文词典、免密钥 Google 网页翻译、自备密钥的 Google Cloud Basic v2 和 [OpenAI 兼容服务](#多服务配置)。
 
-**[Phase 2 阶段验收与移交](docs/phase-2-acceptance.md)**　已完成 26/32 项实施任务，当前可在已验证的 Windows 11 环境试用源码构建。[剩余 6 项](docs/phase-2-acceptance.md#未完成的实施任务)集中在词典布局、联测与发音，尚未完成发布验收。
+**[Phase 2 阶段验收与移交](docs/phase-2-acceptance.md)**　已完成 28/32 项实施任务，当前可在已验证的 Windows 11 环境试用源码构建。[三种布局与词典联测](docs/phase-2-layouts.md)已按本机范围完成，[剩余 4 项](docs/phase-2-acceptance.md#未完成的实施任务)涉及发音与朗读，尚未完成发布验收。
 
 生词本、设置、托盘、Windows 系统语音和多服务翻译已接入。离线回归覆盖 B01–B21 的自动化部分，B22 已记录本地词库和回环事件耗时。[同版桌面回归](docs/phase-2-focus.md)覆盖五类应用和六组空闲，7 次图标点击均通过复核。VS Code 受限模式和 Edge PDF 部分选区仍无法取词。短句播放后空闲平均 49.04 MB，此前[长文混合操作后](docs/phase-2-speech.md) 50.43 MB，分别满足[常规 50 MB、长文 55 MB 的空闲目标](docs/roadmap.md#性能目标与测量建议)。[长文驻留和图标复核](docs/phase-2-retention.md)已记录，登录启动项、物理鼠标点击和设备实听仍待验证。可按[任务清单](docs/phase-2-tasks.md)复测。
 
