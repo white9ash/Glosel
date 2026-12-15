@@ -185,6 +185,14 @@ try {
     # 只复算固定样本，不启动桌面，不以资源达标作为离线检查的通过条件。
     $samples = Join-Path $PSScriptRoot '../docs/phase-2-resources.csv'
     $groups = @(& "$PSScriptRoot/summarize-measure.ps1" -Path $samples -Phase2)
+    $speech = Join-Path $PSScriptRoot '../docs/phase-2-speech-resources.csv'
+    $silent = Join-Path $PSScriptRoot '../docs/phase-2-silent-resources.csv'
+    $withVoice = @(Import-Csv -LiteralPath $speech)
+    $withoutVoice = @(Import-Csv -LiteralPath $silent)
+    if (!($withVoice | Where-Object { $_.Stage -eq 'speech' -and $_.SpeechWorkers -eq '1' }) -or
+        ($withoutVoice | Where-Object SpeechWorkers -ne '0')) { throw '语音进程采样与对照组不符' }
+    $groups += @(& "$PSScriptRoot/summarize-measure.ps1" -Path $speech -Phase2 -Phase2Stage stream_idle,speech_idle,cancel_idle)
+    $groups += @(& "$PSScriptRoot/summarize-measure.ps1" -Path $silent -Phase2 -Phase2Stage short_idle,long_idle)
     foreach ($group in $groups) {
         Write-Output "B22 归档 $($group.Stage)，有效样本 $($group.Samples)，平均专用工作集 $($group.MeanPrivateMB) MB，整机 CPU $($group.MachineCpuPercent)%"
     }

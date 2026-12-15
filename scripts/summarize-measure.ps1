@@ -3,12 +3,16 @@ param(
     [Parameter(Mandatory)][string]$Path,
     [switch]$Long,
     [string[]]$ResidentStage,
-    [switch]$Phase2
+    [switch]$Phase2,
+    [string[]]$Phase2Stage
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+if ($Phase2Stage -and !$Phase2) { throw '专项阶段须与 -Phase2 一起使用' }
 if (($Long -and $ResidentStage) -or ($Phase2 -and ($Long -or $ResidentStage))) { throw '不同采样模式须分开复算' }
-$stages = if ($Phase2) {
+$stages = if ($Phase2Stage) {
+    $Phase2Stage
+} elseif ($Phase2) {
     'startup','lookup_idle','book_idle','settings_idle','stream_idle','speech_idle'
 } elseif ($ResidentStage) {
     $ResidentStage
@@ -20,12 +24,19 @@ $stages = if ($Phase2) {
 $rows = @(Import-Csv -LiteralPath $Path -Encoding utf8)
 if ($rows.Count -eq 0) { throw '采样文件为空' }
 $cores = [int]$rows[0].LogicalProcessors
+$family = $rows[0].PSObject.Properties.Name -contains 'SpeechWorkers'
+if ($Phase2Stage -and !$family) { throw '语音专项必须同时采集子进程' }
 $index = -1
 $lastTime = 0
 $lastCpu = 0
 foreach ($row in $rows) {
     if ($Phase2) {
         if ($row.Stage -cnotmatch '^[a-z][a-z0-9_]*$' -or $row.Events -notmatch '^\d+$') { throw '无效的 Phase 2 阶段或事件计数' }
+        if ($family -and ($row.SpeechWorkers -notmatch '^[01]$' -or $row.SpeechWorkingSetBytes -notmatch '^\d+$' -or
+            ([int]$row.SpeechWorkers -eq 0) -ne ([long]$row.SpeechWorkingSetBytes -eq 0) -or
+            [long]$row.PrivateWorkingSetBytes + [long]$row.SpeechWorkingSetBytes -ne [long]$row.CombinedWorkingSetBytes)) {
+            throw "主进程与语音进程计数不符 $($row.Seconds)"
+        }
     } elseif ($ResidentStage) {
         if ($row.Stage -cnotmatch '^(ready|icon|window|terminal|dismissed|result_layout|web_idle)\d+$') {
             throw "未知常驻阶段 $($row.Stage)"
@@ -56,6 +67,9 @@ foreach ($stage in $stages) {
     $first = $values[0]
     $last = $values[-1]
     $elapsed = [double]$last.Seconds - [double]$first.Seconds
+    if ($Phase2 -and $family -and ($values.SpeechWorkers -ne '0')) {
+        throw "阶段 $stage 空闲期间仍有语音子进程"
+    }
     if ($Phase2 -and ($elapsed -lt 60 -or @($values.Events | Select-Object -Unique).Count -ne 1)) {
         throw "阶段 $stage 的有效空闲时长不足 60 秒或期间有应用事件"
     }

@@ -2,7 +2,7 @@
 
 Windows 划词翻译工具。选中文字后左击「译」或按翻译快捷键（默认 **Alt + Q**）查询，按 **Esc** 收起。支持本地英文词典、免密钥 Google 网页翻译、自备密钥的 Google Cloud Basic v2 和 [OpenAI 兼容服务](#多服务配置)。
 
-**[Phase 2 验收进度](docs/phase-2-acceptance.md)**　生词本、设置、托盘、Windows 系统语音和多服务翻译已接入。离线回归覆盖 B01–B21 的自动化部分，B22 已记录本地词库和回环事件耗时。[桌面回归与常驻测量](docs/phase-2-desktop.md)已覆盖五类应用和六组空闲。朗读后平均 54.60 MB，超过 50 MB 目标。登录启动项、真实图标点击和设备实听仍待验证。可按[任务清单](docs/phase-2-tasks.md)复测。
+**[Phase 2 验收进度](docs/phase-2-acceptance.md)**　生词本、设置、托盘、Windows 系统语音和多服务翻译已接入。离线回归覆盖 B01–B21 的自动化部分，B22 已记录本地词库和回环事件耗时。[桌面回归与常驻测量](docs/phase-2-desktop.md)已覆盖五类应用和六组空闲。[系统语音补测](docs/phase-2-speech.md)中，短句播放后空闲平均 47.73 MB，长文混合操作后 50.43 MB，仍略超目标。登录启动项、真实图标点击和设备实听仍待验证。可按[任务清单](docs/phase-2-tasks.md)复测。
 
 **MVP 已完成 Windows 11 x64 单屏 125% 本机验收，可在已验证范围内试用。** 记事本双入口真实翻译通过。Chrome、Edge、Word 和 PDF 的结果见[应用矩阵](docs/phase-1-tasks.md#p1-72-跨应用桌面验收矩阵)。VS Code 受限模式下两次读取均为空，Edge PDF 有部分选区无法确认。Windows 10、不同 DPI 多屏和真实 Cloud 仍待验证。[移交报告](docs/phase-1-acceptance.md)汇总 A01–A14、构建哈希和复测条件。
 
