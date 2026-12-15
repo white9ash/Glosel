@@ -101,17 +101,26 @@ pub(super) struct Measurement {
     pub id: RequestId,
     revision: u64,
     pub height: i32,
+    pub minimum: i32,
 }
 
 impl Measurement {
-    fn new(id: RequestId, revision: u64, window: Pixels, viewport: Pixels, text: Pixels) -> Self {
+    fn new(
+        id: RequestId,
+        revision: u64,
+        window: Pixels,
+        viewport: Pixels,
+        text: Pixels,
+        line: Pixels,
+    ) -> Self {
         // 将当前正文视区替换成完整的排版高度，标题、按钮和内边距按实际布局计入。
         // 向上取整并预留一个逻辑像素，吸收非整数缩放下的边缘舍入。
-        let height = f32::from(window - viewport + text).ceil() as i32 + 1;
+        let height = |body| f32::from(window - viewport + body).ceil() as i32 + 1;
         Self {
             id,
             revision,
-            height,
+            height: height(text),
+            minimum: height(text.min(line)),
         }
     }
 }
@@ -174,6 +183,11 @@ impl Popup {
     #[cfg(test)]
     pub(super) fn scroll_extent(&self) -> Pixels {
         self.scroll.max_offset().y
+    }
+
+    #[cfg(test)]
+    pub(super) fn body_height(&self) -> Pixels {
+        self.scroll.bounds().size.height
     }
 
     // 仅显式样例验证使用，不输出正文。
@@ -565,6 +579,7 @@ impl Render for Popup {
                     window.viewport_size().height,
                     scroll.bounds().size.height,
                     text.size.height,
+                    window.rem_size() * 1.5625,
                 );
                 // 选字、悬停和内部滚动也会重绘，相同测量无需再次定位。
                 if last.replace(Some(size)) != Some(size) {

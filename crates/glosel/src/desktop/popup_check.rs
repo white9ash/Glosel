@@ -101,6 +101,158 @@ fn b07_to_b09_public_playback() -> Result<()> {
 }
 
 #[test]
+#[ignore = "需要 Windows 桌面。仅显示本地样例，不监听输入、不操作剪贴板"]
+fn c06_corners_reuse_one_popup_for_each_layout_and_font() -> Result<()> {
+    use glosel_core::{
+        Session,
+        config::{Appearance, Theme},
+        speech::Access,
+    };
+    use gpui::{AppContext as _, Bounds, Empty, WindowBounds, WindowOptions, size};
+    run_window(async move |cx| {
+        let (work, bounds) = cx.update(|cx| {
+            (
+                cx.primary_display().unwrap().visible_bounds(),
+                Bounds::centered(None, size(px(380.), px(160.)), cx),
+            )
+        });
+        // 从固定的普通窗口开始，不把启动测试的临时控制台当成原应用。
+        let reference = cx
+            .open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(bounds)),
+                    ..Default::default()
+                },
+                |w, cx| {
+                    w.set_window_title("Glosel · 四角测试焦点参照");
+                    w.activate_window();
+                    cx.new(|_| Empty)
+                },
+            )
+            .await?;
+        let source = reference.update(cx, |_, w, _| super::native(w))??;
+        let (tx, _close) = async_channel::bounded(1);
+        let (measure, sizes) = async_channel::bounded(1);
+        let window = super::create_popup(cx, tx.clone(), measure.clone()).await?;
+        let scale = window.update(cx, |_, w, _| w.scale_factor())?;
+        let hwnd = window.update(cx, |_, w, _| super::native(w))??;
+        let original = glosel_platform::Foreground::capture();
+        ensure!(
+            original.is_current() && original.matches_window(source),
+            "缺少稳定的前台应用"
+        );
+        let coord = |v: gpui::Pixels| (f32::from(v) * scale).round() as i32;
+        let mut session = Session::default();
+        let mut count = 0;
+        for (theme, font_size) in [(Theme::Light, 16), (Theme::Dark, 20)] {
+            cx.update(|cx| {
+                crate::theme::install(
+                    cx,
+                    &Appearance {
+                        theme,
+                        font_size,
+                        ..Default::default()
+                    },
+                )
+            });
+            for x in [coord(work.left()), coord(work.right()) - 1] {
+                for y in [coord(work.top()), coord(work.bottom()) - 1] {
+                    for (text, meaning) in [
+                        ("running", Some("奔跑；运转")),
+                        ("take into account", Some("重视，考虑")),
+                        ("It works.", None),
+                    ] {
+                        let id = session.begin();
+                        ensure!(original.is_current(), "第 {} 次打开前焦点改变", count + 1);
+                        let mut popup = show_popup(
+                            cx,
+                            Some(window),
+                            tx.clone(),
+                            id,
+                            PopupTrigger::Query(Source::Fixture, Some(Anchor { x, y })),
+                            WindowCheck::Geometry,
+                            measure.clone(),
+                        )
+                        .await?;
+                        window.update(cx, |view, _, cx| {
+                            view.remember_query(id, Access::LocalOnly, Some(text));
+                            view.apply(Update::Reset);
+                            if let Some(meaning) = meaning {
+                                let mut entry = crate::popup::sample_entry(meaning);
+                                entry.original = text.into();
+                                entry.headword = text.into();
+                                view.apply(Update::Dictionary(entry));
+                            } else {
+                                view.apply(Update::Chunk(SAMPLE.repeat(4)));
+                            }
+                            view.apply(Update::End(Ok(())));
+                            cx.notify();
+                        })?;
+                        // 只在本次测量已生效且布局不再变化后检查实际窗口。
+                        let start = Instant::now();
+                        let mut measured = false;
+                        loop {
+                            let timer = cx.background_executor().timer(Duration::from_millis(160));
+                            tokio::select! {
+                                size = sizes.recv() => {
+                                    let size = size?;
+                                    if window.read_with(cx, |view, _| view.accepts(size))? {
+                                        popup.resize(cx, size)?;
+                                        measured = true;
+                                    }
+                                }
+                                _ = timer => if measured { break }
+                            }
+                            ensure!(start.elapsed() < Duration::from_secs(4), "布局未稳定");
+                        }
+                        let (bounds, scroll, body) = window.update(cx, |view, w, _| {
+                            (w.bounds(), view.scroll_extent(), view.body_height())
+                        })?;
+                        ensure!(
+                            body >= px(f32::from(font_size) * 1.5625),
+                            "不足一行 {body:?}"
+                        );
+                        let tolerance = px(1.);
+                        ensure!(
+                            bounds.left() >= work.left() - tolerance
+                                && bounds.right() <= work.right() + tolerance
+                                && bounds.top() >= work.top() - tolerance
+                                && bounds.bottom() <= work.bottom() + tolerance,
+                            "超出工作区 {bounds:?} {work:?}"
+                        );
+                        ensure!(
+                            (scroll > px(0.)) == meaning.is_none(),
+                            "滚动范围异常 {scroll:?} {text}"
+                        );
+                        ensure!(
+                            original.is_current(),
+                            "第 {} 次显示后焦点改变，弹窗成为前台={}",
+                            count + 1,
+                            glosel_platform::Foreground::capture().matches_window(hwnd)
+                        );
+                        glosel_platform::hide_popup(super::reset_popup(
+                            window,
+                            cx,
+                            None,
+                            Source::Echo,
+                        )?)?;
+                        count += 1;
+                    }
+                }
+            }
+        }
+        window.update(cx, |_, w, _| w.remove_window())?;
+        ensure!(original.is_current(), "关闭弹窗后焦点改变");
+        reference.update(cx, |_, w, _| w.remove_window())?;
+        eprintln!(
+            "c06 cases={count} scale={scale} focus_unchanged={}",
+            original.is_current()
+        );
+        Ok(())
+    })
+}
+
+#[test]
 #[ignore = "需要 Windows 桌面。请在 90 秒内将短句弹窗标题向右拖动一小段，等待长文和短句依次出现"]
 fn drag_before_async_resize() -> Result<()> {
     run_window(check)

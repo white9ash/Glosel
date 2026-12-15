@@ -103,16 +103,27 @@ impl Popup {
 fn layout_replaces_only_the_viewport_and_does_not_accumulate_height() {
     let id = Session::default().begin();
     for (window, viewport) in [(112., 31.), (157., 76.), (420., 339.)] {
-        let measure = |text| Measurement::new(id, 1, px(window), px(viewport), px(text)).height;
+        let measure =
+            |text| Measurement::new(id, 1, px(window), px(viewport), px(text), px(25.)).height;
         assert_eq!(measure(25.), 107);
         assert_eq!(measure(75.), 157);
         assert_eq!(measure(1500.), 1582);
     }
     // 窄屏换行导致标题增高，正文高度仍按排版后的完整行数计算。
     assert_eq!(
-        Measurement::new(id, 1, px(140.), px(27.5), px(75.)).height,
+        Measurement::new(id, 1, px(140.), px(27.5), px(75.), px(25.)).height,
         189
     );
+}
+
+#[test]
+fn c06_minimum_height_tracks_wrapped_header_and_large_text() {
+    let id = Session::default().begin();
+    let measure = |body| Measurement::new(id, 1, px(220.), px(67.5), px(body), px(31.25));
+    let long = measure(800.);
+    assert_eq!((long.minimum, long.height), (185, 954));
+    let short = measure(20.);
+    assert_eq!((short.minimum, short.height), (174, 174));
 }
 
 #[test]
@@ -123,7 +134,8 @@ fn late_layout_cannot_resize_reused_hidden_or_updated_windows() {
     let mut view = Popup::new(tx);
     view.begin(WEB);
     view.id = Some(id);
-    let measure = |view: &Popup| Measurement::new(id, view.revision, px(112.), px(31.), px(25.));
+    let measure =
+        |view: &Popup| Measurement::new(id, view.revision, px(112.), px(31.), px(25.), px(25.));
     let pending = measure(&view);
     view.apply(Update::Reset);
     view.apply(Update::Chunk("短文".into()));

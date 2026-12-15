@@ -738,7 +738,8 @@ impl PopupWindow {
             view.accepts(size).then(|| native(w)).transpose()
         })??;
         if let Some(hwnd) = hwnd {
-            self.placement.resize(hwnd, size.height)?;
+            self.placement
+                .resize_with_minimum(hwnd, size.height, size.minimum)?;
         }
         Ok(())
     }

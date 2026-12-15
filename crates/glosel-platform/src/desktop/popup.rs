@@ -41,7 +41,14 @@ impl Frame {
         })
     }
 
-    fn fit(anchor: Anchor, moved: Option<Anchor>, work: RECT, dpi: i32, height: i32) -> Self {
+    fn fit(
+        anchor: Anchor,
+        moved: Option<Anchor>,
+        work: RECT,
+        dpi: i32,
+        height: i32,
+        minimum: i32,
+    ) -> Self {
         let height = height.clamp(MIN_HEIGHT, MAX_HEIGHT);
         let (x, width) = popup_axis(anchor.x, WIDTH, work.left, work.right, dpi);
         let (y, height) = popup_axis(anchor.y, height, work.top, work.bottom, dpi);
@@ -54,7 +61,7 @@ impl Frame {
         };
 
         // 手动放置后优先缩短正文视区，保留标题和至少一行正文。工作区过小时以边界为准。
-        let min_height = (MIN_HEIGHT * dpi / 96).min(height);
+        let min_height = (minimum.clamp(MIN_HEIGHT, MAX_HEIGHT) * dpi / 96).min(height);
         let x = at.x.clamp(work.left, work.right - width);
         let y = at.y.clamp(work.top, work.bottom - min_height);
         Self {
@@ -63,6 +70,34 @@ impl Frame {
             height: height.min(work.bottom - y),
         }
     }
+}
+
+fn work_area(anchor: Anchor, moved: Option<HWND>) -> io::Result<RECT> {
+    let mut info = MONITORINFO {
+        cbSize: size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: 句柄来自当前线程的结果窗或触发点，系统同步写入已初始化的本地结构。
+    unsafe {
+        let monitor = match moved {
+            Some(hwnd) => MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST),
+            None => MonitorFromPoint(
+                POINT {
+                    x: anchor.x,
+                    y: anchor.y,
+                },
+                MONITOR_DEFAULTTONEAREST,
+            ),
+        };
+        if GetMonitorInfoW(monitor, &mut info) == 0 {
+            return Err(io::Error::last_os_error());
+        }
+    }
+    let work = info.rcWork;
+    if work.left >= work.right || work.top >= work.bottom {
+        return Err(io::Error::other("显示器工作区为空"));
+    }
+    Ok(work)
 }
 
 /// 一次可见会话的定位记录。只保存坐标，不持有原生窗口句柄。
@@ -108,12 +143,22 @@ impl PopupPlacement {
             dragged: false,
             check,
         };
-        placement.apply(hwnd, height, None, 0)?;
+        placement.apply(hwnd, height, MIN_HEIGHT, None, 0)?;
         Ok(placement)
     }
 
     /// 按 GPUI 实测逻辑高度调整当前可见窗口，不激活、不重新显示已隐藏窗口。
     pub fn resize(&mut self, handle: isize, height: i32) -> io::Result<()> {
+        self.resize_with_minimum(handle, height, MIN_HEIGHT)
+    }
+
+    /// 拖动后尽量保留窗口原点，空间不足时为实际操作栏和首行正文留出逻辑高度。
+    pub fn resize_with_minimum(
+        &mut self,
+        handle: isize,
+        height: i32,
+        minimum: i32,
+    ) -> io::Result<()> {
         let hwnd = handle as HWND;
         let current = Frame::read(hwnd)?;
         // GPUI 测量的是客户区，SetWindowPos 使用外框高度。无标题栏的窗口也可能有系统边框。
@@ -123,7 +168,7 @@ impl PopupPlacement {
             return Err(io::Error::last_os_error());
         }
         let border = (current.height - (client.bottom - client.top)).max(0);
-        self.apply(hwnd, height, Some(current), border)
+        self.apply(hwnd, height, minimum, Some(current), border)
     }
 
     fn moved_origin(&mut self, current: Option<Frame>) -> Option<Anchor> {
@@ -136,35 +181,12 @@ impl PopupPlacement {
         &mut self,
         hwnd: HWND,
         height: i32,
+        minimum: i32,
         current: Option<Frame>,
         border: i32,
     ) -> io::Result<()> {
         let moved = self.moved_origin(current);
-        let mut info = MONITORINFO {
-            cbSize: size_of::<MONITORINFO>() as u32,
-            ..Default::default()
-        };
-        // SAFETY: 从本线程弹窗或触发点借用显示器句柄，系统只写入已初始化的本地结构。
-        unsafe {
-            let monitor = if moved.is_some() {
-                MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST)
-            } else {
-                MonitorFromPoint(
-                    POINT {
-                        x: self.anchor.x,
-                        y: self.anchor.y,
-                    },
-                    MONITOR_DEFAULTTONEAREST,
-                )
-            };
-            if GetMonitorInfoW(monitor, &mut info) == 0 {
-                return Err(io::Error::last_os_error());
-            }
-        }
-        let work = info.rcWork;
-        if work.left >= work.right || work.top >= work.bottom {
-            return Err(io::Error::other("显示器工作区为空"));
-        }
+        let work = work_area(self.anchor, moved.map(|_| hwnd))?;
 
         // 跨屏首次移动后窗口 DPI 才可能改变。最多按新 DPI 再校正一次。
         for attempt in 0..2 {
@@ -174,8 +196,16 @@ impl PopupPlacement {
                 if dpi == 0 {
                     return Err(io::Error::last_os_error());
                 }
-                let outer = height.saturating_add((border * 96 + dpi - 1) / dpi);
-                let target = Frame::fit(self.anchor, moved, work, dpi, outer);
+                let border = (border * 96 + dpi - 1) / dpi;
+                let outer = height.saturating_add(border);
+                let target = Frame::fit(
+                    self.anchor,
+                    moved,
+                    work,
+                    dpi,
+                    outer,
+                    minimum.saturating_add(border),
+                );
                 if attempt == 0 && current == Some(target) {
                     self.last = target.origin;
                     return Ok(());
@@ -263,7 +293,8 @@ mod tests {
             for x in [WORK.left, WORK.right - 1] {
                 for y in [WORK.top, WORK.bottom - 1] {
                     for (measured, expected) in [(25, 112), (167, 167), (5000, 420)] {
-                        let frame = Frame::fit(Anchor { x, y }, None, WORK, dpi, measured);
+                        let frame =
+                            Frame::fit(Anchor { x, y }, None, WORK, dpi, measured, MIN_HEIGHT);
                         assert_eq!(frame.width, 390 * dpi / 96);
                         assert_eq!(frame.height, expected * dpi / 96);
                         assert_eq!(
@@ -291,7 +322,7 @@ mod tests {
     #[test]
     fn automatic_growth_can_flip_but_a_drag_disables_reanchoring_until_reopen() {
         let anchor = Anchor { x: -1500, y: 600 };
-        let compact = Frame::fit(anchor, None, WORK, 96, 80);
+        let compact = Frame::fit(anchor, None, WORK, 96, 80, MIN_HEIGHT);
         assert_eq!(compact.origin.y, 612);
         let mut placement = PopupPlacement {
             anchor,
@@ -301,7 +332,7 @@ mod tests {
         };
         let auto = placement.moved_origin(Some(compact));
         assert!(auto.is_none());
-        let mut window = Frame::fit(anchor, auto, WORK, 96, 800);
+        let mut window = Frame::fit(anchor, auto, WORK, 96, 800, MIN_HEIGHT);
         assert_eq!(window.origin.y, 168);
         placement.last = window.origin;
         assert_eq!(placement.moved_origin(Some(window)), None);
@@ -310,19 +341,30 @@ mod tests {
         window.origin = dragged;
         for (measured, expected) in [(80, 112), (900, 190), (150, 150)] {
             let moved = placement.moved_origin(Some(window));
-            window = Frame::fit(anchor, moved, WORK, 96, measured);
+            window = Frame::fit(anchor, moved, WORK, 96, measured, MIN_HEIGHT);
             placement.last = window.origin;
             assert_eq!(window.origin, dragged);
             assert_eq!(window.height, expected);
         }
-        assert_eq!(Frame::fit(anchor, None, WORK, 96, 80), compact);
+        assert_eq!(Frame::fit(anchor, None, WORK, 96, 80, MIN_HEIGHT), compact);
+    }
+
+    #[test]
+    fn c06_growing_controls_after_drag_keep_one_visible_line() {
+        let at = Anchor { x: -1000, y: 650 };
+        for dpi in [96, 120, 144, 192] {
+            let frame = Frame::fit(at, Some(at), WORK, dpi, 600, 185);
+            assert_eq!(frame.origin.y, at.y.min(WORK.bottom - 185 * dpi / 96));
+            assert!(frame.height >= 185 * dpi / 96);
+            assert!(frame.origin.y + frame.height <= WORK.bottom);
+        }
     }
 
     #[test]
     fn moved_window_uses_the_new_monitors_scale_and_available_space() {
         let anchor = Anchor { x: 600, y: 550 };
         let moved = Some(Anchor { x: -1100, y: -80 });
-        let frame = Frame::fit(anchor, moved, WORK, 144, 999);
+        let frame = Frame::fit(anchor, moved, WORK, 144, 999, MIN_HEIGHT);
         assert_eq!(Some(frame.origin), moved);
         assert_eq!((frame.width, frame.height), (585, 630));
         let tiny = RECT {
@@ -332,7 +374,7 @@ mod tests {
             bottom: 118,
         };
         for origin in [None, moved] {
-            let frame = Frame::fit(anchor, origin, tiny, 192, 999);
+            let frame = Frame::fit(anchor, origin, tiny, 192, 999, MIN_HEIGHT);
             assert_eq!(frame.origin, Anchor { x: -250, y: 25 });
             assert_eq!((frame.width, frame.height), (235, 93));
         }

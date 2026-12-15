@@ -2,7 +2,7 @@
 use super::{Anchor, Frame, WindowCheck};
 use std::{cell::Cell, io, ptr::null_mut};
 use windows_sys::Win32::{
-    Foundation::{HWND, POINT},
+    Foundation::{HWND, POINT, RECT},
     UI::{
         Input::KeyboardAndMouse::{
             GetAsyncKeyState, GetCapture, ReleaseCapture, SetCapture, VK_LBUTTON, VK_RBUTTON,
@@ -95,7 +95,7 @@ fn start(hwnd: HWND) {
 
 fn move_title(mut drag: Drag) {
     if !primary_down() {
-        finish(drag.hwnd);
+        drop_title(drag);
         return;
     }
     let Some(point) = cursor() else {
@@ -120,6 +120,52 @@ fn move_title(mut drag: Drag) {
     } == 0
     {
         finish(drag.hwnd);
+    }
+}
+
+// 只在松手时限制窗口，拖动途中允许跨过屏幕边界。小屏优先保留左上角标题。
+fn visible_origin(frame: Frame, work: RECT) -> Anchor {
+    Anchor {
+        x: frame
+            .origin
+            .x
+            .clamp(work.left, (work.right - frame.width).max(work.left)),
+        y: frame
+            .origin
+            .y
+            .clamp(work.top, (work.bottom - frame.height).max(work.top)),
+    }
+}
+
+fn drop_title(drag: Drag) {
+    let hwnd = drag.hwnd;
+    finish(hwnd);
+    // 以最后一次拖动点选择目标屏，不能让仍占多数面积的原屏把窗口拉回去。
+    let Ok(work) = super::work_area(drag.last, None) else {
+        return;
+    };
+    // 移到另一块屏幕后，系统可能按新 DPI 改变外框尺寸。
+    for _ in 0..2 {
+        let Ok(frame) = Frame::read(hwnd) else { return };
+        let at = visible_origin(frame, work);
+        if at == frame.origin {
+            break;
+        }
+        // SAFETY: 只移动当前线程的结果窗，不改变焦点、大小或层级。
+        if unsafe {
+            SetWindowPos(
+                hwnd,
+                null_mut(),
+                at.x,
+                at.y,
+                0,
+                0,
+                SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOZORDER,
+            )
+        } == 0
+        {
+            break;
+        }
     }
 }
 
@@ -175,9 +221,11 @@ unsafe extern "system" fn popup_proc(
                 return 0;
             }
         }
-        WM_LBUTTONUP | WM_NCLBUTTONUP if active(hwnd).is_some() => {
-            finish(hwnd);
-            return 0;
+        WM_LBUTTONUP | WM_NCLBUTTONUP => {
+            if let Some(drag) = active(hwnd) {
+                drop_title(drag);
+                return 0;
+            }
         }
         WM_CANCELMODE | WM_CAPTURECHANGED | WM_NCDESTROY => finish(hwnd),
         WM_SHOWWINDOW if w == 0 => finish(hwnd),
@@ -214,6 +262,36 @@ pub(super) fn prepare(hwnd: HWND, check: WindowCheck) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn c06_drop_keeps_all_edges_inside_the_destination_work_area() {
+        let work = RECT {
+            left: -1920,
+            top: -120,
+            right: 0,
+            bottom: 920,
+        };
+        for (x, y, left, top) in [
+            (-2100, -130, -1920, -120),
+            (-15, -130, -585, -120),
+            (-2100, 900, -1920, 290),
+            (-15, 900, -585, 290),
+            (-1000, 80, -1000, 80),
+        ] {
+            let frame = Frame {
+                origin: Anchor { x, y },
+                width: 585,
+                height: 630,
+            };
+            assert_eq!(visible_origin(frame, work), Anchor { x: left, y: top });
+            let tiny = RECT {
+                right: -1700,
+                bottom: 50,
+                ..work
+            };
+            assert_eq!(visible_origin(frame, tiny), Anchor { x: -1920, y: -120 });
+        }
+    }
 
     #[test]
     fn drag_keeps_its_grab_point_outside_the_original_frame_and_deduplicates_ticks() {
