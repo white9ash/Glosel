@@ -146,6 +146,7 @@ $required = [ordered]@{
     '网页限流停止样例' = 'desktop::loopback::c10_web_limit_stops_before_second_public_sample'
     '改选与销毁撤销朗读' = 'popup::speech::tests::c11_selection_change_and_popup_drop_cancel_inflight_speech'
     '正文排版排除提示' = 'popup::tests::c12_body_layout_excludes_prompts_errors_and_cleared_chunks'
+    '延迟样例命中核验' = 'desktop::perf::tests::c12_accepts_only_the_expected_dictionary_paths'
 }
 
 # 每个 B 编号至少关联一个真实通过的测试。仅代表可离线验证的部分。

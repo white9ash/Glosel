@@ -47,7 +47,9 @@ impl Managed {
     }
 
     pub(super) fn open(&self) -> Result<Dictionary> {
+        let start = std::time::Instant::now();
         self.release.verify(&self.path)?;
+        tracing::debug!(target: "glosel_perf", stage="database_verified", elapsed_us=start.elapsed().as_micros());
         let db = Dictionary::open(&self.path)?;
         ensure!(self.unchanged(), "校验期间托管词库发生变化");
         Ok(db)

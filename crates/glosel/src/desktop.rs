@@ -147,7 +147,12 @@ pub fn run() -> Result<()> {
                 .map_err(|_| anyhow::anyhow!("启动参数编码无效"))
         })
         .collect::<Result<Vec<_>>>()?;
-    let phase2 = args == ["--measure-phase2"];
+    if args == ["--measure-dictionary"] {
+        anyhow::ensure!(profiling, "词库计时需要 GLOSEL_PERF=1");
+        return perf::measure_dictionary();
+    }
+    let latency = args == ["--measure-latency"];
+    let phase2 = latency || args == ["--measure-phase2"];
     let mode = if phase2 {
         anyhow::ensure!(profiling, "请在隔离目录设置 GLOSEL_PERF=1 后再运行验收");
         RunMode::Resident
@@ -214,7 +219,7 @@ pub fn run() -> Result<()> {
         .with_quit_mode(QuitMode::Explicit)
         .run(move |cx| {
             let start = move |cx: &mut App, config| {
-                let session = start_session(cx, mode, config, startup, profiling, phase2);
+                let session = start_session(cx, mode, config, startup, profiling, phase2, latency);
                 if session.is_err() {
                     cx.quit();
                 }
@@ -240,6 +245,7 @@ fn start_session(
     startup: Instant,
     profiling: bool,
     phase2: bool,
+    latency: bool,
 ) -> Result<impl FnOnce() + use<>> {
     if matches!(mode, RunMode::Resident)
         && let Some(config) = &config
@@ -371,10 +377,10 @@ fn start_session(
         if demo {
             let _ = tx.try_send(Command::Demo);
         }
-        if check || interactive || web_window {
+        if check || interactive || web_window || latency {
             let quit = tx.clone();
             thread::spawn(move || {
-                thread::sleep(Duration::from_secs(if interactive {
+                thread::sleep(Duration::from_secs(if interactive || latency {
                     300
                 } else if web_window {
                     180
@@ -599,6 +605,10 @@ fn start_session(
                                 (id, PopupTrigger::Query(source, Some(point)))
                             }
                             Some(work::Delivery::Finished(id, triggered, access, result)) => {
+                                if latency {
+                                    let matched = result.as_ref().is_ok_and(|r| perf::sample_matches(r, "bilingual") || perf::sample_matches(r, "actioned"));
+                                    tracing::debug!(target:"glosel_perf",stage="latency_sample", ?id, matched);
+                                }
                                 if web_window && let Ok(Lookup::Text(text)) = &result {
                                     let Some(lang) = public_sample(text).filter(|_| !web_stopped) else {
                                         flow.session.submit_local(id, Update::SelectionFailed("验收已停止或选区不匹配，未发送。".into()), &events);
@@ -673,6 +683,10 @@ fn start_session(
                             let _ = shown.window.update(cx, |_, w, _| w.remove_window());
                             popup = None;
                             tracing::error!(%error, "无法调整弹窗");
+                        }
+                        // 四次完成后正常退出，下一组使用独立的进程和词库连接。
+                        if latency && count >= 4 && timeline.finished() {
+                            break;
                         }
                         continue;
                     }

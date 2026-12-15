@@ -3,6 +3,52 @@ use glosel_core::{Failure, Translator, config::Config, speech::Language};
 use glosel_core::{RequestId, interaction::Action};
 use std::time::Instant;
 
+// 每次重开都重新构造常驻解析器。最后一次的连接继续用于热查询，避免额外预热。
+pub(super) fn measure_dictionary() -> anyhow::Result<()> {
+    let plan = crate::startup::RunMode::CheckDictionary.plan(None)?;
+    let fresh = || {
+        super::query::resolver_with_updates(
+            &plan,
+            super::query::local_dictionary,
+            super::dictionary_update::installed,
+        )
+    };
+    let mut resolve = fresh();
+    for (mode, count) in [("reopen", 30), ("warm", 100)] {
+        for index in 0..count {
+            if mode == "reopen" && index != 0 {
+                resolve = fresh();
+            }
+            let sample = if index % 2 == 0 {
+                "bilingual"
+            } else {
+                "actioned"
+            };
+            let text = sample.to_owned();
+            let start = Instant::now();
+            let result = resolve(text, true);
+            let elapsed_us = start.elapsed().as_micros();
+            anyhow::ensure!(sample_matches(&result, sample), "词库计时样例未正确命中");
+            tracing::debug!(target:"glosel_perf", stage="dictionary_sample", mode, index, elapsed_us);
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn sample_matches(result: &super::query::Lookup, sample: &str) -> bool {
+    let super::query::Lookup::Local(entry) = result else {
+        return false;
+    };
+    if entry.original != sample || entry.senses.is_empty() {
+        return false;
+    }
+    match sample {
+        "bilingual" => entry.headword == "bilingual" && !entry.lemmatized,
+        "actioned" => entry.headword == "action" && entry.lemmatized,
+        _ => false,
+    }
+}
+
 // 只有显式离线验收会话可在生词本中显示测量控件。
 pub(super) struct Controls(pub async_channel::Sender<glosel_platform::Command>);
 impl gpui::Global for Controls {}
@@ -68,6 +114,10 @@ struct Query {
 }
 
 impl Timeline {
+    pub fn finished(&self) -> bool {
+        self.0.is_none()
+    }
+
     pub fn chunk(&mut self, id: RequestId) {
         if let Some(q) = self
             .0
@@ -133,6 +183,31 @@ impl Timeline {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn c12_accepts_only_the_expected_dictionary_paths() {
+        use crate::desktop::Lookup;
+        let local = |original: &str, headword: &str, lemmatized| {
+            let mut entry = crate::popup::sample_entry("测试");
+            entry.original = original.into();
+            entry.headword = headword.into();
+            entry.lemmatized = lemmatized;
+            Lookup::Local(entry)
+        };
+        let exact = local("bilingual", "bilingual", false);
+        assert!(sample_matches(&exact, "bilingual"));
+        let lemma = local("actioned", "action", true);
+        assert!(sample_matches(&lemma, "actioned"));
+        assert!(!sample_matches(&lemma, "bilingual"));
+        assert!(!sample_matches(
+            &local("actioned", "action", false),
+            "actioned"
+        ));
+        assert!(!sample_matches(
+            &Lookup::Text("actioned".into()),
+            "actioned"
+        ));
+    }
 
     #[test]
     fn b22_measurement_requires_offline_config_and_book_key() {
