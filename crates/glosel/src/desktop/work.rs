@@ -24,6 +24,7 @@ enum Work {
     Lookup {
         selection: SelectionSnapshot,
         from_icon: bool,
+        submitted: Instant,
     },
 }
 
@@ -213,6 +214,7 @@ pub(super) fn worker(
             return Err(SelectionError::Changed);
         }
         let preview = matches!(job.work, Work::Preview(_) | Work::Verify);
+        let id = job.id;
         let output = execute(
             job,
             &plan,
@@ -246,7 +248,7 @@ pub(super) fn worker(
             |text, local| {
                 let started = Instant::now();
                 let result = resolve(text, local);
-                tracing::debug!(target: "glosel_perf", stage = "resolve", elapsed_us = started.elapsed().as_micros());
+                tracing::debug!(target: "glosel_perf", stage = "resolve", ?id, hit=matches!(result, Lookup::Local(_)), elapsed_us = started.elapsed().as_micros());
                 result
             },
         )?;
@@ -443,6 +445,7 @@ impl<T: Copy + PartialEq> Coordinator<T> {
                 job.work = Work::Lookup {
                     selection,
                     from_icon: anchor.is_some(),
+                    submitted: Instant::now(),
                 };
                 if self.jobs.force_send(job).is_ok() {
                     return Some(Delivery::Querying(id, anchor));
@@ -457,7 +460,10 @@ impl<T: Copy + PartialEq> Coordinator<T> {
                 self.apply(Input::Close);
                 return None;
             }
-            (Work::Lookup { .. }, Ok(Output::Result(value, access))) => {
+            (Work::Lookup { submitted, .. }, Ok(Output::Result(value, access))) => {
+                // 含入队、工作线程和界面收取时间。取词及后续联网均在区间外。
+                tracing::debug!(target: "glosel_perf", stage = "lookup_return", ?id,
+                    hit=matches!(value, Lookup::Local(_)), elapsed_us=submitted.elapsed().as_micros());
                 self.ticket = None;
                 return Some(Delivery::Finished(id, at, access, Ok(value)));
             }
@@ -615,6 +621,7 @@ mod tests {
             let Work::Lookup {
                 selection,
                 from_icon: false,
+                ..
             } = rx.try_recv().unwrap().work
             else {
                 panic!()

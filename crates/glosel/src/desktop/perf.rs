@@ -62,6 +62,7 @@ struct Query {
     id: RequestId,
     start: Instant,
     first: bool,
+    body_pending: bool,
     chunk: bool,
     end: Option<Instant>,
 }
@@ -74,51 +75,56 @@ impl Timeline {
             .filter(|q| q.id == id && !q.chunk && q.end.is_none())
         {
             q.chunk = true;
-            tracing::debug!(target:"glosel_perf",stage="first_chunk",elapsed_us=q.start.elapsed().as_micros());
+            tracing::debug!(target:"glosel_perf",stage="first_chunk",?id,elapsed_us=q.start.elapsed().as_micros());
         }
     }
 
     pub fn start<T>(&mut self, action: &Action<T>) {
-        self.0 = match *action {
-            Action::Demo(id) => Some(Query {
-                id,
-                start: Instant::now(),
-                first: true,
-                chunk: false,
-                end: None,
-            }),
-            Action::Query(id, _, start) | Action::Verify(id, start) => Some(Query {
-                id,
-                start,
-                first: true,
-                chunk: false,
-                end: None,
-            }),
+        let (id, start, via) = match *action {
+            Action::Demo(id) => (id, Instant::now(), "demo"),
+            Action::Query(id, _, start) => (id, start, "hotkey"),
+            Action::Verify(id, start) => (id, start, "icon"),
             Action::Ignore => return,
-            _ => None,
+            _ => {
+                self.0 = None;
+                return;
+            }
         };
+        tracing::debug!(target:"glosel_perf", stage="query_start", ?id, via, elapsed_us=start.elapsed().as_micros());
+        self.0 = Some(Query {
+            id,
+            start,
+            first: true,
+            body_pending: true,
+            chunk: false,
+            end: None,
+        });
     }
 
-    pub fn end(&mut self, id: RequestId) {
+    pub fn end(&mut self, id: RequestId, ok: bool) {
         if let Some(q) = self.0.as_mut().filter(|q| q.id == id && q.end.is_none()) {
             let now = Instant::now();
             q.end = Some(now);
-            tracing::debug!(target: "glosel_perf", stage = "terminal", elapsed_us = now.duration_since(q.start).as_micros());
+            tracing::debug!(target: "glosel_perf", stage = "terminal", ?id, ok, elapsed_us = now.duration_since(q.start).as_micros());
         }
     }
 
     // 仅在界面确认请求和正文版本仍然有效后调用。首轮排版也可能已是终态。
-    pub fn layout(&mut self, id: RequestId) {
+    pub fn layout(&mut self, id: RequestId, has_body: bool) {
         let Some(q) = self.0.as_mut().filter(|q| q.id == id) else {
             return;
         };
         let now = Instant::now();
         if q.first {
             q.first = false;
-            tracing::debug!(target: "glosel_perf", stage = "first_layout", elapsed_us = now.duration_since(q.start).as_micros());
+            tracing::debug!(target: "glosel_perf", stage = "first_layout", ?id, elapsed_us = now.duration_since(q.start).as_micros());
+        }
+        if has_body && q.body_pending {
+            q.body_pending = false;
+            tracing::debug!(target: "glosel_perf", stage = "first_body_layout", ?id, elapsed_us = now.duration_since(q.start).as_micros());
         }
         if let Some(end) = q.end {
-            tracing::debug!(target: "glosel_perf", stage = "result_layout", elapsed_us = now.duration_since(end).as_micros());
+            tracing::debug!(target: "glosel_perf", stage = "result_layout", ?id, elapsed_us = now.duration_since(end).as_micros());
             self.0 = None;
         }
     }
@@ -173,19 +179,26 @@ mod tests {
         let id = session.begin();
         timeline.start(&Action::Query(old, (), Instant::now()));
         timeline.start(&Action::<()>::Verify(id, Instant::now()));
-        timeline.end(old);
-        timeline.layout(old);
+        timeline.end(old, true);
+        timeline.layout(old, true);
         assert!(
             timeline
                 .0
                 .as_ref()
                 .is_some_and(|q| q.first && q.end.is_none())
         );
-        timeline.layout(id);
-        assert!(timeline.0.as_ref().is_some_and(|q| !q.first));
-        timeline.end(id);
-        timeline.layout(id);
-        timeline.layout(id);
+        timeline.layout(id, false);
+        assert!(
+            timeline
+                .0
+                .as_ref()
+                .is_some_and(|q| !q.first && q.body_pending)
+        );
+        timeline.layout(id, true);
+        assert!(timeline.0.as_ref().is_some_and(|q| !q.body_pending));
+        timeline.end(id, true);
+        timeline.layout(id, true);
+        timeline.layout(id, true);
         assert!(timeline.0.is_none());
         timeline.start(&Action::Query(session.begin(), (), Instant::now()));
         timeline.start(&Action::<()>::Clear);

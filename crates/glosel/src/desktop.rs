@@ -581,7 +581,7 @@ fn start_session(
                                 icon.hide(cx);
                                 flow.apply(Input::Close);
                             } else {
-                                tracing::debug!(target: "glosel_perf", stage = "icon", elapsed_us = (due.elapsed() + glosel_core::interaction::ICON_DELAY).as_micros());
+                                tracing::debug!(target: "glosel_perf", stage = "icon", ?id, elapsed_us = (due.elapsed() + glosel_core::interaction::ICON_DELAY).as_micros());
                             }
                         } else if let Some(id) = flow.expire(Instant::now()) {
                             flow.session.submit_local(id, Update::End(Err(Failure::Timeout)), &events);
@@ -627,7 +627,7 @@ fn start_session(
                             _ => None,
                         };
                         if matches!(update,Update::Chunk(_)) {timeline.chunk(id);}
-                        if end.is_some() { timeline.end(id); }
+                        if let Some(result) = end { timeline.end(id, result.is_ok()); }
                         if let Some(result) = end
                             && let Some((lang, start)) = sample_start.take()
                         {
@@ -659,9 +659,11 @@ fn start_session(
                         // 成功结束后会话已经封存，但窗口仍可见。以可见编号和正文版本为准。
                         if flow.popup_id() != Some(size.id) { continue; }
                         if profiling && let Some(shown) = &popup
-                            && shown.window.read_with(cx, |view, _| view.accepts(size)).unwrap_or(false)
+                            && let Ok(Some(body)) = shown.window.read_with(cx, |view, _| {
+                                view.accepts(size).then(|| view.has_result_body())
+                            })
                         {
-                            timeline.layout(size.id);
+                            timeline.layout(size.id, body);
                         }
                         if let Some(shown) = &mut popup
                             && let Err(error) = shown.resize(cx, size)

@@ -145,6 +145,7 @@ $required = [ordered]@{
     '等长损坏与更新恢复' = 'desktop::dictionary_update::tests::c09_same_size_damage_stops_routing_until_a_valid_update'
     '网页限流停止样例' = 'desktop::loopback::c10_web_limit_stops_before_second_public_sample'
     '改选与销毁撤销朗读' = 'popup::speech::tests::c11_selection_change_and_popup_drop_cancel_inflight_speech'
+    '正文排版排除提示' = 'popup::tests::c12_body_layout_excludes_prompts_errors_and_cleared_chunks'
 }
 
 # 每个 B 编号至少关联一个真实通过的测试。仅代表可离线验证的部分。

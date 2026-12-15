@@ -100,6 +100,27 @@ impl Popup {
 }
 
 #[test]
+fn c12_body_layout_excludes_prompts_errors_and_cleared_chunks() {
+    let mut view = Popup::default();
+    view.reset(Some(Session::default().begin()), WEB);
+    assert!(!view.has_result_body());
+    view.apply(Update::Reset);
+    view.apply(Update::Chunk("  ".into()));
+    assert!(!view.has_result_body());
+    view.apply(Update::Chunk("译文".into()));
+    assert!(view.has_result_body());
+    view.apply(Update::Reset);
+    assert!(!view.has_result_body());
+    view.apply(Update::End(Err(Failure::Interrupted)));
+    assert!(!view.has_result_body());
+    view.apply(Update::Dictionary(super::sample_entry("双语的")));
+    view.apply(Update::End(Ok(())));
+    assert!(view.has_result_body());
+    view.apply(Update::EmptySelection);
+    assert!(!view.has_result_body());
+}
+
+#[test]
 fn layout_replaces_only_the_viewport_and_does_not_accumulate_height() {
     let id = Session::default().begin();
     for (window, viewport) in [(112., 31.), (157., 76.), (420., 339.)] {

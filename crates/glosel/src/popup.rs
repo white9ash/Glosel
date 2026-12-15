@@ -348,6 +348,12 @@ impl Popup {
         }
     }
 
+    // 仅识别已有词条或译文的排版，排除加载、空选区和失败提示。
+    pub(super) fn has_result_body(&self) -> bool {
+        matches!(self.mode, DisplayMode::Querying(_) | DisplayMode::Ready(_))
+            && !self.text.trim().is_empty()
+    }
+
     fn can_copy(&self) -> bool {
         matches!(self.mode, DisplayMode::Ready(_))
     }
