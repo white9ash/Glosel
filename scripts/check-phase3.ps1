@@ -28,12 +28,21 @@ if (($preopened | Where-Object Group -eq 'startup PreopenUs').MedianUs -ne 43101
     ($preopened | Where-Object Group -eq 'icon').Samples -ne 40) {
     throw 'C12 预开复测归档不符'
 }
+$stream = & "$PSScriptRoot/summarize-latency.ps1" -Stream
+if ($stream.Count -ne 16 -or
+    ($stream | Where-Object Group -eq 'builtin FirstChunkUs').MedianUs -ne 128725 -or
+    ($stream | Where-Object Group -eq 'http BodyLayoutUs').MedianUs -ne 130561.5 -or
+    ($stream | Where-Object Group -eq 'builtin ChunkToBodyUs').P95Us -ne 6822 -or
+    ($stream | Where-Object Group -eq 'http FinalLayoutUs').P95Us -ne 397580) {
+    throw 'C12 流式分组复算不符'
+}
 $dir = Join-Path $PSScriptRoot ("../target/check-phase3-" + [guid]::NewGuid().ToString('N'))
 $null = New-Item -ItemType Directory -Path $dir
 $csv = Join-Path $dir 'samples.csv'
 $timing = Join-Path $dir 'timing.csv'
 $envFile = Join-Path $dir 'environment.json'
 $log = Join-Path $dir 'events.log'
+$streamFile = Join-Path $dir 'stream.csv'
 function Invoke-GloselReplay([string]$reject = '') {
     $series | Export-Csv -LiteralPath $csv -NoTypeInformation
     $info | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $envFile
@@ -57,6 +66,15 @@ function New-GloselSamples([string]$stage, [int]$count) {
     }
 }
 try {
+    $invalid = @(Import-Csv -LiteralPath "$PSScriptRoot/../docs/phase-3-latency/stream.csv")
+    $invalid[0].BodyLayoutUs = $invalid[0].TerminalUs
+    $invalid | Export-Csv -LiteralPath $streamFile -NoTypeInformation
+    try {
+        $null = & "$PSScriptRoot/summarize-latency.ps1" -Directory $dir -Stream
+        throw '错误接受了终态才排版正文的流式请求'
+    } catch {
+        if ($_.Exception.Message -notmatch '缺少有效的流式排版时序') { throw }
+    }
     $info = Get-Content -Raw -LiteralPath (Join-Path $archive 'environment.json') | ConvertFrom-Json
     $info.Scenario = 'Idle'
     $info.DictionarySha256 = '0'*64
@@ -132,9 +150,9 @@ try {
     if ($long.Groups.Count -ne 3 -or $long.Groups[-1].DurationSeconds -ne 60) { throw 'C14 时长复算异常' }
     $batches[1].Hits = 9
     Invoke-GloselReplay '长期操作数量不符'
-    Write-Output 'C12 探针、双入口与 C13、C14 合成归档复算通过'
+    Write-Output 'C12 探针、双入口、流式与 C13、C14 合成归档复算通过'
 } finally {
-    foreach ($path in $csv,$timing,$envFile,$log) {
+    foreach ($path in $csv,$timing,$envFile,$log,$streamFile) {
         if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path }
     }
     [IO.Directory]::Delete($dir)
