@@ -171,6 +171,10 @@ pub(super) fn worker(
     serve(incoming, results, warn_clipboard, |job| {
         let start = Instant::now();
         let target = job.target;
+        if matches!(job.work, Work::Verify) && !target.wait_for_focus(|| job.live()) {
+            tracing::debug!(target:"glosel_perf",stage="verify_focus_lost");
+            return Err(SelectionError::Changed);
+        }
         let identity = if plan.configured() {
             Some(target.app_path().ok_or(SelectionError::Denied)?)
         } else {

@@ -459,10 +459,11 @@ fn start_session(
                             }
                             Ok(Command::LongDemo) => continue,
                             Ok(Command::IconForeground(window)) => {
-                                if flow.resume_verify(|target| target.resumed(window)) {
+                                if flow.resume_verify(|target| target.matches_window(window)) {
                                     tracing::debug!(target:"glosel_perf",stage="verify_resume");
                                     continue;
                                 }
+                                tracing::debug!(target:"glosel_perf",stage="verify_switch");
                                 Input::Switch
                             }
                             Ok(Command::Input(input)) => input,

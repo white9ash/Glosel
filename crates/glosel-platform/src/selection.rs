@@ -366,9 +366,44 @@ impl Foreground {
         self.active != 0 && self.process != 0 && self == Self::capture()
     }
 
-    /// 前台事件必须来自触发窗口，且当前进程和焦点仍须完全一致。
-    pub fn resumed(self, window: isize) -> bool {
-        self.active == window && self.is_current()
+    /// 仅比对前台事件来源。后台必须另行核实实时进程、窗口和焦点。
+    pub fn matches_window(self, window: isize) -> bool {
+        self.active != 0 && self.active == window
+    }
+
+    /// 仅供后台复核使用。前台事件可能早于焦点恢复，最多等四次，每次 5 毫秒。
+    pub fn wait_for_focus(self, live: impl Fn() -> bool) -> bool {
+        self.check_focus(live, Self::capture, || {
+            std::thread::sleep(std::time::Duration::from_millis(5))
+        })
+    }
+
+    fn check_focus(
+        self,
+        live: impl Fn() -> bool,
+        mut capture: impl FnMut() -> Self,
+        mut pause: impl FnMut(),
+    ) -> bool {
+        for attempt in 0..=4 {
+            if !live() || self.process == 0 || self.active == 0 || self.focus == 0 {
+                break;
+            }
+            let now = capture();
+            if now == self {
+                return true;
+            }
+            // 一旦出现其他窗口、进程或有焦点的其他控件，立即失效，不等待用户再切回来。
+            if now.active != self.active
+                || now.process != self.process
+                || now.focus != 0
+                || attempt == 4
+            {
+                break;
+            }
+            tracing::debug!(target:"glosel_perf",stage="focus_pending");
+            pause();
+        }
+        false
     }
 
     /// 从后台 MTA 线程读取选区。失败时不读取剪贴板。
@@ -587,6 +622,45 @@ impl Foreground {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn focus_wait_only_retries_an_unfocused_original_window() {
+        let original = Foreground {
+            active: 7,
+            focus: 9,
+            process: 11,
+        };
+        let pending = Foreground {
+            focus: 0,
+            ..original
+        };
+        assert!(!original.matches_window(8));
+        assert!(original.matches_window(7));
+        let mut frames = [pending, pending, original].into_iter();
+        assert!(original.check_focus(|| true, || frames.next().unwrap(), || {}));
+        for changed in [
+            Foreground {
+                active: 8,
+                ..pending
+            },
+            Foreground {
+                process: 12,
+                ..pending
+            },
+            Foreground {
+                focus: 10,
+                ..original
+            },
+        ] {
+            assert!(!original.check_focus(|| true, || changed, || panic!()));
+        }
+        let mut pauses = 0;
+        assert!(!original.check_focus(|| true, || pending, || pauses += 1));
+        assert_eq!(pauses, 4);
+        assert!(!original.check_focus(|| false, || panic!(), || panic!()));
+        let live = std::cell::Cell::new(true);
+        assert!(!original.check_focus(|| live.get(), || pending, || live.set(false)));
+    }
 
     #[test]
     fn zero_pdf_ranges_cannot_attest_to_the_copied_selection() {
