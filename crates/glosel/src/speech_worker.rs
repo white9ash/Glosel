@@ -4,7 +4,7 @@ use glosel_core::{
     Session,
     speech::{Access, Action, Language, Request},
 };
-use glosel_platform::speech::{AudioCache, SpeechError, play};
+use glosel_platform::speech::{SpeechError, SpeechSession};
 use std::{
     io::{self, IsTerminal, Read, Write},
     os::windows::process::CommandExt,
@@ -102,10 +102,10 @@ pub(crate) fn run() -> io::Result<()> {
                 }
             }
         })?;
-    let mut cache = AudioCache::default();
+    let mut speech = SpeechSession::default();
     let mut out = io::stdout().lock();
     while let Ok(request) = rx.recv_blocking() {
-        let result = play(&mut cache, &request, || rx.is_closed());
+        let result = speech.play(&request, || rx.is_closed());
         out.write_all(&[encode(result)])?;
         out.flush()?;
     }

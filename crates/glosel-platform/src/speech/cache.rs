@@ -69,9 +69,9 @@ impl Audio {
     }
 }
 
-/// 每个 Windows 系统播放线程独享的内存缓存。无磁盘或网络路径。
+/// 每个语音会话独享的内存缓存。无磁盘或网络路径。
 #[derive(Default)]
-pub struct AudioCache {
+pub(super) struct AudioCache {
     entries: VecDeque<(Key, Audio)>,
     used: usize,
 }
@@ -147,6 +147,22 @@ mod tests {
         assert_eq!(cache.used, 0);
         assert!(cache.take(&key(1)).is_none());
     }
+    #[test]
+    fn b09_text_limit_counts_utf8_bytes_and_rejected_audio_preserves_other_entries() {
+        let mut cache = AudioCache::default();
+        let entry = |text: String| Key { text, ..key(0) };
+        let limit = "📖".repeat(1024);
+        let over = format!("{limit}a");
+        cache.finish(entry(limit.clone()), audio(MAX_BYTES), true);
+        cache.finish(entry(over.clone()), audio(100), true);
+        cache.finish(key(2), None, true);
+        cache.finish(key(3), audio(128), false);
+        assert_eq!(cache.used, MAX_BYTES);
+        assert!(cache.take(&entry(over)).is_none());
+        assert!(cache.take(&entry(limit)).is_some());
+        assert_eq!(cache.used, 0);
+    }
+
     #[test]
     fn cache_limits_count_and_bytes_and_refreshes_recency() {
         let mut cache = AudioCache::default();

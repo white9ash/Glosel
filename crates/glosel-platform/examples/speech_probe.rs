@@ -2,7 +2,7 @@
 #[cfg(windows)]
 fn measure_playback() -> Result<(), glosel_platform::speech::SpeechError> {
     use glosel_core::speech::{Access, Action, Language, Request};
-    use glosel_platform::speech::{AudioCache, SpeechError, check_synthesis, play};
+    use glosel_platform::speech::{SpeechError, SpeechSession};
     use std::{
         thread::sleep,
         time::{Duration, Instant},
@@ -16,7 +16,9 @@ fn measure_playback() -> Result<(), glosel_platform::speech::SpeechError> {
     };
     idle("baseline", 15);
     println!("stage=synthesis");
-    let (bytes, hit) = check_synthesis(&language, sample)?;
+    let mut speech = SpeechSession::default();
+    let (bytes, hit) = speech.check_synthesis(Action::Read, &language, sample)?;
+    speech.clear_cache();
     println!("bytes={bytes} cache_hit={hit}");
     idle("synth_idle", 20);
     let request = Request {
@@ -26,24 +28,22 @@ fn measure_playback() -> Result<(), glosel_platform::speech::SpeechError> {
         action: Action::Read,
         access: Access::LocalOnly,
     };
-    let mut cache = AudioCache::default();
     println!("stage=playback");
     for _ in 0..3 {
         let start = Instant::now();
-        play(&mut cache, &request, || false)?;
+        speech.play(&request, || false)?;
         println!("play_ms={}", start.elapsed().as_millis());
     }
     idle("play_idle", 70);
     println!("stage=cancel");
     let start = Instant::now();
-    if play(&mut cache, &request, || {
-        start.elapsed() >= Duration::from_millis(750)
-    }) != Err(SpeechError::Cancelled)
+    if speech.play(&request, || start.elapsed() >= Duration::from_millis(750))
+        != Err(SpeechError::Cancelled)
     {
         return Err(SpeechError::Unavailable);
     }
     println!("cancel_ms={}", start.elapsed().as_millis());
-    drop(cache);
+    speech.clear_cache();
     idle("cancel_idle", 20);
     Ok(())
 }
@@ -57,21 +57,30 @@ fn main() -> windows::core::Result<()> {
         });
     }
     if std::env::args().nth(1).as_deref() == Some("--runtime") {
-        use glosel_core::speech::Language;
-        use glosel_platform::speech::{SpeechError, check_synthesis};
-        for (tag, sample) in [
-            ("en-GB", "bilingual"),
-            ("en-US", "bilingual"),
-            ("zh-CN", "按自己的节奏阅读。"),
+        use glosel_core::speech::{Action, Language};
+        use glosel_platform::speech::{SpeechError, SpeechSession};
+        let mut speech = SpeechSession::default();
+        for (case, action, tag, sample) in [
+            ("word", Action::British, "en", "bilingual"),
+            ("word", Action::American, "en", "bilingual"),
+            ("phrase", Action::Read, "en", "take into account"),
+            ("sentence", Action::Read, "en", "It works."),
+            ("sentence", Action::Read, "zh-CN", "按自己的节奏阅读。"),
         ] {
             let Some(language) = Language::parse(tag) else {
                 return Err(windows::core::Error::from(
                     windows::Win32::Foundation::E_INVALIDARG,
                 ));
             };
-            match check_synthesis(&language, sample) {
-                Ok((bytes, hit)) => println!("locale={tag} bytes={bytes} cache_hit={hit}"),
-                Err(SpeechError::MissingVoice) => println!("locale={tag} unavailable"),
+            match speech.check_synthesis(action, &language, sample) {
+                Ok((bytes, hit)) => {
+                    println!(
+                        "case={case} action={action:?} locale={tag} bytes={bytes} cache_hit={hit}"
+                    )
+                }
+                Err(SpeechError::MissingVoice) => {
+                    println!("case={case} action={action:?} locale={tag} unavailable")
+                }
                 Err(reason) => {
                     return Err(windows::core::Error::new(
                         windows::Win32::Foundation::E_FAIL,

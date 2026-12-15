@@ -1,7 +1,6 @@
 //! Windows 系统语音。仅在后台线程按需枚举音色、合成和播放，不访问在线服务。
 mod cache;
-pub use cache::AudioCache;
-use cache::{Audio, Key};
+use cache::{Audio, AudioCache, Key};
 use glosel_core::speech::{Action, Language, Request};
 use std::{
     sync::mpsc,
@@ -46,12 +45,20 @@ impl From<windows::core::Error> for SpeechError {
     }
 }
 
-struct Apartment;
+// WinRT 必须在原线程配对退出，不能把已经初始化的会话传给其他线程。
+struct Apartment(std::marker::PhantomData<std::rc::Rc<()>>);
 impl Drop for Apartment {
     fn drop(&mut self) {
-        // SAFETY: 仅在 with_stream 的当前线程成功初始化后创建，所有 WinRT 局部对象先释放。
+        // SAFETY: 仅在当前线程成功初始化后创建。守卫不能跨线程，流和播放器已先释放。
         unsafe { RoUninitialize() }
     }
+}
+
+/// 一个语音工作线程持有一个会话。首次有效请求时初始化，在线程退出前释放。
+#[derive(Default)]
+pub struct SpeechSession {
+    cache: AudioCache,
+    apartment: Option<Apartment>,
 }
 
 fn matches_voice(action: Action, lang: &Language, installed: &str) -> bool {
@@ -81,123 +88,131 @@ fn select_voice(action: Action, lang: &Language) -> Result<VoiceInformation, Spe
     Err(SpeechError::MissingVoice)
 }
 
-fn with_stream<T>(
-    cache: &mut AudioCache,
-    action: Action,
-    language: &Language,
-    text: &str,
-    cancelled: &impl Fn() -> bool,
-    consume: impl FnOnce(&IRandomAccessStream, &str, bool) -> Result<T, SpeechError>,
-) -> Result<T, SpeechError> {
-    if cancelled() {
-        return Err(SpeechError::Cancelled);
-    }
-    // SAFETY: 后台调用线程进入多线程单元，初始化失败立即返回，成功由下方守卫配对退出。
-    unsafe { RoInitialize(RO_INIT_MULTITHREADED)? };
-    let _apartment = Apartment;
-    let voice = select_voice(action, language)?;
-    let key = Key {
-        text: text.to_owned(),
-        language: language.clone(),
-        action,
-        voice: voice.Id()?.to_string(),
-    };
-    if let Some(audio) = cache.take(&key)
-        && let Ok(stream) = audio.open()
-    {
+impl SpeechSession {
+    fn with_stream<T>(
+        &mut self,
+        action: Action,
+        language: &Language,
+        text: &str,
+        cancelled: &impl Fn() -> bool,
+        consume: impl FnOnce(&IRandomAccessStream, &str, bool) -> Result<T, SpeechError>,
+    ) -> Result<T, SpeechError> {
         if cancelled() {
             return Err(SpeechError::Cancelled);
         }
-        let result = consume(&stream, &audio.content_type, true);
-        let _ = stream.Close();
-        cache.finish(key, Some(audio), result.is_ok() && !cancelled());
-        return result;
-    }
-    let synth = SpeechSynthesizer::new()?;
-    synth.SetVoice(&voice)?;
-    let op = synth.SynthesizeTextToStreamAsync(&HSTRING::from(text))?;
-    let start = Instant::now();
-    while op.Status()? == AsyncStatus::Started {
-        if cancelled() || start.elapsed() >= Duration::from_secs(15) {
-            let _ = op.Cancel();
-            return Err(if cancelled() {
-                SpeechError::Cancelled
-            } else {
-                SpeechError::Timeout
-            });
+        // 跨请求保留同一多线程单元。缺音色及缓存命中也不能在两次调用之间反初始化。
+        if self.apartment.is_none() {
+            // SAFETY: 当前语音线程只在成功时保存守卫，失败时不调用 RoUninitialize。
+            unsafe { RoInitialize(RO_INIT_MULTITHREADED)? };
+            self.apartment = Some(Apartment(std::marker::PhantomData));
         }
-        thread::sleep(STEP);
-    }
-    let stream = op.GetResults()?;
-    let result = if cancelled() {
-        Err(SpeechError::Cancelled)
-    } else if stream.Size()? <= 44 {
-        Err(SpeechError::Unavailable)
-    } else {
-        let content = stream.ContentType()?.to_string();
-        let input: IRandomAccessStream = stream.cast()?;
-        let audio = Audio::capture(&input, content.clone());
-        input.Seek(0)?;
+        let cache = &mut self.cache;
+        let voice = select_voice(action, language)?;
+        let key = Key {
+            text: text.to_owned(),
+            language: language.clone(),
+            action,
+            voice: voice.Id()?.to_string(),
+        };
+        if let Some(audio) = cache.take(&key)
+            && let Ok(stream) = audio.open()
+        {
+            let result = if cancelled() {
+                Err(SpeechError::Cancelled)
+            } else {
+                consume(&stream, &audio.content_type, true)
+            };
+            let _ = stream.Close();
+            cache.finish(key, Some(audio), result.is_ok() && !cancelled());
+            return result;
+        }
+        let synth = SpeechSynthesizer::new()?;
+        synth.SetVoice(&voice)?;
+        let op = synth.SynthesizeTextToStreamAsync(&HSTRING::from(text))?;
+        let start = Instant::now();
+        while op.Status()? == AsyncStatus::Started {
+            if cancelled() || start.elapsed() >= Duration::from_secs(15) {
+                let _ = op.Cancel();
+                return Err(if cancelled() {
+                    SpeechError::Cancelled
+                } else {
+                    SpeechError::Timeout
+                });
+            }
+            thread::sleep(STEP);
+        }
+        let stream = op.GetResults()?;
         let result = if cancelled() {
             Err(SpeechError::Cancelled)
+        } else if stream.Size()? <= 44 {
+            Err(SpeechError::Unavailable)
         } else {
-            consume(&input, &content, false)
+            let content = stream.ContentType()?.to_string();
+            let input: IRandomAccessStream = stream.cast()?;
+            let audio = Audio::capture(&input, content.clone());
+            input.Seek(0)?;
+            let result = if cancelled() {
+                Err(SpeechError::Cancelled)
+            } else {
+                consume(&input, &content, false)
+            };
+            cache.finish(key, audio, result.is_ok() && !cancelled());
+            result
         };
-        cache.finish(key, audio, result.is_ok() && !cancelled());
+        let _ = stream.Close();
+        let _ = synth.Close();
         result
-    };
-    let _ = stream.Close();
-    let _ = synth.Close();
-    result
-}
+    }
 
-/// 以公开样例无声检查首次合成和缓存重放，返回字节数及是否复用缓存。
-pub fn check_synthesis(language: &Language, sample: &str) -> Result<(u64, bool), SpeechError> {
-    let mut cache = AudioCache::default();
-    let mut run = || {
-        with_stream(
-            &mut cache,
-            Action::Read,
-            language,
-            sample,
-            &|| false,
-            |s, content, hit| {
+    /// 以公开样例无声检查所选操作的合成和缓存重放，返回字节数及第二次是否命中缓存。
+    pub fn check_synthesis(
+        &mut self,
+        action: Action,
+        language: &Language,
+        sample: &str,
+    ) -> Result<(u64, bool), SpeechError> {
+        let mut run = || {
+            self.with_stream(action, language, sample, &|| false, |s, content, hit| {
                 let audio =
                     Audio::capture(s, content.to_owned()).ok_or(SpeechError::Unavailable)?;
                 Ok((audio, hit))
+            })
+        };
+        let (initial, _) = run()?;
+        let (second, hit) = run()?;
+        if initial != second {
+            return Err(SpeechError::Unavailable);
+        }
+        Ok((initial.bytes.len() as u64, hit))
+    }
+
+    /// 清空音频缓存，保留当前线程的 WinRT 初始化状态。
+    pub fn clear_cache(&mut self) {
+        self.cache = AudioCache::default();
+    }
+
+    /// 后台阻塞播放一次。调用方关闭结果或切换口音时需让取消条件保持为真。
+    pub fn play(
+        &mut self,
+        request: &Request,
+        cancelled: impl Fn() -> bool,
+    ) -> Result<(), SpeechError> {
+        self.with_stream(
+            request.action,
+            &request.language,
+            &request.original,
+            &cancelled,
+            |stream, content, _| {
+                let source = MediaSource::CreateFromStream(stream, &HSTRING::from(content))?;
+                let player = MediaPlayer::new()?;
+                let result = play_source(&player, &source, &cancelled);
+                let _ = player.Pause();
+                let _ = player.Close();
+                let _ = source.Close();
+                result
             },
         )
-    };
-    let (initial, _) = run()?;
-    let (second, hit) = run()?;
-    if initial != second {
-        return Err(SpeechError::Unavailable);
     }
-    Ok((initial.bytes.len() as u64, hit))
-}
-
-/// 后台阻塞播放一次。调用方关闭结果或切换口音时需让取消条件保持为真。
-pub fn play(
-    cache: &mut AudioCache,
-    request: &Request,
-    cancelled: impl Fn() -> bool,
-) -> Result<(), SpeechError> {
-    with_stream(
-        cache,
-        request.action,
-        &request.language,
-        &request.original,
-        &cancelled,
-        |stream, content, _| {
-            let source = MediaSource::CreateFromStream(stream, &HSTRING::from(content))?;
-            let player = MediaPlayer::new()?;
-            let result = play_source(&player, &source, &cancelled);
-            let _ = player.Pause();
-            let _ = player.Close();
-            let _ = source.Close();
-            result
-        },
-    )
 }
 
 fn play_source(
@@ -240,6 +255,49 @@ fn play_source(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "需要 Windows zh-CN 音色。连续枚举、合成和读取缓存，不播放或保存音频"]
+    fn b08_windows_session_recovers_and_reuses_complete_audio() {
+        let mut speech = SpeechSession::default();
+        let zh = Language::parse("zh-CN").unwrap();
+        let en = Language::parse("en").unwrap();
+        // qaa 为测试保留的语言标签，本机不应有该音色。缺音色后仍要能继续合成。
+        let absent = Language::parse("qaa").unwrap();
+        let sample = "按自己的节奏阅读。";
+        for _ in 0..3 {
+            assert_eq!(
+                speech.check_synthesis(Action::Read, &absent, sample),
+                Err(SpeechError::MissingVoice)
+            );
+            for action in [Action::British, Action::American] {
+                match speech.check_synthesis(action, &en, "bilingual") {
+                    Ok((n, hit)) => assert!(n > 44 && hit),
+                    Err(error) => assert_eq!(error, SpeechError::MissingVoice),
+                }
+            }
+            let (bytes, hit) = speech.check_synthesis(Action::Read, &zh, sample).unwrap();
+            assert!(bytes > 44 && hit);
+            let mut consume = |expected, result| {
+                speech.with_stream(Action::Read, &zh, sample, &|| false, |stream, _, cached| {
+                    assert_eq!(cached, expected);
+                    assert_eq!(stream.Position()?, 0);
+                    result
+                })
+            };
+            // 模拟播放端在命中后取消、重试后失败，两次都不能保留缓存。
+            for (cached, error) in [
+                (true, SpeechError::Cancelled),
+                (false, SpeechError::Unavailable),
+            ] {
+                assert_eq!(consume(cached, Err(error)), Err(error));
+            }
+            consume(false, Ok(())).unwrap();
+            consume(true, Ok(())).unwrap();
+            speech.clear_cache();
+        }
+    }
+
     #[test]
     fn match_the_requested_accent_or_original_language_only() {
         let en = Language::parse("en").unwrap();
@@ -263,8 +321,8 @@ mod tests {
 
     #[test]
     fn cancelled_jobs_never_enter_winrt() {
-        let result = with_stream(
-            &mut AudioCache::default(),
+        let mut session = SpeechSession::default();
+        let result = session.with_stream(
             Action::Read,
             &Language::parse("en").unwrap(),
             "It works.",
@@ -272,5 +330,6 @@ mod tests {
             |_, _, _| -> Result<(), SpeechError> { panic!("不应播放") },
         );
         assert_eq!(result, Err(SpeechError::Cancelled));
+        assert!(session.apartment.is_none());
     }
 }
