@@ -106,8 +106,20 @@ impl SpeechSession {
             unsafe { RoInitialize(RO_INIT_MULTITHREADED)? };
             self.apartment = Some(Apartment(std::marker::PhantomData));
         }
-        let cache = &mut self.cache;
         let voice = select_voice(action, language)?;
+        self.with_voice(&voice, action, language, text, cancelled, consume)
+    }
+
+    fn with_voice<T>(
+        &mut self,
+        voice: &VoiceInformation,
+        action: Action,
+        language: &Language,
+        text: &str,
+        cancelled: &impl Fn() -> bool,
+        consume: impl FnOnce(&IRandomAccessStream, &str, bool) -> Result<T, SpeechError>,
+    ) -> Result<T, SpeechError> {
+        let cache = &mut self.cache;
         let key = Key {
             text: text.to_owned(),
             language: language.clone(),
@@ -127,7 +139,7 @@ impl SpeechSession {
             return result;
         }
         let synth = SpeechSynthesizer::new()?;
-        synth.SetVoice(&voice)?;
+        synth.SetVoice(voice)?;
         let op = synth.SynthesizeTextToStreamAsync(&HSTRING::from(text))?;
         let start = Instant::now();
         while op.Status()? == AsyncStatus::Started {
@@ -296,6 +308,47 @@ mod tests {
             consume(true, Ok(())).unwrap();
             speech.clear_cache();
         }
+        verify_voice_isolation(&mut speech, &zh, sample).unwrap();
+    }
+
+    // 在同一 WinRT 会话内直接选择已安装音色，不修改系统默认项。最多取三个，避免触发容量淘汰。
+    fn verify_voice_isolation(
+        speech: &mut SpeechSession,
+        language: &Language,
+        sample: &str,
+    ) -> Result<(), SpeechError> {
+        let voices = SpeechSynthesizer::AllVoices()?;
+        let mut saved = Vec::new();
+        let mut capture = |voice: &VoiceInformation, expected_hit| {
+            speech.with_voice(
+                voice,
+                Action::Read,
+                language,
+                sample,
+                &|| false,
+                |stream, content, hit| {
+                    assert_eq!(hit, expected_hit);
+                    assert_eq!(stream.Position()?, 0);
+                    Audio::capture(stream, content.to_owned()).ok_or(SpeechError::Unavailable)
+                },
+            )
+        };
+        for index in 0..voices.Size()? {
+            let voice = voices.GetAt(index)?;
+            if matches_voice(Action::Read, language, &voice.Language()?.to_string()) {
+                let audio = capture(&voice, false)?;
+                println!("voice={} bytes={}", voice.DisplayName()?, audio.bytes.len());
+                saved.push((voice, audio));
+                if saved.len() == 3 {
+                    break;
+                }
+            }
+        }
+        assert!(!saved.is_empty());
+        for (voice, audio) in saved.into_iter().rev() {
+            assert!(capture(&voice, true)? == audio);
+        }
+        Ok(())
     }
 
     #[test]
