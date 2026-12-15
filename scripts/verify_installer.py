@@ -7,7 +7,7 @@ import subprocess
 import time
 import winreg
 
-from windows_package import digest, make_dictionary, require, snapshot
+from windows_package import WindowsRelease, digest, make_dictionary, require, snapshot, verify_updates
 
 
 @contextmanager
@@ -28,7 +28,7 @@ def registry(test_id: str):
             winreg.DeleteKey(root, path)
 
 
-def verify(setup: Path, exe: bytes, test_id: str) -> None:
+def verify(setup: Path, exe: bytes, test_id: str, release: WindowsRelease) -> None:
     work = setup.parent
     root = work / "验收 目录"
     home = root / "Programs" / "Glosel"
@@ -96,7 +96,9 @@ def verify(setup: Path, exe: bytes, test_id: str) -> None:
                 require(winreg.QueryValueEx(arp, name)[0] == value, "登记不符 " + name)
         run(app, "--check-config", expected=1)
         run(app, "--init-config")
-        require(b"portable=false" in run(app, "--check-config"), "读取了其他配置")
+        source = work / "source"
+        make_dictionary(source)
+        verify_updates(app, profile, source, release, portable=False)
         (work / "words.csv").write_text(
             "version,kind,original,definition,source,created_at_ms\n1,word,run,跑,user,42\n",
             encoding="utf-8")

@@ -7,7 +7,7 @@ use tokio::{
     net::TcpListener,
 };
 
-fn package(dir: &Path, version: u64) -> Release {
+pub(in crate::desktop) fn package(dir: &Path, version: u64) -> Release {
     let path = dir.join("ecdict-p03.sqlite");
     let db = Connection::open(&path).unwrap();
     db.execute_batch("CREATE TABLE IF NOT EXISTS entries(word TEXT PRIMARY KEY COLLATE NOCASE, translation TEXT);

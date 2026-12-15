@@ -13,7 +13,7 @@ import zipfile
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from windows_package import (
     DIST, MANUAL, ROOT, add_upgrade_options, build, digest, make_dictionary,
-    move_after_exit, previous_binary, require, snapshot,
+    WindowsRelease, move_after_exit, previous_binary, require, snapshot, verify_updates,
 )
 
 
@@ -37,7 +37,7 @@ def package(archive: Path, exe: bytes) -> None:
             require(zipped.read(name) == data, f"ZIP 内容或校验不符 {name}")
 
 
-def verify(archive: Path, work: Path) -> None:
+def verify(archive: Path, work: Path, release: WindowsRelease) -> None:
     # 只运行本轮已逐项核对的归档。工作目录与两份数据目录互不重叠。
     cwd = work / "运行 目录"
     cwd.mkdir()
@@ -76,7 +76,7 @@ def verify(archive: Path, work: Path) -> None:
     manual_data = (source / MANUAL).read_bytes()
     (folder / MANUAL).write_bytes(manual_data)
     run("--check-dictionary")
-    run("--update-dictionary", str(source))
+    verify_updates(folder / "glosel.exe", appdata, source, release, portable=True)
     # 移走手动库，保证托管库能单独重开，再放回以核对覆盖后的保留情况。
     manual = (folder / MANUAL).rename(work / MANUAL)
     run("--check-dictionary")
@@ -126,7 +126,7 @@ def main() -> None:
     with tempfile.TemporaryDirectory(prefix="c18-", dir=DIST) as temp:
         archive = Path(temp) / name
         package(archive, exe)
-        verify(archive, Path(temp))
+        verify(archive, Path(temp), release)
         if previous is not None:
             from verify_portable_upgrade import verify_upgrade
 

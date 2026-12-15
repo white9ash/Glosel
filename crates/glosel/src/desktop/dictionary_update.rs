@@ -162,4 +162,4 @@ async fn install(dir: &Path, source: &PackageSource, release: &Release) -> Resul
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

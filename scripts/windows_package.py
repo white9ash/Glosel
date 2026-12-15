@@ -94,6 +94,32 @@ class WindowsRelease:
         return f"Glosel-{self.tag}-windows-x86_64-{kind}{suffix}.{ext}"
 
 
+def verify_updates(app: Path, profile: Path, source: Path, release: WindowsRelease,
+                   *, portable: bool) -> None:
+    """C22 只在隔离副本中运行，确认实际分发程序的版本和词库操作不触发应用检查。"""
+    env = dict(os.environ, APPDATA=str(profile), GLOSEL_PERF="1")
+
+    def run(*args: str) -> bytes:
+        result = subprocess.run([app, *args], cwd=source.parent, env=env,
+                                capture_output=True, timeout=30, check=True)
+        output = result.stdout + result.stderr
+        require(b"update_request" not in output, f"{args[0]} 意外检查应用更新")
+        return output
+
+    version = f"Glosel {release.version}"
+    require(run("--version").strip() == version.encode("ascii"), "程序版本与包名不一致")
+    require(f"portable={str(portable).lower()}".encode() in run("--check-config"),
+            "未使用预期的数据目录")
+    run("--check-dictionary-update", str(source))
+    run("--update-dictionary", str(source))
+    run("--check-dictionary")
+    # 同一日志通道必须收到实测样本，避免未开启计时时将空日志误记为零次。
+    samples = run("--measure-dictionary").count(b"dictionary_sample")
+    require(samples == 130, "未采集到完整的本地查询样本")
+    print(f"C22 {version} portable={portable} 本地查询 {samples} 次，应用更新请求 0 次",
+          flush=True)
+
+
 def release_info(metadata: dict, tag: str | None) -> WindowsRelease:
     members = [p for p in metadata["packages"] if p["id"] in metadata["workspace_members"]]
     versions = {p["version"] for p in members}

@@ -13,11 +13,10 @@ fn probe(
     listener: &TcpListener,
     deadline: Duration,
 ) -> tokio::task::JoinHandle<Result<Update, CheckError>> {
-    let url = format!(
-        "http://{}/repos/white9ash/Glosel/releases/latest",
-        listener.local_addr().unwrap()
-    );
-    tokio::spawn(fetch(Client::builder().no_proxy(), url, deadline))
+    tokio::spawn(check_loopback(
+        listener.local_addr().unwrap().port(),
+        deadline,
+    ))
 }
 
 async fn receive(listener: &TcpListener) -> TcpStream {

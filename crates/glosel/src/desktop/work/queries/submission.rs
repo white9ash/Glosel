@@ -57,6 +57,48 @@ async fn elapse(seconds: u64) {
 }
 
 #[tokio::test]
+async fn c22_translation_and_update_requests_do_not_trigger_each_other() {
+    use Expected::*;
+    let logs = TestLog::default();
+    let writer = logs.clone();
+    let subscriber = crate::subscriber_with_writer(true, move || writer.clone());
+    let _guard = tracing::subscriber::set_default(subscriber);
+    let requests = || {
+        String::from_utf8(logs.0.lock().unwrap().clone())
+            .unwrap()
+            .matches("update_request")
+            .count()
+    };
+    let servers = Endpoints::bind().await;
+    let plan = plan("google-web");
+    let resolve = query::resolver(&plan, || Ok(None));
+    let mut q = Queries::new(&plan, &servers, &resolve);
+    q.click(PARAGRAPH);
+    q.finish(Request(Sample::Paragraph, "段落")).await;
+    q.hotkey(PARAGRAPH, Cached("段落")).await;
+    assert_eq!(requests(), 0);
+
+    // 在同一 Tokio 线程悬挂应用检查，使用未缓存的新选区独立提交普通翻译。
+    let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let check = tokio::spawn(glosel_engine::update::check_loopback(
+        server.local_addr().unwrap().port(),
+        Duration::from_secs(10),
+    ));
+    let (socket, _) = timeout(LIMIT, server.accept()).await.unwrap().unwrap();
+    servers.assert_idle().await;
+    q.hotkey("It works.", Request(Sample::ShortSentence, "它有效。"))
+        .await;
+    assert!(!check.is_finished());
+    drop(socket);
+    assert_eq!(
+        check.await.unwrap(),
+        Err(glosel_engine::update::CheckError::Network)
+    );
+    q.hotkey("It works.", Cached("它有效。")).await;
+    assert_eq!(requests(), 1);
+}
+
+#[tokio::test]
 async fn both_entries_share_success_and_cooldown_without_cross_service_retries() {
     use Expected::*;
     // 并行测试的线程没有订阅者。显式注册空订阅者，让 tracing 按线程判断，

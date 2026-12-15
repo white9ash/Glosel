@@ -64,7 +64,7 @@ def main() -> None:
 
             test_id = uuid.uuid4().hex
             setup = compile_setup(work, exe, release, test_id)
-            verify(setup, exe, test_id)
+            verify(setup, exe, test_id, release)
             if previous is not None:
                 require(previous != exe, "新旧程序必须是不同构建")
                 upgrade = work / "upgrade"

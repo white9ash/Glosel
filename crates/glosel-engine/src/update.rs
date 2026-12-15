@@ -66,12 +66,23 @@ pub async fn check() -> Result<Update, CheckError> {
     .await
 }
 
+/// 仅用于跨 crate 联测。固定 IPv4 回环地址，不接受外部地址、凭据或代理。
+#[cfg(any(test, feature = "loopback-tests"))]
+pub async fn check_loopback(port: u16, timeout: Duration) -> Result<Update, CheckError> {
+    let endpoint = OFFICIAL.latest_url();
+    let path = endpoint
+        .strip_prefix("https://api.github.com/")
+        .ok_or(CheckError::Unavailable)?;
+    let url = format!("http://127.0.0.1:{port}/{path}");
+    fetch(Client::builder().no_proxy(), url, timeout).await
+}
+
 async fn fetch(
     builder: reqwest::ClientBuilder,
     url: String,
     timeout: Duration,
 ) -> Result<Update, CheckError> {
-    let response = builder
+    let request = builder
         .user_agent("Glosel")
         .redirect(Policy::none())
         .retry(reqwest::retry::never())
@@ -79,7 +90,10 @@ async fn fetch(
         .build()
         .map_err(|_| CheckError::Unavailable)?
         .get(url)
-        .header(ACCEPT, "application/vnd.github+json")
+        .header(ACCEPT, "application/vnd.github+json");
+    // 仅在显式验收时记录发起次数，不记录地址、请求头或响应内容。
+    tracing::debug!(target: "glosel_perf", stage = "update_request");
+    let response = request
         .send()
         .await
         .map_err(transport)

@@ -2,6 +2,8 @@ use super::*;
 use glosel_core::release::OFFICIAL;
 use std::future::{pending, ready};
 
+mod dual;
+
 fn newer() -> Update {
     let release = OFFICIAL
         .parse(

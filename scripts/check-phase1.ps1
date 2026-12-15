@@ -185,6 +185,8 @@ $required = [ordered]@{
     '更新重试丢弃迟到结果' = 'desktop::notice::tests::c22_cancel_retry_and_ignore_late_results'
     '取消与关闭中止更新' = 'desktop::notice::tests::c22_cancel_and_window_drop_abort_pending_requests'
     '手动打开当前发布页' = 'desktop::notice::tests::c22_only_an_explicit_click_opens_the_current_release'
+    '双模式检查与词库互不干扰' = 'desktop::notice::tests::dual::c22_updates_and_dictionary_are_independent_in_both_profiles'
+    '普通翻译与更新请求隔离' = 'desktop::work::queries::submission::c22_translation_and_update_requests_do_not_trigger_each_other'
 }
 
 # 只核对可自动运行的子集。A14、B22、C13、C14 另由后面的归档脚本复算。
@@ -245,7 +247,7 @@ $phase3 = [ordered]@{
     C16 = '迁移中断与新版保护','配置与词库重启','只读配置保护','设置保存失败保护','锁定清单恢复','生词本写锁重试','生词本只读保护','生词本结构迁移回滚','生词本批量写入回滚','生词本跨格式交换','生词本收藏到重建检索','生词本坏记录和版本检查'
     C18 = '便携目录移动与双模式隔离','异常便携目录禁止回退','便携引导不注册','便携登录项隔离','登录启动项归属','实例重复与异常释放'
     C21 = '工作区与程序版本一致','版本优先级','正式渠道过滤','固定仓库与发布页'
-    C22 = '匿名更新和正式版本判定','异常发布信息和重定向','更新超时与连接取消','更新重试丢弃迟到结果','取消与关闭中止更新','手动打开当前发布页'
+    C22 = '匿名更新和正式版本判定','异常发布信息和重定向','更新超时与连接取消','更新重试丢弃迟到结果','取消与关闭中止更新','手动打开当前发布页','双模式检查与词库互不干扰','普通翻译与更新请求隔离'
 }
 
 function Assert-GloselCases($Cases, $Prefix, [int[]]$Numbers, $Passed) {
