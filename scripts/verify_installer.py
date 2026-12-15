@@ -7,7 +7,9 @@ import subprocess
 import time
 import winreg
 
-from windows_package import WindowsRelease, digest, make_dictionary, require, snapshot, verify_updates
+from windows_package import (
+    WindowsRelease, digest, make_dictionary, move_after_exit, require, snapshot, verify_updates,
+)
 
 
 @contextmanager
@@ -111,11 +113,14 @@ def verify(setup: Path, exe: bytes, test_id: str, release: WindowsRelease) -> No
         require(winreg.QueryValueEx(login, "Glosel")[0] == foreign, "安装篡改登录项")
         print("C19 安装、离线初始化、生词本和同版重装通过", flush=True)
 
+        # 子进程已退出，但 Windows 可能仍短暂占用映像。保留原件再放入异物，
+        # 只在准备或还原样例时等待，后面的主动占用反例仍必须立即拒绝卸载。
+        original = move_after_exit(app, work / "verified.exe")
         app.write_bytes(b"another program")
         run(setup, "/S", expected=1)
         reject_uninstall()
         require(app.read_bytes() == b"another program", "修改后的程序被覆盖")
-        app.write_bytes(exe)
+        move_after_exit(original, app, replace=True)
         with link.open("rb"):
             reject_uninstall()
         with app.open("rb"):
