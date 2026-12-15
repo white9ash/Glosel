@@ -7,6 +7,8 @@ mod sandbox;
 #[cfg(windows)]
 mod settings;
 #[cfg(windows)]
+mod speech_worker;
+#[cfg(windows)]
 mod startup;
 #[cfg(windows)]
 mod theme;
@@ -32,6 +34,10 @@ fn subscriber(perf: bool) -> impl tracing::Subscriber + Send + Sync {
 #[cfg(windows)]
 fn main() -> anyhow::Result<()> {
     use tracing_subscriber::util::SubscriberInitExt;
+    if std::env::args_os().skip(1).eq([speech_worker::ARG]) {
+        // 子进程只处理匿名管道，不初始化 GUI、日志、配置或全局热键。
+        return Ok(speech_worker::run()?);
+    }
     subscriber(std::env::var_os("GLOSEL_PERF").as_deref() == Some("1".as_ref())).init();
     desktop::run()
 }

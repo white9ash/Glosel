@@ -2,12 +2,12 @@
 use super::Popup;
 use async_channel::{Receiver, Sender, bounded};
 use glosel_core::speech::{Action, Request};
-use glosel_platform::speech::{AudioCache, SpeechError, play};
+use glosel_platform::speech::SpeechError;
 use gpui::{Context, Div, div, prelude::*};
 
 type Outcome = Result<(), SpeechError>;
 struct Job(Request, Sender<Outcome>);
-pub(super) struct Player(Sender<Job>);
+pub(super) struct Player(Sender<Option<Job>>);
 pub(super) struct Pending(Receiver<Outcome>);
 
 impl Drop for Pending {
@@ -23,9 +23,9 @@ impl Player {
         std::thread::Builder::new()
             .name("glosel-speech".into())
             .spawn(move || {
-                let mut cache = AudioCache::default();
+                let mut playback = crate::speech_worker::Playback::default();
                 serve(rx, |request, cancelled| {
-                    play(&mut cache, request, cancelled)
+                    playback.process(request, cancelled)
                 });
             })
             .map_err(|_| SpeechError::Unavailable)?;
@@ -35,19 +35,30 @@ impl Player {
     fn submit(&self, request: Request) -> Result<Pending, SpeechError> {
         let (tx, rx) = bounded(1);
         self.0
-            .force_send(Job(request, tx))
+            .force_send(Some(Job(request, tx)))
             .map_err(|_| SpeechError::Unavailable)?;
         Ok(Pending(rx))
     }
+
+    pub(super) fn release(&self) {
+        let _ = self.0.force_send(None);
+    }
 }
 
-fn serve(rx: Receiver<Job>, mut speak: impl FnMut(&Request, &dyn Fn() -> bool) -> Outcome) {
-    while let Ok(Job(request, response)) = rx.recv_blocking() {
+fn serve(
+    rx: Receiver<Option<Job>>,
+    mut speak: impl FnMut(Option<&Request>, &dyn Fn() -> bool) -> Outcome,
+) {
+    while let Ok(job) = rx.recv_blocking() {
+        let Some(Job(request, response)) = job else {
+            let _ = speak(None, &|| true);
+            continue;
+        };
         if !response.is_closed() {
             let started = std::time::Instant::now();
             tracing::debug!(target:"glosel_perf",stage="speech");
-            let outcome = speak(&request, &|| response.is_closed());
-            tracing::debug!(target:"glosel_perf",stage="speech_end",ok=outcome.is_ok(),elapsed_us=started.elapsed().as_micros());
+            let outcome = speak(Some(&request), &|| response.is_closed());
+            tracing::debug!(target:"glosel_perf",stage="speech_end",ok=outcome.is_ok(),cancelled=outcome==Err(SpeechError::Cancelled),elapsed_us=started.elapsed().as_micros());
             let _ = response.try_send(outcome);
         }
     }
@@ -173,6 +184,33 @@ mod tests {
     use std::{sync::mpsc, time::Duration};
 
     #[test]
+    fn hiding_replaces_queued_speech_with_release() {
+        let (tx, rx) = bounded(1);
+        let player = Player(tx);
+        let id = Session::default().begin();
+        let request = Offer::translation(
+            id,
+            "test",
+            Language::parse("en").unwrap(),
+            Access::LocalOnly,
+        )
+        .unwrap()
+        .request(Some(id), Action::Read)
+        .unwrap();
+        let pending = player.submit(request).unwrap();
+        player.release();
+        assert!(pending.0.is_closed());
+        drop(player);
+        let mut released = false;
+        serve(rx, |request, _| {
+            assert!(request.is_none());
+            released = true;
+            Ok(())
+        });
+        assert!(released);
+    }
+
+    #[test]
     fn cancellation_stops_current_and_only_the_latest_queued_request_is_played() {
         let id = Session::default().begin();
         let request = |text: &str| {
@@ -196,7 +234,7 @@ mod tests {
                     assert!(cancelled());
                     Err(SpeechError::Cancelled)
                 } else {
-                    assert_eq!(&*req.original, "third");
+                    assert_eq!(&*req.unwrap().original, "third");
                     assert!(!cancelled());
                     started.send(()).unwrap();
                     Ok(())

@@ -14,6 +14,27 @@ impl Profile {
 }
 
 #[test]
+fn b09_worker_exits_on_eof_or_incomplete_frame_without_loading_profile() {
+    use std::{io::Write, process::Stdio};
+    let profile = Profile::new();
+    for input in [&[][..], &[0, 2, 4, 0, 0, 0, b'e', b'n', b'a']] {
+        let mut child = profile
+            .run()
+            .arg("--speech-worker")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child.stdin.take().unwrap().write_all(input).unwrap();
+        let output = child.wait_with_output().unwrap();
+        assert!(output.status.success());
+        assert!(output.stdout.is_empty() && output.stderr.is_empty());
+        assert!(!profile.path().join("Glosel").exists());
+    }
+}
+
+#[test]
 fn b04_commands_check_install_and_reopen_without_modifying_the_profile() {
     let profile = Profile::new();
     let source = Profile::new();
