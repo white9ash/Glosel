@@ -2,7 +2,7 @@
 
 2026-12-15 · 8 个专项，33 项实施任务，25 项验收用例 · [开发计划](phase-3.md) · [路线图](roadmap.md) · [Phase 2 移交](phase-2-acceptance.md#后续复测与移交条件)
 
-**当前进度**　3/33。C01 在 [Windows 11 单屏 125% 基线](phase-3-baseline.md)范围内通过。C02 [编辑器与 PDF](phase-3-selection.md)、C03 [Word 预览与复核](phase-3-word.md)、C04 [五类应用权限](phase-3-compatibility.md)部分通过。P3-1.4 仍缺其他系统与屏幕组合。实施进度和验收结论分别维护，见[完成判定](#完成判定)。
+**当前进度**　3/33。C01 在 [Windows 11 单屏 125% 基线](phase-3-baseline.md)范围内通过。C02 [编辑器与 PDF](phase-3-selection.md)、C03 [Word 预览与复核](phase-3-word.md)、C04 [五类应用权限](phase-3-compatibility.md)、C05 [受限复制](phase-3-compatibility.md#p3-15-受限复制离线对照)部分通过。P3-1.4 和 P3-1.5 仍缺其他系统、屏幕组合与真实剪贴板验证。实施进度和验收结论分别维护，见[完成判定](#完成判定)。
 
 ## 开发顺序
 
@@ -38,7 +38,7 @@
 | [x] | P3-1.2 | P3-1.1 | [同配置读屏优化与 PDF 对照](phase-3-selection.md)已完成。补充 VS Code 空结果提示、等长改选测试和 Edge 全部矩形的跨行检查，不可信范围停止提交 | C02 |
 | [x] | P3-1.3 | P3-1.1 | [分段对照](phase-3-word.md)定位到获取焦点控件和文本接口。已撤掉固定等待，补充慢调用返回后的取消检查与快速改选回归。拖选与连续输入待实机复验 | C03 |
 | [ ] | P3-1.4 | P3-1.2、P3-1.3 | [权限矩阵](phase-3-compatibility.md)已测 Windows 11 单屏 125% 五类应用的双入口、权限和焦点。待补 Windows 10 22H2、不同缩放和异 DPI 多屏 | C04 |
-| [ ] | P3-1.5 | P3-1.1 | 按[复制约定](safe-copy.md)复核 VS Code、经典 Edit、Edge PDF。对照禁用、允许、超时、写入竞争和恢复失败，分别验证复制及外发权限 | C05 |
+| [ ] | P3-1.5 | P3-1.1 | VS Code、经典 Edit、Edge PDF 的[内存和回环对照](phase-3-compatibility.md#p3-15-受限复制离线对照)已通过。待按[复制约定](safe-copy.md)复验真实多格式剪贴板的禁用、允许、超时、写入竞争、恢复失败和外发边界 | C05 |
 
 ### P3-1.1 首轮复现
 

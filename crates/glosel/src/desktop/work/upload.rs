@@ -50,6 +50,10 @@ enum Case {
     Blank,
     NoRange,
     Unsafe,
+    CopyTimeout,
+    UnchangedSequence,
+    ReadFailed,
+    CopiedBlank,
     Race,
     RestoreFailed,
     Late,
@@ -79,13 +83,22 @@ impl Clipboard for Memory {
     fn copy_selection(&mut self, original: u32) -> Result<CopyResult, CopyError> {
         assert_eq!(original, 10);
         self.copies += 1;
-        if self.case == Case::Late {
-            return Err(CopyError::RestoreFailed);
-        }
-        Ok(CopyResult {
-            sequence: 11,
-            text: Ok(TEXT.into()),
-        })
+        // 区分复制未观察到写入、误读旧值和已确认写入后取不到有效文本。
+        // Timeout 则是在成功恢复后，让整个取词请求过期。
+        let text = match self.case {
+            Case::Late => return Err(CopyError::RestoreFailed),
+            Case::CopyTimeout => return Err(CopyError::Empty),
+            Case::UnchangedSequence => {
+                return Ok(CopyResult {
+                    sequence: original,
+                    text: Ok("GloselOldSample".into()),
+                });
+            }
+            Case::ReadFailed => Err(CopyError::Unavailable),
+            Case::CopiedBlank => Ok("　\r\n".into()),
+            _ => Ok(TEXT.into()),
+        };
+        Ok(CopyResult { sequence: 11, text })
     }
     fn restore_if_current(&mut self, copied: u32, _: ()) -> Result<(), CopyError> {
         assert_eq!(copied, 11);
@@ -157,6 +170,21 @@ impl Endpoints {
             flow.expire(at + READ_LIMIT);
         }
         let mut delivery = flow.deliver((job, result), |_| true);
+        if matches!(
+            case,
+            Case::CopyTimeout | Case::UnchangedSequence | Case::ReadFailed | Case::CopiedBlank
+        ) {
+            assert!(rx.is_empty(), "{case:?} 不应排队查库");
+            assert!(matches!(
+                delivery,
+                Some(Delivery::Finished(
+                    _,
+                    _,
+                    Access::LocalOnly,
+                    Err(SelectionError::Copy(_))
+                ))
+            ));
+        }
         if let Ok(mut lookup) = rx.try_recv() {
             let result = execute(
                 &mut lookup,
@@ -225,6 +253,12 @@ impl Endpoints {
                     Case::Late | Case::RestoreFailed => {
                         assert_eq!(update, Some(Update::End(Err(Failure::ClipboardRestore))))
                     }
+                    Case::CopyTimeout | Case::CopiedBlank => {
+                        assert_eq!(update, Some(Update::EmptySelection))
+                    }
+                    Case::UnchangedSequence | Case::ReadFailed => {
+                        assert!(matches!(update, Some(Update::SelectionFailed(_))))
+                    }
                     Case::NoRange | Case::Miss if memory.copies == 1 => {
                         assert_eq!(update, Some(Update::End(Err(Failure::CopyLocalOnly))))
                     }
@@ -290,6 +324,30 @@ async fn upload_counts_by_source_permission_and_provider() {
             }
             assert_eq!(servers.count(&plan, EDGE, NoRange).await, (1, 1, 0));
             assert_eq!(servers.count(&plan, INSIDERS, Miss).await, (1, 1, 0));
+        }
+    }
+}
+
+#[tokio::test]
+async fn c05_unusable_copy_never_reaches_lookup_or_service_even_with_upload_enabled() {
+    let servers = Endpoints::bind().await;
+    for provider in ["google-web", "google-cloud"] {
+        let plan = plan(provider, true);
+        for path in [CODE, EDIT, EDGE] {
+            // 同一授权和服务先验证成功对照，避免因服务不可用而误判零请求。
+            assert_eq!(servers.count(&plan, path, Case::Miss).await, (1, 1, 1));
+            for (case, restores) in [
+                (Case::CopyTimeout, 0),
+                (Case::UnchangedSequence, 0),
+                (Case::ReadFailed, 1),
+                (Case::CopiedBlank, 1),
+            ] {
+                assert_eq!(
+                    servers.count(&plan, path, case).await,
+                    (1, restores, 0),
+                    "{provider} {path} {case:?}"
+                );
+            }
         }
     }
 }
