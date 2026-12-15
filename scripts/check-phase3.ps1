@@ -1,4 +1,4 @@
-# 离线回放真实 C12 和合成的 C13、C14 数据。不启动 Glosel，不查询本机计数器。
+# 离线回放 C12、C13 实测与 C13、C14 合成数据。不启动 Glosel，不查询本机计数器。
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $archive = Join-Path $PSScriptRoot '../docs/phase-3-probe'
@@ -36,6 +36,19 @@ if ($stream.Count -ne 16 -or
     ($stream | Where-Object Group -eq 'http FinalLayoutUs').P95Us -ne 397580) {
     throw 'C12 流式分组复算不符'
 }
+# 固定归档的超限也必须能复现。这里验证计算与分组，不代表新构建通过了资源验收。
+$measured = & $summary (Join-Path $PSScriptRoot '../docs/phase-3-idle')
+$over = @($measured.Groups | Where-Object { !$_.IdleWithinLimit })
+$speechStages = @($measured.Peaks | Where-Object SpeechWorkers -gt 0 | Select-Object -ExpandProperty Stage | Sort-Object)
+if ($measured.Samples -ne 802 -or $measured.Groups.Count -ne 11 -or
+    $over.Count -ne 1 -or $over[0].Stage -ne 'settings_idle' -or
+    $over[0].MeanPrivateMB -ne 51.47 -or $over[0].MachineCpuPercent -ne 0.062 -or
+    ($speechStages -join ',') -ne 'cancel,speech' -or
+    ($measured.Peaks | Where-Object Stage -eq 'cancel').CombinedWorkingSetBytes -ne 66473984 -or
+    ($measured.Groups | Where-Object Stage -eq 'restore_idle').DeltaFromStreamMB -ne 2.605) {
+    throw 'C13 同进程空闲实测复算不符'
+}
+Write-Output "C13 实测归档 11 组，$($over[0].Stage) 平均专用工作集 $($over[0].MeanPrivateMB) MB，超出 50 MB 上限"
 $dir = Join-Path $PSScriptRoot ("../target/check-phase3-" + [guid]::NewGuid().ToString('N'))
 $null = New-Item -ItemType Directory -Path $dir
 $csv = Join-Path $dir 'samples.csv'
