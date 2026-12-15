@@ -30,6 +30,46 @@ fn local(dir: &Sandbox) -> PackageSource {
 }
 
 #[tokio::test]
+async fn c12_preopen_rechecks_manifest_before_first_lookup() {
+    let source = Sandbox::new();
+    let target = Sandbox::new();
+    let dir = target.path();
+    let store = local(&source);
+    let config =
+        glosel_core::config::Config::parse("version=1\ntranslation.provider='google-web'").unwrap();
+    let plan = RunMode::Resident.plan(Some(config)).unwrap();
+    let start = || {
+        query::resolver_with_updates(
+            &plan,
+            || panic!("不能降级到手动库"),
+            || active_database(dir),
+        )
+    };
+    let v1 = package(source.path(), 1);
+    install(dir, &store, &v1).await.unwrap();
+    let resolve = start();
+
+    // 在首次选词前切换清单，预开的旧连接必须被丢弃。
+    let v2 = package(source.path(), 2);
+    install(dir, &store, &v2).await.unwrap();
+    let Lookup::Local(entry) = resolve("bilingual".into(), false) else {
+        panic!("首查应命中新版本")
+    };
+    assert_eq!(entry.senses[0].meaning, "双语的2");
+
+    // 已观察到清单或其损坏时，清单消失也不能把未命中变成在线请求。
+    let pending = start();
+    fs::write(dir.join(ACTIVE), b"invalid").unwrap();
+    let broken = start();
+    fs::remove_file(dir.join(ACTIVE)).unwrap();
+    let blocked = Lookup::Failed(Failure::DictionaryUnavailable);
+    assert_eq!(pending("missing".into(), false), blocked);
+    assert_eq!(broken("missing".into(), false), blocked);
+    fs::write(dir.join(ACTIVE), v2.encode()).unwrap();
+    assert!(matches!(broken("actioned".into(), false), Lookup::Local(_)));
+}
+
+#[tokio::test]
 async fn b04_activate_only_complete_versions_and_refresh_the_reader() {
     let source = Sandbox::new();
     let target = Sandbox::new();

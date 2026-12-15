@@ -147,6 +147,7 @@ $required = [ordered]@{
     '改选与销毁撤销朗读' = 'popup::speech::tests::c11_selection_change_and_popup_drop_cancel_inflight_speech'
     '正文排版排除提示' = 'popup::tests::c12_body_layout_excludes_prompts_errors_and_cleared_chunks'
     '延迟样例命中核验' = 'desktop::perf::tests::c12_accepts_only_the_expected_dictionary_paths'
+    '托管库预开后复核' = 'desktop::dictionary_update::tests::c12_preopen_rechecks_manifest_before_first_lookup'
 }
 
 # 每个 B 编号至少关联一个真实通过的测试。仅代表可离线验证的部分。

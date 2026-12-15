@@ -1,10 +1,17 @@
-//! 显式查询在取词线程按需打开词库。界面核对请求编号后才可提交给已装配的服务。
+//! 常驻模式后台预开托管库。显式查询在取词线程复核版本，界面核对请求编号后才可提交给服务。
+use super::dictionary_update::Managed;
 use crate::startup::{LaunchPlan, Service, routing::Candidate};
 use anyhow::{Result, bail};
 use glosel_core::{Event, Failure, RequestId, Update};
 use glosel_engine::{Dictionary, Mock};
 use glosel_platform::{SelectionError, copy::CopyError};
-use std::{cell::LazyCell, fs, io, path::Path, time::Duration};
+use std::{
+    cell::{LazyCell, RefCell},
+    fs, io,
+    path::Path,
+    sync::mpsc,
+    time::Duration,
+};
 
 #[cfg_attr(test, derive(Debug, PartialEq, Eq))]
 pub(super) enum Lookup {
@@ -121,13 +128,42 @@ pub(super) fn resolver(
     resolver_with_updates(plan, open, || Ok(None))
 }
 
+// 只传入本地版本信息。校验期间取词线程仍可处理预览和读取，连接只移交一次。
+fn preopen(version: Managed) -> mpsc::Receiver<(Managed, LocalDb)> {
+    let (tx, rx) = mpsc::channel();
+    let opening = std::thread::Builder::new().name("dictionary".into()).spawn(move || {
+        let start = std::time::Instant::now();
+        let result = version.open();
+        tracing::debug!(target: "glosel_perf", stage="database_preopen", ok=result.is_ok(), elapsed_us=start.elapsed().as_micros());
+        if let Ok(db) = result {
+            let _ = tx.send((version, Ok(Some(db))));
+        }
+    });
+    if opening.is_err() {
+        tracing::warn!("词库预开线程启动失败，将在查询时重试");
+    }
+    rx
+}
+
 pub(super) fn resolver_with_updates(
     plan: &LaunchPlan,
     open: impl FnOnce() -> LocalDb,
-    installed: impl Fn() -> Result<Option<super::dictionary_update::Managed>>,
+    installed: impl Fn() -> Result<Option<Managed>>,
 ) -> impl Fn(String, bool) -> Lookup {
-    let managed = std::cell::RefCell::new(None);
     let seen_manifest = std::cell::Cell::new(false);
+    let pending = if plan.configured() && plan.service.is_some() {
+        match installed() {
+            Ok(None) => None,
+            result => {
+                // 即使预开失败、清单随后消失，也不能降级为未安装并外发。
+                seen_manifest.set(true);
+                result.ok().flatten().map(preopen)
+            }
+        }
+    } else {
+        None
+    };
+    let managed = LazyCell::new(move || RefCell::new(pending.and_then(|rx| rx.recv().ok())));
     let db = LazyCell::new(|| {
         let db = open();
         tracing::info!(available = matches!(db, Ok(Some(_))), "本地 ECDICT");
@@ -137,6 +173,8 @@ pub(super) fn resolver_with_updates(
         if plan.service.is_none() || text.trim().is_empty() {
             return Lookup::Text(text);
         }
+        // 抢在预开完成前的首查只等待同一次打开。等待后再读清单，避免采用旧版本。
+        let managed = LazyCell::force(&managed);
         match installed() {
             Ok(Some(version)) => {
                 seen_manifest.set(true);
