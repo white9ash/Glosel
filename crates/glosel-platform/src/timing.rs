@@ -10,7 +10,9 @@ pub(crate) enum Stage {
     Com,
     Prepare,
     Focus,
+    Provider,
     Uia,
+    Recheck,
     Validate,
     Bounds,
     Snapshot,
@@ -59,8 +61,8 @@ pub(crate) fn measure<T>(operation: impl FnOnce(Profile<'_>) -> T) -> (T, Select
 impl fmt::Display for SelectionTimings {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let labels = [
-            "com", "prepare", "focus", "uia", "validate", "bounds", "snapshot", "dispatch",
-            "observe", "restore",
+            "com", "prepare", "focus", "provider", "uia", "recheck", "validate", "bounds",
+            "snapshot", "dispatch", "observe", "restore",
         ];
         let mut rest = self.total.as_micros();
         write!(f, "total_us={} checks={}", rest, self.checks.get())?;

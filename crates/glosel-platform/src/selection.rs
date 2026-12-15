@@ -442,13 +442,25 @@ impl Foreground {
         self,
         current: impl Fn() -> bool,
     ) -> Result<SelectionSnapshot, SelectionError> {
+        self.preview_inner(current, Profile::default())
+    }
+
+    /// 在只读预览或点击复核时分段计时。失败时同样返回耗时，不记录选区内容。
+    pub fn measure_preview(
+        self,
+        current: impl Fn() -> bool,
+    ) -> (Result<SelectionSnapshot, SelectionError>, SelectionTimings) {
+        timing::measure(|profile| self.preview_inner(current, profile))
+    }
+
+    fn preview_inner(
+        self,
+        current: impl Fn() -> bool,
+        profile: Profile<'_>,
+    ) -> Result<SelectionSnapshot, SelectionError> {
         let mut bounds = Vec::new();
-        let (text, source) = self.read_inner(
-            &CopyMode::Off,
-            current,
-            Profile::default(),
-            Some(&mut bounds),
-        )?;
+        let (text, source) =
+            self.read_inner(&CopyMode::Off, current, profile, Some(&mut bounds))?;
         Ok(SelectionSnapshot {
             text,
             source,
@@ -508,9 +520,7 @@ impl Foreground {
         // SAFETY: 客户端引用在后续检查过程中始终有效。
         let focused = profile.time(Stage::Focus, || unsafe { uia.GetFocusedElement() })?;
         let mut pdf_ranges = None;
-        let result = profile.time(Stage::Uia, || {
-            self.read_uia(&uia, &focused, &mut pdf_ranges, &current, bounds)
-        });
+        let result = self.read_uia(&uia, &focused, &mut pdf_ranges, &current, bounds, profile);
         if !current() || !self.is_current() {
             return Err(SelectionError::Changed);
         }
@@ -584,23 +594,35 @@ impl Foreground {
         pdf_ranges: &mut Option<(IUIAutomationTextPattern, IUIAutomationTextRangeArray, i32)>,
         current: &impl Fn() -> bool,
         mut bounds: Option<&mut Vec<Option<[f64; 8]>>>,
+        profile: Profile<'_>,
     ) -> Result<(String, SelectionSource), SelectionError> {
+        // Word 的焦点和文本接口调用都可能阻塞数百毫秒。每次返回后先检查改选，
+        // 避免过期请求在串行工作线程上继续等待下一次跨进程调用。
+        let check = || {
+            if current() && self.is_current() {
+                Ok(())
+            } else {
+                Err(SelectionError::Changed)
+            }
+        };
+        check()?;
         // SAFETY: 使用当前 MTA 内的接口；按数组实际长度访问，读取前核对密码属性。
         unsafe {
-            let (pattern, source) = text_provider(uia, focused)?;
-            if !self.is_current() {
-                return Err(SelectionError::Changed);
-            }
-            let ranges = pattern.GetSelection()?;
-            let count = ranges.Length()?;
+            let (pattern, source) =
+                profile.time(Stage::Provider, || text_provider(uia, focused))?;
+            check()?;
+            let ranges = profile.time(Stage::Uia, || pattern.GetSelection())?;
+            check()?;
+            let count = profile.time(Stage::Uia, || ranges.Length())?;
             let mut parts = vec![];
             for index in 0..count {
-                let range = ranges.GetElement(index)?;
-                let part = range.GetText(-1)?.to_string();
+                let range = profile.time(Stage::Uia, || ranges.GetElement(index))?;
+                let part = profile.time(Stage::Uia, || range.GetText(-1))?;
+                check()?;
                 if let Some(bounds) = &mut bounds {
-                    bounds.push(range_bounds(&range));
+                    bounds.push(profile.time(Stage::Bounds, || range_bounds(&range)));
                 }
-                let part = pdf_breaks(part, || {
+                let part = pdf_breaks(part.to_string(), || {
                     source == SelectionSource::Focused && chrome_pdf(uia, focused).unwrap_or(false)
                 });
                 if !part.is_empty() {
@@ -608,15 +630,17 @@ impl Foreground {
                 }
             }
             // 读取可能阻塞。复核范围前先丢弃已取消或已换窗的请求。
-            if !current()
-                || !self.is_current()
-                || !uia
-                    .CompareElements(focused, &uia.GetFocusedElement()?)?
-                    .as_bool()
+            check()?;
+            if !profile
+                .time(Stage::Recheck, || {
+                    uia.CompareElements(focused, &uia.GetFocusedElement()?)
+                })?
+                .as_bool()
             {
                 return Err(SelectionError::Changed);
             }
-            if !same_ranges(&ranges, &pattern)? {
+            check()?;
+            if !profile.time(Stage::Recheck, || same_ranges(&ranges, &pattern))? {
                 return Err(SelectionError::Changed);
             }
             let text = parts.join("\n");
@@ -644,6 +668,25 @@ impl Foreground {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn c03_cancelled_preview_never_starts_com_even_when_measured() {
+        let target = Foreground {
+            active: 0,
+            focus: 0,
+            process: 0,
+        };
+        assert!(matches!(
+            target.read_preview(|| false),
+            Err(SelectionError::Changed)
+        ));
+        let (result, timing) = target.measure_preview(|| false);
+        assert!(matches!(result, Err(SelectionError::Changed)));
+        let line = timing.to_string();
+        for stage in ["com", "focus", "provider", "uia", "bounds", "recheck"] {
+            assert!(line.contains(&format!(" {stage}_us=0 ")));
+        }
+    }
 
     #[test]
     fn focus_wait_only_retries_an_unfocused_original_window() {

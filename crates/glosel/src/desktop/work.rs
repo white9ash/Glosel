@@ -187,10 +187,16 @@ pub(super) fn worker(
     serve(incoming, results, warn_clipboard, |job| {
         let start = Instant::now();
         let target = job.target;
-        if matches!(job.work, Work::Verify) && !target.wait_for_focus(|| job.live()) {
-            tracing::debug!(target:"glosel_perf",stage="verify_focus_lost");
+        let verify = matches!(job.work, Work::Verify);
+        if verify && !target.wait_for_focus(|| job.live()) {
+            tracing::debug!(target:"glosel_perf",stage="verify_focus_lost", focus_wait_us=start.elapsed().as_micros());
             return Err(SelectionError::Changed);
         }
+        let focus_wait_us = if verify {
+            start.elapsed().as_micros()
+        } else {
+            0
+        };
         let identity = if plan.configured() {
             Some(target.app_path().ok_or(SelectionError::Denied)?)
         } else {
@@ -213,6 +219,13 @@ pub(super) fn worker(
             identity.as_deref(),
             |copy| {
                 if preview {
+                    if tracing::enabled!(target: "glosel_perf", tracing::Level::DEBUG) {
+                        let (result, timing) = target.measure_preview(current);
+                        tracing::debug!(target:"glosel_perf", stage="preview_timing", verify,
+                            since_trigger_us=start.duration_since(triggered).as_micros(),
+                            focus_wait_us, ok=result.is_ok(), %timing);
+                        return result;
+                    }
                     return target.read_preview(current);
                 }
                 let (text, source) = if check
@@ -350,7 +363,11 @@ impl<T: Copy + PartialEq> Coordinator<T> {
         let Some(job) = self.pending_verify.take() else {
             return false;
         };
-        job.live() && matches(job.target) && self.jobs.force_send(job).is_ok()
+        if !job.live() || !matches(job.target) {
+            return false;
+        }
+        tracing::debug!(target:"glosel_perf",stage="verify_foreground", since_click_us=job.triggered.elapsed().as_micros());
+        self.jobs.force_send(job).is_ok()
     }
 
     pub fn icon_deadline(&self) -> Option<(RequestId, Instant)> {
@@ -547,6 +564,63 @@ mod tests {
             );
             assert!(rx.is_empty());
             assert!(flow.popup_id().is_none());
+        }
+    }
+
+    #[test]
+    fn c03_reselection_discards_blocked_preview_and_verification_before_hotkey() {
+        for stop in [Input::Away, Input::Wheel, Input::Switch, Input::Press] {
+            let (tx, rx) = async_channel::bounded(1);
+            let mut flow = Coordinator::new(tx);
+            let start = Instant::now();
+            flow.apply(Input::Release(7, POINT, start));
+            let old = rx.try_recv().unwrap();
+            assert_eq!(flow.apply(stop), Action::Clear);
+            assert!(!old.live());
+
+            let Action::Preview(id, ..) = flow.apply(Input::Release(7, POINT, start)) else {
+                panic!()
+            };
+            let new = rx.try_recv().unwrap();
+            let read = |text| Ok(Output::Read(snapshot(text)));
+            assert!(
+                flow.deliver((old, read("GloselAlpha")), |_| panic!())
+                    .is_none()
+            );
+            assert!(flow.icon_deadline().is_none());
+            flow.deliver((new, read("GloselBravo")), |_| true);
+            assert_eq!(
+                flow.icon_target(id, start + Duration::from_millis(199)),
+                None
+            );
+            assert_eq!(
+                flow.icon_target(id, start + Duration::from_millis(200)),
+                Some((7, POINT))
+            );
+            flow.apply(Input::Click(id, Instant::now()));
+            let verify = rx.try_recv().unwrap();
+            assert_eq!(flow.apply(Input::Press), Action::Clear);
+            flow.apply(Input::Hotkey(7, Instant::now()));
+            assert!(!verify.live());
+            assert!(
+                flow.deliver((verify, read("GloselBravo")), |_| panic!())
+                    .is_none()
+            );
+            let hotkey = rx.try_recv().unwrap();
+            assert!(matches!(hotkey.work, Work::Hotkey));
+            assert!(matches!(
+                flow.deliver((hotkey, read("bilingual")), |_| true),
+                Some(Delivery::Querying(_, None))
+            ));
+            let Work::Lookup {
+                selection,
+                from_icon: false,
+            } = rx.try_recv().unwrap().work
+            else {
+                panic!()
+            };
+            assert_eq!(selection.text, "bilingual");
+            assert!(rx.is_empty());
         }
     }
 
