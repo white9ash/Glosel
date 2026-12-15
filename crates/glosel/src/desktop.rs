@@ -457,7 +457,11 @@ fn start_session(
                                 sample = perf::LONG;
                                 Input::Demo
                             }
-                            Ok(Command::LongDemo) => continue,
+                            Ok(Command::EnglishDemo) if phase2 => {
+                                sample = perf::ENGLISH;
+                                Input::Demo
+                            }
+                            Ok(Command::LongDemo | Command::EnglishDemo) => continue,
                             Ok(Command::IconForeground(window)) => {
                                 if flow.resume_verify(|target| target.matches_window(window)) {
                                     tracing::debug!(target:"glosel_perf",stage="verify_resume");

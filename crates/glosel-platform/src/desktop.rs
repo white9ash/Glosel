@@ -181,6 +181,8 @@ pub enum Command {
     Demo,
     /// 仅离线交互验收使用的长文本和播放取消样例。
     LongDemo,
+    /// 仅离线验收使用的英文原文朗读样例。
+    EnglishDemo,
     /// 打开或激活生词本。
     Vocabulary,
     /// 打开或激活设置。

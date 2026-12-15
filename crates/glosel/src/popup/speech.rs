@@ -1,13 +1,16 @@
 //! 仅在一次点击后才创建播放线程。队列最多保留一次待播放请求。
 use super::Popup;
 use async_channel::{Receiver, Sender, bounded};
-use glosel_core::speech::{Action, Request};
+use glosel_core::speech::{Action, Language, Request};
 use glosel_platform::speech::SpeechError;
 use gpui::{Context, Div, div, prelude::*};
 
 type Outcome = Result<(), SpeechError>;
-struct Job(Request, Sender<Outcome>);
-pub(super) struct Player(Sender<Option<Job>>);
+struct Job(Request, Sender<Outcome>, u64);
+pub(super) struct Player {
+    queue: Sender<Option<Job>>,
+    generation: u64,
+}
 pub(super) struct Pending(Receiver<Outcome>);
 
 impl Drop for Pending {
@@ -29,19 +32,24 @@ impl Player {
                 });
             })
             .map_err(|_| SpeechError::Unavailable)?;
-        Ok(Self(tx))
+        Ok(Self {
+            queue: tx,
+            generation: 0,
+        })
     }
 
     fn submit(&self, request: Request) -> Result<Pending, SpeechError> {
         let (tx, rx) = bounded(1);
-        self.0
-            .force_send(Some(Job(request, tx)))
+        self.queue
+            .force_send(Some(Job(request, tx, self.generation)))
             .map_err(|_| SpeechError::Unavailable)?;
         Ok(Pending(rx))
     }
 
-    pub(super) fn release(&self) {
-        let _ = self.0.force_send(None);
+    pub(super) fn release(&mut self) {
+        // 若快速重开使新请求覆盖了队列中的释放指令，新请求仍携带新的会话编号。
+        self.generation = self.generation.wrapping_add(1);
+        let _ = self.queue.force_send(None);
     }
 }
 
@@ -49,11 +57,19 @@ fn serve(
     rx: Receiver<Option<Job>>,
     mut speak: impl FnMut(Option<&Request>, &dyn Fn() -> bool) -> Outcome,
 ) {
+    let mut generation = None;
     while let Ok(job) = rx.recv_blocking() {
-        let Some(Job(request, response)) = job else {
+        let Some(Job(request, response, next)) = job else {
             let _ = speak(None, &|| true);
+            generation = None;
             continue;
         };
+        if generation
+            .replace(next)
+            .is_some_and(|previous| previous != next)
+        {
+            let _ = speak(None, &|| true);
+        }
         if !response.is_closed() {
             let started = std::time::Instant::now();
             tracing::debug!(target:"glosel_perf",stage="speech");
@@ -64,10 +80,39 @@ fn serve(
     }
 }
 
+fn speech_message(action: Action, language: &Language, error: SpeechError) -> String {
+    if error != SpeechError::MissingVoice {
+        return error.to_string();
+    }
+    let tag = match action {
+        Action::British => "en-GB",
+        Action::American => "en-US",
+        Action::Read => language.tag(),
+    };
+    format!("缺少 {tag} 语音，请在 Windows 语言设置中添加")
+}
+
 impl Popup {
+    // 每次点击独享回复通道，同一结果切换口音后，旧的停止按钮和异步回复都应失效。
+    fn finish_speech(&mut self, result: &Receiver<Outcome>, error: Option<String>) -> bool {
+        if !self
+            .pending
+            .as_ref()
+            .is_some_and(|p| p.0.same_channel(result))
+        {
+            return false;
+        }
+        self.pending = None;
+        self.speech_error = error;
+        self.revision += 1;
+        true
+    }
+
     fn speak(&mut self, request: Request, cx: &mut Context<Self>) {
         self.pending = None;
         self.speech_error = None;
+        let action = request.action;
+        let language = request.language.clone();
         let pending = (|| {
             if self.player.is_none() {
                 self.player = Some(Player::start()?);
@@ -78,22 +123,15 @@ impl Popup {
                 .submit(request)
         })();
         match pending {
-            Err(reason) => self.speech_error = Some(reason),
+            Err(reason) => self.speech_error = Some(speech_message(action, &language, reason)),
             Ok(pending) => {
                 let result = pending.0.clone();
                 self.pending = Some(pending);
                 cx.spawn(async move |this, cx| {
                     let outcome = result.recv().await.unwrap_or(Err(SpeechError::Unavailable));
                     let _ = this.update(cx, |popup, cx| {
-                        // 同一结果上切换口音也会创建独立的回复通道。
-                        if popup
-                            .pending
-                            .as_ref()
-                            .is_some_and(|p| p.0.same_channel(&result))
-                        {
-                            popup.pending = None;
-                            popup.speech_error = outcome.err();
-                            popup.revision += 1;
+                        let error = outcome.err().map(|e| speech_message(action, &language, e));
+                        if popup.finish_speech(&result, error) {
                             cx.notify();
                         }
                     });
@@ -149,16 +187,18 @@ impl Popup {
                     .child(label),
             );
         }
-        if self.pending.is_some() {
+        if let Some(pending) = &self.pending {
+            let result = pending.0.clone();
             bar = bar.child(
                 div()
                     .id("stop-speech")
                     .cursor_pointer()
                     .text_color(p.accent)
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        if this.id == id {
-                            this.pending = None;
-                            this.revision += 1;
+                        if this.id == id && this.finish_speech(&result, None) {
+                            if let Some(player) = &mut this.player {
+                                player.release();
+                            }
                             cx.notify();
                         }
                     }))
@@ -167,8 +207,8 @@ impl Popup {
         }
         Some(
             bar.child(div().text_xs().text_color(p.muted).child("系统合成"))
-                .when_some(self.speech_error, |bar, reason| {
-                    bar.child(div().text_xs().text_color(p.warn).child(reason.to_string()))
+                .when_some(self.speech_error.clone(), |bar, reason| {
+                    bar.child(div().text_xs().text_color(p.warn).child(reason))
                 }),
         )
     }
@@ -184,9 +224,73 @@ mod tests {
     use std::{sync::mpsc, time::Duration};
 
     #[test]
+    fn b09_reopening_before_release_is_consumed_still_drops_audio() {
+        let id = Session::default().begin();
+        let offer = Offer::translation(
+            id,
+            "test",
+            Language::parse("en").unwrap(),
+            Access::LocalOnly,
+        )
+        .unwrap();
+        let (tx, rx) = bounded(1);
+        let mut player = Some(Player {
+            queue: tx,
+            generation: 0,
+        });
+        let mut pending = player
+            .as_ref()
+            .unwrap()
+            .submit(offer.request(Some(id), Action::Read).unwrap())
+            .unwrap();
+        let mut events = Vec::new();
+        serve(rx, |req, _| {
+            events.push(req.is_some());
+            if let Some(mut queue) = player.take() {
+                queue.release();
+                pending = queue
+                    .submit(offer.request(Some(id), Action::Read).unwrap())
+                    .unwrap();
+            }
+            Ok(())
+        });
+        assert_eq!(events, [true, false, true]);
+        assert_eq!(pending.0.try_recv(), Ok(Ok(())));
+    }
+
+    #[test]
+    fn b09_old_speech_cannot_stop_or_overwrite_a_new_accent() {
+        let language = Language::parse("en").unwrap();
+        let missing = |action| speech_message(action, &language, SpeechError::MissingVoice);
+        assert!(missing(Action::British).contains("en-GB"));
+        assert!(missing(Action::American).contains("en-US"));
+        assert!(missing(Action::Read).contains(" en "));
+        let mut popup = Popup::default();
+        let (tx, first) = bounded(1);
+        let (next, second) = bounded(1);
+        popup.pending = Some(Pending(first.clone()));
+        popup.pending = Some(Pending(second.clone()));
+        assert!(tx.is_closed());
+        assert!(!popup.finish_speech(&first, None));
+        assert!(!popup.finish_speech(&first, Some(missing(Action::British))));
+        assert!(!next.is_closed());
+        assert!(popup.finish_speech(&second, Some(missing(Action::American))));
+        assert_eq!(popup.speech_error, Some(missing(Action::American)));
+        let (tx, stale) = bounded(1);
+        popup.pending = Some(Pending(stale.clone()));
+        popup.reset(None, super::super::Source::Echo);
+        assert!(tx.is_closed());
+        assert!(!popup.finish_speech(&stale, Some(missing(Action::British))));
+        assert!(popup.speech_error.is_none());
+    }
+
+    #[test]
     fn hiding_replaces_queued_speech_with_release() {
         let (tx, rx) = bounded(1);
-        let player = Player(tx);
+        let mut player = Player {
+            queue: tx,
+            generation: 0,
+        };
         let id = Session::default().begin();
         let request = Offer::translation(
             id,
@@ -220,7 +324,10 @@ mod tests {
                 .unwrap()
         };
         let (tx, rx) = bounded(1);
-        let player = Player(tx);
+        let player = Player {
+            queue: tx,
+            generation: 0,
+        };
         let (started, ready) = mpsc::channel();
         let (go, wait) = mpsc::channel();
         let limit = Duration::from_secs(3);

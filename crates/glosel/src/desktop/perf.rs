@@ -22,6 +22,7 @@ pub(super) fn validate(config: Option<&Config>) -> anyhow::Result<()> {
 }
 
 pub(super) const ORIGINAL: &str = "按自己的节奏阅读。";
+pub(super) const ENGLISH: &str = "It works.";
 pub(super) const LONG: &str = "这是离线朗读测试。请按自己的节奏阅读。你可以在播放时点击停止，也可以按退出键关闭窗口。第一段，观察湖边的树木。第二段，听一听风吹树叶的声音。第三段，回到书桌前，记下今天的阅读笔记。";
 pub(super) struct Fixture;
 impl Translator for Fixture {
@@ -30,6 +31,10 @@ impl Translator for Fixture {
         text: &str,
         mut emit: impl FnMut(&str) + Send,
     ) -> Result<Option<Language>, Failure> {
+        if text == ENGLISH {
+            emit("它有效。");
+            return Ok(Language::parse("en"));
+        }
         if text == LONG {
             for page in 1..=20 {
                 tokio::time::sleep(std::time::Duration::from_millis(100)).await;
@@ -139,7 +144,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn b22_fixture_only_speaks_public_chinese_sample() {
+    async fn b08_fixture_reports_original_language_for_public_samples_only() {
         let mut chunks = Vec::new();
         let lang = Fixture
             .translate(ORIGINAL, |s| chunks.push(s.to_owned()))
@@ -148,6 +153,15 @@ mod tests {
             .unwrap();
         assert_eq!(chunks, ["Read ", "at your ", "own pace."]);
         assert_eq!(lang.tag(), "zh-cn");
+        let mut translation = String::new();
+        let lang = Fixture
+            .translate(ENGLISH, |s| translation.push_str(s))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(lang.tag(), "en");
+        assert_eq!(translation, "它有效。");
+        assert!(Fixture.translate(&translation, |_| panic!()).await.is_err());
         assert!(Fixture.translate("other", |_| panic!()).await.is_err());
     }
 

@@ -130,7 +130,7 @@ pub struct Popup {
     speech: Option<Offer>,
     player: Option<speech::Player>,
     pending: Option<speech::Pending>,
-    speech_error: Option<glosel_platform::speech::SpeechError>,
+    speech_error: Option<String>,
     favorite: favorite::State,
     scroll: ScrollHandle,
     anchor: Option<usize>,
@@ -192,7 +192,7 @@ impl Popup {
     /// 同步切换可见编号和内容，收起时撤销旧窗口的选区、复制反馈及排版结果。
     pub(super) fn reset(&mut self, id: Option<RequestId>, source: Source) {
         if id.is_none()
-            && let Some(player) = &self.player
+            && let Some(player) = &mut self.player
         {
             player.release();
         }
