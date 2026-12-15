@@ -1,14 +1,25 @@
-# 保存后重启 Glosel。禁止在本文件填写密钥。
+# 手动编辑后用 --check-config 校验并重启 Glosel。禁止在本文件填写密钥。
+# 有效配置会跳过首次引导。登录启动项由设置页单独管理，不写入本文件。
 version = 1
 
+# [hotkeys]
+# translate = "Alt+Q"
+# 生词本默认不绑定。需要时同时启用上方表头和下行，或在设置中录制。
+# vocabulary = "Ctrl+Shift+8"
+
+# [appearance]
+# theme = "system" # system、light 或 dark
+# font_family = "" # 留空使用系统字体
+# font_size = 16   # 12 到 20 的整数
+
 [icon]
-# 拖选或双击后只读预览。左击“译”并复核通过后，与 Alt + Q 共用下方服务。
+# 拖选或双击后只读预览。左击“译”并复核通过后，与翻译快捷键共用下方服务。
 # 选择在线服务后，两种入口在词典未命中或未安装时都可能发送选区。
 enabled = true
 excluded_apps = []
 
 [selection]
-# 仅常驻 Alt + Q 可按应用回退。启用前请阅读 docs/safe-copy.md 并确认剪贴板风险。
+# 仅常驻翻译快捷键可按应用回退。启用前请阅读 docs/safe-copy.md 并确认剪贴板风险。
 # 还需为具体程序配置完整路径、selection = "uia" 和对应的 copy。复制结果默认只查本地词典。
 copy_enabled = false
 
@@ -16,8 +27,8 @@ copy_enabled = false
 # offline 只查本地 ECDICT。google-web 的请求 URL 包含原文。
 # google-cloud 使用 Windows 普通凭据 Glosel/GoogleTranslation/v2，可能计费。
 provider = "offline"
-# 仅联测使用。无参常驻且启用 Google 时，先向受信任的本机端口发送未命中的词或短语。
-# 无结果或失败仍可向 Google 发送原文。默认关闭，详见 README。
+# 仅联测使用。无参常驻且允许联网时，先向受信任的本机端口发送未命中的词或短语。
+# 无结果或失败仍可向配置允许的翻译服务发送原文。默认关闭，详见 README。
 # collins_loopback_port = 8765
 
 # 多服务示例。先注释上方 provider，再取消以下各行的注释。
