@@ -1,0 +1,79 @@
+"""构建 Windows 当前用户安装原型。显式传入 --verify-isolated 才运行隔离安装。"""
+
+import argparse
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import zipfile
+
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from windows_package import DIST, ROOT, build, digest, require
+
+
+PACKAGE = ROOT / "target" / "nsis-tool.3.13.0.nupkg"
+PACKAGE_SHA256 = "11b9880836e6d25389a63d2d3f547fd8638c094e5bed4b7ae436e252f8511e3c"
+NAME = "Glosel-windows-x86_64-prototype.exe"
+
+
+def compile_setup(work: Path, exe: bytes, test_id: str | None) -> Path:
+    # 只在临时目录解包核验过的编译工具。禁止自动载入机器上的 nsisconf.nsh。
+    with PACKAGE.open("rb") as package:
+        require(digest(package.read()) == PACKAGE_SHA256, "NSIS 工具包摘要不符")
+        with zipfile.ZipFile(package) as archive:
+            archive.extractall(work / "compiler")
+    compiler = work / "compiler" / "tools" / "Bin" / "makensis.exe"
+    metadata = json.loads(subprocess.check_output(
+        ["cargo", "metadata", "--no-deps", "--offline", "--locked", "--format-version=1"],
+        cwd=ROOT,
+    ))
+    version = next(p["version"] for p in metadata["packages"] if p["name"] == "glosel")
+    require(len(version.split(".")) == 3 and all(v.isdecimal() for v in version.split(".")),
+            "安装原型仅支持三段式数字版本")
+    (work / "glosel.exe").write_bytes(exe)
+    (work / "glosel.nsi").write_bytes((ROOT / "scripts/glosel.nsi").read_bytes())
+    args = [compiler, "/V2", "/WX", "/NOCONFIG", "/INPUTCHARSET", "UTF8",
+            f"/DVERSION={version}", f"/DSHA256={digest(exe)}"]
+    if test_id:
+        require(not any(c in str(work) for c in '$!@"'), "验收临时路径包含脚本保留字符")
+        args.extend([f"/DC19_ROOT={work / '验收 目录'}", f"/DC19_ID={test_id}"])
+    subprocess.run([*args, "glosel.nsi"], cwd=work, check=True)
+    setup = work / NAME
+    require(setup.read_bytes()[:2] == b"MZ", "安装包生成失败")
+    return setup
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--verify-isolated", action="store_true",
+                        help="单独编译并运行写入临时目录和 HKCU 测试子键的测试包")
+    args = parser.parse_args()
+    require(os.name == "nt", "需要 Windows x86_64")
+    require(PACKAGE.is_file(), "请按分发文档准备 target/nsis-tool.3.13.0.nupkg")
+    exe = build()
+    DIST.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="c19-", dir=DIST) as temp:
+        work = Path(temp)
+        if args.verify_isolated:
+            import uuid
+            from verify_installer import verify
+
+            test_id = uuid.uuid4().hex
+            setup = compile_setup(work, exe, test_id)
+            verify(setup, exe, test_id)
+            return
+        setup = compile_setup(work, exe, None)
+        checksum = digest(setup.read_bytes())
+        sidecar = work / (NAME + ".sha256")
+        sidecar.write_text(f"{checksum}  {NAME}\n", encoding="ascii", newline="\n")
+        setup.replace(DIST / NAME)
+        sidecar.replace(DIST / sidecar.name)
+        print(f"EXE {digest(exe)}")
+        print(f"SETUP {checksum}  target/dist/{NAME}")
+
+
+if __name__ == "__main__":
+    main()

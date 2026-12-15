@@ -2,7 +2,7 @@
 
 2026-12-15 · [任务清单](phase-3-tasks.md#验收矩阵) · [平台入口](../crates/glosel-platform/src/startup.rs) · [配置读写](../crates/glosel/src/settings.rs)
 
-**P3-6.1、P3-6.2 已完成，C18 部分通过。** 使用同一程序区分两种布局。现有源码构建和未带标记的旧版目录继续使用安装版规则。便携 ZIP 已在本机验证。安装程序、异常升级恢复及两版交替运行仍待 P3-6.3 至 P3-6.5 验证。
+**P3-6.1、P3-6.2 已完成，C18、C19 部分通过。** 使用同一程序区分两种布局。现有源码构建和未带标记的旧版目录继续使用安装版规则。便携 ZIP 已在本机验证。安装原型已通过隔离路径测试，干净账户、异常升级恢复及两版交替运行仍待 P3-6.3 至 P3-6.5 验证。
 
 ## 目录与实例
 
@@ -72,3 +72,41 @@ Get-Content -LiteralPath target/dist/Glosel-windows-x86_64-portable-prototype.zi
 **授权离线桌面验证**　使用同一份覆盖后的 EXE、隔离的用户目录和 `GLOSEL_PERF=1` 下的 `--measure-phase2`。从记事本按已保存的快捷键打开生词本，看到两条收藏及带引号、换行的释义。离线验收栏的「数据目录」调用托盘中键共用的 `Command::OpenConfig`，资源管理器打开 `移动 后\Glosel\GloselData`，可见配置、生词本和词库目录。记事本双击 `actioned` 出现「译」，Alt + Q 显示本地词典原形 `action`，日志记录焦点未变和正常退出。未操作真实剪贴板、凭据或登录项，未调用外部翻译服务。
 
 **剩余验证**　未直接按托盘中键。只读权限实测沿用 P3-6.1 的程序，仍需与真实安装版在同版候选上复测 C18。安装、卸载、真实登录项冲突和升级中断恢复按 C19、C20 单独记录。
+
+## P3-6.3 当前用户安装原型
+
+2026-12-15，Windows 11 x64，基于 `9773fca` 加本轮变更。**C19 部分通过。** 使用 [NSIS 3.13](https://nsis.sourceforge.io/Download) 的 Unicode 安装器和 zlib 压缩。比较过 [Inno Setup](https://jrsoftware.org/inno-setup/downloads)，本轮选择可按摘要解压到临时目录直接编译、可在编译时切换测试路径的方案。工具归档来自第三方打包的 [NSIS-Tool 3.13.0](https://www.nuget.org/packages/NSIS-Tool/3.13.0)。[NSIS 及压缩模块许可](https://nsis.sourceforge.io/License)、插件和图形资源仍需在 P3-8.1 按实际产物核对。构建机需要 Python 和 NSIS，用户不需要安装它们。
+
+### 安装和卸载约定
+
+- [安装脚本](../scripts/glosel.nsi)只面向 Windows x86_64 当前用户。安装前确认，不请求管理员权限。固定写入 `%LOCALAPPDATA%\Programs\Glosel\glosel.exe` 和同目录的 `Uninstall.exe`，创建当前用户开始菜单 `Glosel.lnk`。安装完成不自动启动，不写用户配置或登录项。
+- 使用 `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Glosel` 登记位置、卸载命令、显示信息和三个文件的 SHA-256。同版重复安装逐项核对后直接成功，不替换文件。遇到便携标记、便携数据、同名外来文件、已有未知登记或不同版本时停止。此原型尚不执行跨版本升级。摘要用于识别变化，不提供签名或身份认证。
+- 从托盘退出后通过「已安装的应用」或安装目录中的卸载器卸载。先核对登记、文件内容和删除权限。归属不符、文件被占用时先解除冲突。若自行移走了快捷方式，请恢复原件。只清除本次安装文件和自身登记值，仅删除空目录和空登记键。登录项仅删除当前用户 Run 下名为 `Glosel`、类型为普通字符串、完整内容严格等于带引号的本安装程序路径的值。其他路径、类型或附加参数保留。
+- 保留 `%APPDATA%\Glosel`、手动词库、其他文件、便携版和凭据管理器中的凭据。重装会沿用已有设置及联网授权。转交设备前需自行核对数据和凭据，不要将卸载当作隐私清除。安装及卸载期间不要改动目录、快捷方式或注册表。中断和并发修改后的恢复仍属 C20。
+
+### 构建与隔离复验
+
+沿用 ZIP 的工具链和依赖缓存。首次准备编译器时将以下文件保存到仓库 `target`。本轮下载后已核对 NuGet 目录 SHA-512。[构建脚本](../scripts/build-installer.py)在解压前核对固定 SHA-256，使用 `/NOCONFIG /WX` 编译。默认构建只生成原型和校验文件，不运行安装包。
+
+```powershell
+New-Item -ItemType Directory -Force target | Out-Null
+Invoke-WebRequest https://api.nuget.org/v3-flatcontainer/nsis-tool/3.13.0/nsis-tool.3.13.0.nupkg -OutFile target/nsis-tool.3.13.0.nupkg
+python -I -X utf8 scripts/build-installer.py
+Get-FileHash -LiteralPath target/dist/Glosel-windows-x86_64-prototype.exe
+Get-Content -LiteralPath target/dist/Glosel-windows-x86_64-prototype.exe.sha256
+```
+
+本次常规安装包为 8,832,088 字节，SHA-256 为 `AFE45A4995C5FFFD2197A1677E6316729DDCF5C89BD80C7557C857D34198C1C2`。文件版本取自工作区 `0.1.0`。与上节 ZIP 复用[同一份主程序](../scripts/windows_package.py)，主程序摘要一致。安装原型未签名、未发布。不同构建的安装器摘要可能不同，使用同次生成的校验文件。
+
+经授权运行 `python -I -X utf8 scripts/build-installer.py --verify-isolated`。[测试脚本](../scripts/verify_installer.py)另编译同源验收包，程序目录、开始菜单快捷方式和子进程 APPDATA 指向仓库中文含空格临时路径。卸载与登录项只用 `HKCU\Software\Glosel_C19_<随机标识>` 下的测试子键，结束后清理。没有运行常规安装包，没有写入系统安装列表、真实登录项或个人配置。
+
+| 自动验收 | 本机结果 |
+| --- | --- |
+| 新装、重装 | 同名程序、便携标记、同名快捷方式、空登记冲突均停止。新装后核对三项摘要和登记路径。无预建配置，命令行离线初始化后为 `portable=false`。导入一条公开收藏，同版重装文件快照未变 |
+| 文件归属与占用 | 换入外来程序，重装及卸载均拒绝。分别占用主程序和快捷方式，卸载拒绝，原文件摘要未变 |
+| 卸载与再次安装 | 配置、收藏、手动文件和独立便携样例摘要未变。保留手动文件直接重装，复查仍有一条收藏 |
+| 登记归属 | 首轮没有正确取得返回的字符串字节数，导致本安装登录项残留。修复后精确匹配项移除，异路径、同路径带参数和额外的卸载登记值均保留 |
+
+### 干净账户待验
+
+在可丢弃的 Windows x64 标准账户核对同次常规安装包摘要，记录原有安装列表、开始菜单、Run 和独立便携样例。分别取消和完成安装，核对当前用户路径及卸载项。从开始菜单首次启动，选离线、关闭登录启动，确认保存后可退出、重启不再引导。使用公开单词 `bilingual` 和独立收藏复测同版安装。分轮检查本程序登录项和同名异路径项，退出后从系统列表卸载，对照文件、登记、用户数据及便携样例。真实登录项试验需单独授权，结束后恢复环境。当前主机没有 Windows 沙盒入口，无法访问 Hyper-V，以上步骤没有计为通过。

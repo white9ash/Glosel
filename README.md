@@ -44,6 +44,10 @@ cargo run --locked --release -p glosel
 
 ### 安装版与便携版
 
+**当前用户安装原型**　[构建与验收说明](docs/phase-3-distribution.md#p3-63-当前用户安装原型)给出 NSIS 工具包和校验步骤。程序固定安装到 `%LOCALAPPDATA%\Programs\Glosel`，通过开始菜单打开。安装过程不启用登录启动，首次引导中可关闭默认勾选的登录启动。退出托盘后从 Windows「已安装的应用」卸载，保留设置、收藏、词库和 Windows 凭据。当前仅通过隔离路径测试，未签名，尚待干净账户验证。
+
+**便携版原型**
+
 在 Windows x86_64 上备好上述构建工具、已缓存的 Cargo 依赖和 Python 3.10+，从仓库根目录运行 `python -I -X utf8 scripts/build-portable.py`。离线检查通过后，`target\dist` 下会生成 `Glosel-windows-x86_64-portable-prototype.zip` 和对应的 `.zip.sha256`。这是[本机验收原型](docs/phase-3-distribution.md#p3-62-便携版-zip-原型)，运行它无需 Python。
 
 将 ZIP 完整解压到可信、可写的本地目录，打开 `Glosel\glosel.exe`。包内不含词库，可在首次引导选择本机词库包。覆盖旧版前先从托盘退出，备份整个便携目录，再解压到原 `Glosel` 的上一级目录，保留旧数据。请勿转发使用过的目录。
