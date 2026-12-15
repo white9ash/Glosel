@@ -133,7 +133,7 @@ fn read_audio(memory: &IStream) -> Result<Audio, SpeechError> {
     })
 }
 
-fn wav_header(size: u64) -> Result<Vec<u8>, SpeechError> {
+pub(super) fn wav_header(size: u64) -> Result<Vec<u8>, SpeechError> {
     // 与固定的单声道 22,050 Hz、16 位 PCM 格式及播放时间上限一致。
     if size == 0 || size > 44_100 * 600 || !size.is_multiple_of(2) {
         return Err(SpeechError::Unavailable);

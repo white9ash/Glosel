@@ -1,5 +1,6 @@
 //! Windows 系统语音。仅在后台线程按需枚举音色、合成和播放，不访问在线服务。
 mod cache;
+mod piper;
 mod sapi;
 use cache::{Audio, AudioCache, Key};
 use glosel_core::speech::{Action, Language, Request};
@@ -97,6 +98,15 @@ fn select_voice(action: Action, lang: &Language) -> Result<Voice, SpeechError> {
 }
 
 impl SpeechSession {
+    fn initialize(&mut self) -> Result<(), SpeechError> {
+        if self.apartment.is_none() {
+            // SAFETY: 当前语音线程只在成功时保存守卫，失败时不调用 RoUninitialize。
+            unsafe { RoInitialize(RO_INIT_MULTITHREADED)? };
+            self.apartment = Some(Apartment(std::marker::PhantomData));
+        }
+        Ok(())
+    }
+
     fn with_stream<T>(
         &mut self,
         action: Action,
@@ -109,11 +119,7 @@ impl SpeechSession {
             return Err(SpeechError::Cancelled);
         }
         // 跨请求保留同一多线程单元。缺音色及缓存命中也不能在两次调用之间反初始化。
-        if self.apartment.is_none() {
-            // SAFETY: 当前语音线程只在成功时保存守卫，失败时不调用 RoUninitialize。
-            unsafe { RoInitialize(RO_INIT_MULTITHREADED)? };
-            self.apartment = Some(Apartment(std::marker::PhantomData));
-        }
+        self.initialize()?;
         let voice = select_voice(action, language)?;
         self.with_voice(&voice, action, language, text, cancelled, consume)
     }
@@ -245,17 +251,96 @@ impl SpeechSession {
             &request.language,
             &request.original,
             &cancelled,
-            |stream, content, _| {
-                let source = MediaSource::CreateFromStream(stream, &HSTRING::from(content))?;
-                let player = MediaPlayer::new()?;
-                let result = play_source(&player, &source, &cancelled);
-                let _ = player.Pause();
-                let _ = player.Close();
-                let _ = source.Close();
-                result
-            },
+            |stream, content, _| play_stream(stream, content, &cancelled),
         )
     }
+
+    /// 播放单次下载的录音。不写入系统语音缓存。
+    pub fn play_recording(
+        &mut self,
+        bytes: Vec<u8>,
+        cancelled: impl Fn() -> bool,
+    ) -> Result<(), SpeechError> {
+        if cancelled() {
+            return Err(SpeechError::Cancelled);
+        }
+        if !(128..=512 * 1024).contains(&bytes.len()) {
+            return Err(SpeechError::Unavailable);
+        }
+        self.initialize()?;
+        let audio = Audio {
+            bytes,
+            content_type: "audio/mpeg".into(),
+        };
+        let stream = audio.open()?;
+        let result = play_stream(&stream, &audio.content_type, &cancelled);
+        let _ = stream.Close();
+        result
+    }
+
+    /// 仅在用户选择本机 Piper 且原文是匹配的英语时调用。
+    pub fn play_piper(
+        &mut self,
+        request: &Request,
+        cancelled: impl Fn() -> bool,
+    ) -> Result<(), SpeechError> {
+        if cancelled() {
+            return Err(SpeechError::Cancelled);
+        }
+        if !piper_eligible(request) {
+            return Err(SpeechError::Unavailable);
+        }
+        self.initialize()?;
+        let key = Key {
+            text: request.original.to_string(),
+            language: request.language.clone(),
+            action: request.action,
+            voice: "piper:en_US-ljspeech-medium".into(),
+        };
+        let cached = self.cache.take(&key);
+        let hit = cached.is_some();
+        let audio = match cached {
+            Some(audio) => audio,
+            None => piper::synthesize(&request.original, &cancelled)?,
+        };
+        let stream = audio.open()?;
+        Self::consume_audio(
+            &mut self.cache,
+            key,
+            audio,
+            stream,
+            hit,
+            &cancelled,
+            |stream, content, _| play_stream(stream, content, &cancelled),
+        )
+    }
+}
+
+/// 限定本轮本地模型的语言、长度及纯文本输入。拒绝 Piper 的音素控制序列。
+pub fn piper_eligible(request: &Request) -> bool {
+    request.action == Action::Read
+        && matches!(request.language.tag(), "en" | "en-us")
+        && !request.original.trim().is_empty()
+        && request.original.len() <= 8192
+        && !request.original.contains("[[")
+        && !request.original.contains('\0')
+}
+
+fn play_stream(
+    stream: &IRandomAccessStream,
+    content: &str,
+    cancelled: &impl Fn() -> bool,
+) -> Result<(), SpeechError> {
+    if cancelled() {
+        return Err(SpeechError::Cancelled);
+    }
+    let source = MediaSource::CreateFromStream(stream, &HSTRING::from(content))?;
+    let player = MediaPlayer::new()?;
+    let result = play_source(&player, &source, cancelled);
+    let _ = player.Pause();
+    let _ = player.Close();
+    let _ = source.Close();
+    result
 }
 
 fn play_source(
@@ -298,6 +383,29 @@ fn play_source(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn b08_piper_requires_matching_plain_english_and_read_action() {
+        for (tag, action, text, eligible) in [
+            ("en", Action::Read, "It works.", true),
+            ("en-US", Action::Read, "take into account", true),
+            ("en-GB", Action::Read, "It works.", false),
+            ("zh", Action::Read, "中文", false),
+            ("en", Action::American, "apple", false),
+            ("en", Action::Read, "[[ test ]]", false),
+            ("en", Action::Read, "  ", false),
+            ("en", Action::Read, "a\0b", false),
+        ] {
+            let req = Request {
+                id: glosel_core::Session::default().begin(),
+                original: text.into(),
+                language: Language::parse(tag).unwrap(),
+                action,
+                access: glosel_core::speech::Access::LocalOnly,
+            };
+            assert_eq!(piper_eligible(&req), eligible);
+        }
+    }
 
     #[test]
     #[ignore = "需要 Windows 桌面美式英语音色，使用内存流，不播放或保存音频"]

@@ -101,6 +101,8 @@ WinRT 缺少匹配音色时，尝试 [SAPI 桌面英语音色](../crates/glosel-
 
 [Free Dictionary API 适配器](../crates/glosel-engine/src/pronunciation.rs)只接受已启用且允许外发的英语单词口音请求。以 API 的 `phonetics` 匹配口音，提取 Commons 来源编号，不直接跟随外部 URL。用文件名核对单词与地区，只访问固定 Wikimedia 域名，检查署名、许可和音频类型。仅播放用户选择的一份转码，返回作者、文件页及许可链接供弹窗展示。全程限时 9 秒，单响应上限 512 KiB，不缓存。
 
+[Piper](../crates/glosel-platform/src/speech/piper.rs)为可选本地进程。只从用户指定的 `GLOSEL_PIPER_DIR` 读取受信任的 Windows 虚拟环境和固定英文模型。语音子进程通过匿名管道传送原文和 PCM。复用 `windows-sys` 的 `Win32_System_JobObjects`，以作业对象在超时、取消或子进程结束时回收解释器进程树。命令行不含原文，标准错误不记录。Piper 使用独立音色标识共享有界缓存，录音直接播放且不缓存。
+
 仅向当前操作所需的服务发送必要文本。默认不记录原文、译文、剪贴板内容、音频或凭据。日志和连接测试错误中避免输出带敏感信息的请求头、请求体和完整 URL。导出仅包含生词本数据。
 
 ## 4. 资源管理与工程约定
