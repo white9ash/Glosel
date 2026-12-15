@@ -55,7 +55,7 @@ cargo test --offline --locked --workspace c06_corners_ -- --ignored --nocapture
 
 1. 首库导入 CSV，新增 2、重复 1、无效 1。筛到一条后「导出全部 JSON」仍导出两条。取消导出 CSV 和取消导入均保留原搜索及选中项，未生成目标 CSV。关闭后独立检查仍为两条。
 2. 第二个空库导入首份 JSON，新增 2、重复 0、无效 0。重导原 CSV，新增 0、重复 3、无效 1。导出全部 CSV 共两条。
-3. 第三个空库通过命令行导入第二库的 CSV 并导出 JSON。首末文件逐字节一致，SHA-256 为 `F54C7B21EEBC502D59CB55CD9CAF5FFC9F34A5FF824C992D9C304222CD3B5AFE`。写锁、迁移中断等恢复验证留给 P3-5.2。
+3. 第三个空库通过命令行导入第二库的 CSV 并导出 JSON。首末文件逐字节一致，SHA-256 为 `F54C7B21EEBC502D59CB55CD9CAF5FFC9F34A5FF824C992D9C304222CD3B5AFE`。写锁和迁移中断后的恢复见 [P3-5.2](phase-3-stability.md)。
 
 **离线回归。** 设置预览分别覆盖空服务列表、Google 网页、Google Cloud 及 AI 排首位时允许或禁止顺序调用。未授权顺序调用仍允许用户显式测试已配置的服务。格式、Clippy、工作区 307 项测试通过，26 项专项默认跳过。
 
