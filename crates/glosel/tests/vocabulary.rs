@@ -160,6 +160,77 @@ async fn b14_read_only_allows_lookup_but_rejects_writes_and_migration() {
 }
 
 #[tokio::test]
+async fn c16_interrupted_migration_recovers_on_restart_and_rejects_newer_files() {
+    const CHILD: &str = "GLOSEL_C16_NEW_TEST_DIRECTORY";
+    const TEST: &str = "c16_interrupted_migration_recovers_on_restart_and_rejects_newer_files";
+    if let Some(dir) = std::env::var_os(CHILD) {
+        // 只在独占新建的子目录中造库。退出前刷出未提交的页，跳过连接析构与回滚。
+        let dir = std::path::PathBuf::from(dir);
+        fs::create_dir(&dir).unwrap();
+        let book = Vocabulary::open(dir.clone()).await.unwrap();
+        assert!(book.add(sample()).await.unwrap());
+        book.close().await.unwrap();
+        let db = Connection::open(dir.join("vocabulary.sqlite")).unwrap();
+        db.execute_batch(
+            "PRAGMA journal_mode=DELETE;
+             BEGIN IMMEDIATE;
+             ALTER TABLE favorites ADD COLUMN note TEXT;
+             DELETE FROM favorites;
+             PRAGMA user_version=2;",
+        )
+        .unwrap();
+        db.cache_flush().unwrap();
+        std::process::exit(86);
+    }
+
+    let profile = Sandbox::new();
+    let dir = profile.path().join("Glosel");
+    let child = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", TEST])
+        .env(CHILD, &dir)
+        .output()
+        .unwrap();
+    assert_eq!(child.status.code(), Some(86));
+    let path = dir.join("vocabulary.sqlite");
+    let journal = dir.join("vocabulary.sqlite-journal");
+    assert!(fs::metadata(&journal).unwrap().len() > 512);
+    let interrupted = fs::read(&path).unwrap();
+    let check = || {
+        Command::new(env!("CARGO_BIN_EXE_glosel"))
+            .env("APPDATA", profile.path())
+            .arg("--check-vocabulary")
+            .output()
+            .unwrap()
+    };
+    let result = check();
+    assert!(result.status.success());
+    let log = String::from_utf8(result.stdout).unwrap();
+    assert!(log.contains("version=1") && log.contains("count=1"));
+    assert!(!journal.exists());
+    let original = fs::read(&path).unwrap();
+    assert!(interrupted != original);
+    let db = Connection::open(&path).unwrap();
+    assert!(db.prepare("SELECT note FROM favorites").is_err());
+    db.pragma_update(None, "user_version", 99).unwrap();
+    drop(db);
+    let future = fs::read(&path).unwrap();
+    for rejected in [future.as_slice(), &original[..100]] {
+        fs::write(&path, rejected).unwrap();
+        assert!(!check().status.success());
+        assert_eq!(fs::read(&path).unwrap(), rejected);
+        fs::write(&path, &original).unwrap();
+        let book = Vocabulary::open(dir.clone()).await.unwrap();
+        let saved = book
+            .get(EntryKind::Word, "bilingual".into())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(saved.record == sample());
+        book.close().await.unwrap();
+    }
+}
+
+#[tokio::test]
 async fn b14_lock_conflict_can_be_retried() {
     let dir = Sandbox::new();
     let book = Vocabulary::open(dir.path().to_owned()).await.unwrap();

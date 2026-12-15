@@ -34,10 +34,7 @@ fn b09_worker_exits_on_eof_or_incomplete_frame_without_loading_profile() {
     }
 }
 
-#[test]
-fn b04_commands_check_install_and_reopen_without_modifying_the_profile() {
-    let profile = Profile::new();
-    let source = Profile::new();
+fn dictionary_package(source: &Profile, version: u64) {
     let db = source.path().join("ecdict-p03.sqlite");
     rusqlite::Connection::open(&db)
         .unwrap()
@@ -48,8 +45,69 @@ fn b04_commands_check_install_and_reopen_without_modifying_the_profile() {
          INSERT INTO forms VALUES ('actioned','action');",
         )
         .unwrap();
-    let release = glosel_engine::package::Release::for_database(12, &db).unwrap();
+    let release = glosel_engine::package::Release::for_database(version, &db).unwrap();
     fs::write(source.path().join("manifest.json"), release.encode()).unwrap();
+}
+
+#[test]
+fn c16_restart_preserves_bad_profiles_and_retries_read_only_manifest() {
+    let profile = Profile::new();
+    let run = |arg| profile.run().arg(arg).output().unwrap().status.success();
+    assert!(run("--init-config"));
+    let dir = profile.path().join("Glosel");
+    let config = dir.join("config.toml");
+    let saved = fs::read(&config).unwrap();
+    for invalid in ["version=99", "version=1\n[broken"] {
+        fs::write(&config, invalid).unwrap();
+        assert!(!run("--check-config"));
+        assert!(!run("--init-config"));
+        assert_eq!(fs::read_to_string(&config).unwrap(), invalid);
+        fs::write(&config, &saved).unwrap();
+        assert!(run("--check-config"));
+    }
+
+    let install = |source: &Profile| {
+        profile
+            .run()
+            .arg("--update-dictionary")
+            .arg(source.path())
+            .output()
+            .unwrap()
+            .status
+            .success()
+    };
+    let first = Profile::new();
+    let second = Profile::new();
+    dictionary_package(&first, 1);
+    dictionary_package(&second, 2);
+    assert!(install(&first));
+    let active = dir.join("dictionaries/active.json");
+    let manifest = fs::read(&active).unwrap();
+    let original = fs::metadata(&active).unwrap().permissions();
+    let mut locked = original.clone();
+    locked.set_readonly(true);
+    fs::set_permissions(&active, locked).unwrap();
+    let updated = install(&second);
+    fs::set_permissions(&active, original).unwrap();
+    assert!(!updated);
+    assert_eq!(fs::read(&active).unwrap(), manifest);
+    assert!(run("--check-dictionary"));
+    assert!(install(&second));
+    assert_eq!(
+        glosel_engine::package::Release::read(&active)
+            .unwrap()
+            .version(),
+        2
+    );
+    assert!(run("--check-dictionary"));
+    assert_eq!(fs::read(config).unwrap(), saved);
+}
+
+#[test]
+fn b04_commands_check_install_and_reopen_without_modifying_the_profile() {
+    let profile = Profile::new();
+    let source = Profile::new();
+    dictionary_package(&source, 12);
     let dir = profile.path().join("Glosel");
     fs::create_dir(&dir).unwrap();
     fs::write(dir.join("config.toml"), "invalid").unwrap();
