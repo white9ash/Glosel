@@ -2,7 +2,7 @@
 
 Windows 划词翻译工具。选中文字后左击「译」或按翻译快捷键（默认 **Alt + Q**）查询，按 **Esc** 收起。支持本地英文词典、免密钥 Google 网页翻译、自备密钥的 Google Cloud Basic v2 和 [OpenAI 兼容服务](#多服务配置)。
 
-**[Phase 2 阶段验收与移交](docs/phase-2-acceptance.md)**　已完成 28/32 项实施任务，当前可在已验证的 Windows 11 环境试用源码构建。[三种布局与词典联测](docs/phase-2-layouts.md)已按本机范围完成，[剩余 4 项](docs/phase-2-acceptance.md#未完成的实施任务)涉及发音与朗读，尚未完成发布验收。
+**[Phase 2 阶段验收与移交](docs/phase-2-acceptance.md)**　已完成 29/32 项实施任务，当前可在已验证的 Windows 11 环境试用源码构建。[三种布局与词典联测](docs/phase-2-layouts.md)已按本机范围完成，[剩余 3 项](docs/phase-2-acceptance.md#未完成的实施任务)涉及发音与朗读，尚未完成发布验收。
 
 生词本、设置、托盘、Windows 系统语音和多服务翻译已接入。离线回归覆盖 B01–B21 的自动化部分，B22 已记录本地词库和回环事件耗时。[同版桌面回归](docs/phase-2-focus.md)覆盖五类应用和六组空闲，7 次图标点击均通过复核。VS Code 受限模式和 Edge PDF 部分选区仍无法取词。短句播放后空闲平均 49.04 MB，此前[长文混合操作后](docs/phase-2-speech.md) 50.43 MB，分别满足[常规 50 MB、长文 55 MB 的空闲目标](docs/roadmap.md#性能目标与测量建议)。[长文驻留和图标复核](docs/phase-2-retention.md)已记录，登录启动项、物理鼠标点击和设备实听仍待验证。可按[任务清单](docs/phase-2-tasks.md)复测。
 
@@ -174,7 +174,7 @@ AI 检查向配置的 Base URL 追加 `/chat/completions`，用配置的模型�
 
 结果完整显示后，单词可点「英式」或「美式」，短语和已识别原文语言的普通翻译可点「朗读原文」。播放使用本机系统合成，普通翻译朗读隐藏原文。仅展示结果不会合成。可点「停止」、切换口音或收起弹窗中止播放。未接入真人录音。
 
-单词分别需要 Windows 已安装的 `en-GB`、`en-US` 音色。缺少匹配音色时弹窗提示安装，程序不会改动系统设置。可在工程根目录运行 `cargo run --offline --locked -p glosel-platform --example speech_probe -- --runtime` 检查公开样例的系统合成及缓存复用，不实际播放。
+单词分别需要 Windows 已安装的 `en-GB`、`en-US` 音色。缺少匹配音色时弹窗显示语言标签并提示安装，程序不会改动系统设置。可在工程根目录运行 `cargo run --offline --locked -p glosel-platform --example speech_probe -- --runtime` 检查公开样例的系统合成及缓存复用，不实际播放。三个中文音色、缺音色提示、取消和退出结果见 [Windows 语音补测](docs/phase-2-windows-speech.md)。
 
 点击朗读或口音按钮时，主程序按需启动同一 EXE 的本地语音子进程，通过匿名管道传递原文、语言和操作。成功播放的原文与音频仅在该子进程内存中缓存，最多 8 条，合计最多 4 MiB 音频。重复朗读可复用缓存，收起弹窗、停止当前播放、播放失败或退出时释放子进程和缓存。原文超过 4,096 字节或单条音频超过容量时不缓存。取消或失败不写入缓存。
 
