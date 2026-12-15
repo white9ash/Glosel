@@ -1,8 +1,8 @@
-# P3-6.1　便携版与安装版的数据目录、实例和兼容性
+# Phase 3　便携版与安装版
 
 2026-12-15 · [任务清单](phase-3-tasks.md#验收矩阵) · [平台入口](../crates/glosel-platform/src/startup.rs) · [配置读写](../crates/glosel/src/settings.rs)
 
-**P3-6.1 已完成，C18 部分通过。** 使用同一程序区分两种布局。现有源码构建和未带标记的旧版目录继续使用安装版规则。ZIP 原型、安装程序和升级卸载仍待 P3-6.2 至 P3-6.5 验证。
+**P3-6.1、P3-6.2 已完成，C18 部分通过。** 使用同一程序区分两种布局。现有源码构建和未带标记的旧版目录继续使用安装版规则。便携 ZIP 已在本机验证。安装程序、异常升级恢复及两版交替运行仍待 P3-6.3 至 P3-6.5 验证。
 
 ## 目录与实例
 
@@ -26,6 +26,8 @@
 
 ## C18 验收记录
 
+### P3-6.1 目录与实例
+
 Windows 11 x64、Rust 1.100.1，基于 `9ed3b71` 加本轮变更。使用临时路径、本机开发词库和公开样例。未读写真实登录项、剪贴板或 API Key，未访问外部服务。测试目录权限已恢复，临时副本已清理。
 
 | 范围 | 预期和结果 |
@@ -40,4 +42,33 @@ Windows 11 x64、Rust 1.100.1，基于 `9ed3b71` 加本轮变更。使用临时�
 
 桌面和只读验证程序为 22,218,240 字节，SHA-256 为 `4A340D32DDB39F28F5F1C167B8F6CD620F00FCA1282BE553D29104B56A729032`。长路径修复后 Release 为 22,204,416 字节，SHA-256 为 `5AA48D1C56EC09CAA9D8CB84103F43434410F18E7A6C8D6550D365B61E1C2868`。本机词库 SHA-256 为 `4AD2A79AF211272D71BAF0E1D267FD3BC3643C6AAC9FBDFA75A3FE73E9A6A05C`。未验证任意长度的 EXE、Shell 或 SQLite 路径。
 
-下一轮用实际 ZIP 解压、移动、覆盖程序，在独立目录核对托盘中键和收藏窗口。安装、卸载、真实登录项冲突、两种模式反向启动和旧版升级按 C19、C20 单独记录。
+### P3-6.2 便携版 ZIP 原型
+
+2026-12-15，Windows 11 x64、Rust 1.100.1、Python 3.14.6，基于 `3dae6a2` 加本轮变更。仅供本机验收，未签名、未发布。备好 MSVC 工具链和已锁定的依赖缓存，在仓库根目录运行以下命令。
+
+```powershell
+python -I -X utf8 scripts/build-portable.py
+Get-FileHash -Algorithm SHA256 -LiteralPath target/dist/Glosel-windows-x86_64-portable-prototype.zip
+Get-Content -LiteralPath target/dist/Glosel-windows-x86_64-portable-prototype.zip.sha256
+```
+
+[打包脚本](../scripts/build-portable.py)只需 Python 3.10+ 标准库。使用独立构建目录和 `--locked --offline --release --target x86_64-pc-windows-msvc`，检查 PE 架构并重映射工作区、用户目录和指定的 Cargo、Rustup 根路径。检查这些路径的 UTF-8 与 UTF-16LE 字节，不据此推断已排除所有敏感信息。ZIP 只允许 `Glosel/glosel.exe`、空的 `Glosel/glosel.portable` 和 [`Glosel/README.txt`](portable-readme.txt)。逐项重读核对后在临时目录验收，通过后才替换输出。未打入配置、凭据、词库、生词本或运行日志。
+
+| 本次产物 | 字节数 | SHA-256 |
+| --- | ---: | --- |
+| `Glosel-windows-x86_64-portable-prototype.zip` | 8,749,681 | `284F8E29D1E3DE76DE7A44743A381E7ED4D85B0262147598036E32F60A5C83D3` |
+| 包内 `glosel.exe` | 22,188,032 | `F6374B72F08F30A812321F67853289949CBC2EBE0252C6D179255AA9BECAC738` |
+
+**脚本自动检查**　从独立中文含空格工作目录启动解压程序。模拟安装版配置为版本 99，便携端首次检查未生成数据。初始化后确认 `portable=true`，写入 v1 离线配置，导入一条公开收藏。缺库时报错，手动小库和移走手动库后的托管小库均通过查词自检。整体移动后复查，再用占位文件模拟待替换程序，解压覆盖并核对 EXE 字节、数据目录快照、手动库和导出内容。安装版文件快照未变，原路径和工作目录未出现便携数据。复用同一构建缓存再次打包，ZIP 摘要一致。
+
+**旧版实包覆盖**　另用上节长路径修复后的 Release 和本机词库建立隔离便携目录。设置离线服务、禁止模拟复制、一条应用拒绝规则和生词本快捷键 Ctrl + Shift + 8。导入 `bilingual` 和 `take into account` 两条收藏。将 `原始 目录\Glosel` 移至 `移动 后\Glosel`，复查后用 PowerShell `Expand-Archive -Force` 把本轮 ZIP 解压到 `移动 后`。程序摘要从上节的 `5AA48D1C…` 变为表中的 `F6374B72…`。以下路径相对移动后的 EXE 所在目录，覆盖后及退出桌面验收后共 7 个文件的 SHA-256 均与移动前一致。
+
+| 核对位置 | 结果 |
+| --- | --- |
+| `glosel.portable`、`GloselData\config.toml` | 标记仍为空，`--check-config` 确认便携、离线、无在线服务 |
+| `GloselData\vocabulary.sqlite` | 仍为 2 条。覆盖前后导出的 JSON 逐字节相同，摘要为 `810F242AE2C9491564C329620F6192986C49C89F3F7CEE59F760BC561419935E` |
+| `ecdict-p03.sqlite`、`GloselData\dictionaries\` 下的 `active.json`、`install.lock` 和 `ecdict-7-<sha256>.sqlite` | 手动库与托管库均为上节的本机词库，精确命中、原形和整句未命中自检通过 |
+
+**授权离线桌面验证**　使用同一份覆盖后的 EXE、隔离的用户目录和 `GLOSEL_PERF=1` 下的 `--measure-phase2`。从记事本按已保存的快捷键打开生词本，看到两条收藏及带引号、换行的释义。离线验收栏的「数据目录」调用托盘中键共用的 `Command::OpenConfig`，资源管理器打开 `移动 后\Glosel\GloselData`，可见配置、生词本和词库目录。记事本双击 `actioned` 出现「译」，Alt + Q 显示本地词典原形 `action`，日志记录焦点未变和正常退出。未操作真实剪贴板、凭据或登录项，未调用外部翻译服务。
+
+**剩余验证**　未直接按托盘中键。只读权限实测沿用 P3-6.1 的程序，仍需与真实安装版在同版候选上复测 C18。安装、卸载、真实登录项冲突和升级中断恢复按 C19、C20 单独记录。

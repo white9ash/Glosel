@@ -44,6 +44,10 @@ cargo run --locked --release -p glosel
 
 ### 安装版与便携版
 
+在 Windows x86_64 上备好上述构建工具、已缓存的 Cargo 依赖和 Python 3.10+，从仓库根目录运行 `python -I -X utf8 scripts/build-portable.py`。离线检查通过后，`target\dist` 下会生成 `Glosel-windows-x86_64-portable-prototype.zip` 和对应的 `.zip.sha256`。这是[本机验收原型](docs/phase-3-distribution.md#p3-62-便携版-zip-原型)，运行它无需 Python。
+
+将 ZIP 完整解压到可信、可写的本地目录，打开 `Glosel\glosel.exe`。包内不含词库，可在首次引导选择本机词库包。覆盖旧版前先从托盘退出，备份整个便携目录，再解压到原 `Glosel` 的上一级目录，保留旧数据。请勿转发使用过的目录。
+
 未带标记的程序沿用 `%APPDATA%\Glosel`。在独立可写目录中，将空文件 `glosel.portable` 与 `glosel.exe` 放在一起即可使用便携模式。配置、收藏和托管词库写入程序旁的 `GloselData`，不管理登录启动。移动时退出程序并整体移动目录。两种模式不会互相复制数据。检查配置时可通过 `portable=true` 确认便携模式。
 
 同一用户会话内只能运行一个托盘实例。两种模式都使用当前 Windows 用户的凭据管理器，匹配的服务可能使用已有密钥。密钥不会写入便携目录。详见[目录与兼容规则](docs/phase-3-distribution.md)。

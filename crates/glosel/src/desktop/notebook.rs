@@ -509,6 +509,7 @@ impl Render for Notebook {
                     body.child(
                         div()
                             .flex()
+                            .flex_wrap()
                             .items_center()
                             .gap_2()
                             .mb_2()
@@ -520,6 +521,8 @@ impl Render for Notebook {
                                         "设置",
                                         (|| Command::Preferences) as fn() -> Command,
                                     ),
+                                    // 复用托盘中键命令，核对解压和移动后实际打开的目录。
+                                    ("data-dir", "数据目录", || Command::OpenConfig),
                                     ("sample", "流式样例", || Command::Demo),
                                     ("english", "英文样例", || Command::EnglishDemo),
                                     ("long", "长文样例", || Command::LongDemo),
