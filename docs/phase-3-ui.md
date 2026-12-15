@@ -64,3 +64,14 @@ cargo test --offline --locked --workspace c06_corners_ -- --ignored --nocapture
 **C08 部分通过。** 首次打开设置，翻译为 Alt+Q，生词本未绑定。录制生词本 Ctrl+Shift+8，再给翻译录制相同组合，提示重复且保留原组合。另一常驻测试进程占用 Ctrl+Shift+8 时，确认保存被拒绝，配置摘要不变。按进程号和路径结束占用进程并验证可重新注册后，同一草稿保存成功。新版重开后录制翻译 Alt+Q、取消生词本录制，原绑定保留。
 
 对已安装样例的常驻实例再次无参启动，第二实例提示查看托盘并以 1 退出，首实例仍可查询。按测试进程号和程序路径结束隔离实例后，两组快捷键均可重新注册。此处未走托盘退出。桌面工具未暴露独立的任务栏目标，托盘左击、右键五项、实际登录开关及重新登录仍待验证。
+
+**Windows 托盘释放专项。** 基于 `e210987` 加[平台测试](../crates/glosel-platform/src/desktop.rs)，测试程序 SHA-256 为 `25B376923BE18995F21B28F4CBB9D4197B4BCBBC1B4372A3086B5C53A285AB67`。关闭划词监听，先确认两组快捷键空闲，再连续创建并释放三次真实常驻托盘。每轮运行中两组均被占用，释放后命令通道关闭，两组均能立即重新注册。另起测试进程复查也通过。专项直接释放托盘对象，未覆盖点击菜单到应用退出的完整流程。
+
+先退出其他 Glosel 实例，再在 Windows 交互桌面逐项运行。若启动前组合已被占用，保留现场并换到空闲环境复测。
+
+```sh
+cargo test --offline --locked -p glosel-platform --lib c08_tray_drop_ -- --ignored
+cargo test --offline --locked -p glosel-platform --lib hotkeys_released_on_desktop -- --ignored
+```
+
+[Windows CI 共用脚本](../scripts/check-phase1.ps1)已将 C06 四角弹窗和 C08 托盘列入默认跳过清单，并检查 C06、C07 的离线代表用例。本机执行通过，格式、Clippy、307 项常规测试、27 项默认跳过清单、B01–B21 代表用例及 B22 历史归档均已核对。

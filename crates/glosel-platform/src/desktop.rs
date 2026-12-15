@@ -604,18 +604,45 @@ mod tests {
         assert!(check_hotkeys(old, new).is_ok());
     }
 
+    fn assert_shortcuts_available(keys: super::Hotkeys, available: bool) {
+        use super::*;
+        for key in std::iter::once(keys.translate).chain(keys.vocabulary) {
+            let acquired = register(null_mut(), SELECT, key);
+            if acquired {
+                // SAFETY: 只在注册成功的同一线程撤销本次探测占用的编号。
+                assert_ne!(unsafe { UnregisterHotKey(null_mut(), SELECT) }, 0);
+            }
+            assert_eq!(acquired, available, "{key} 的注册状态不符");
+        }
+    }
+
+    fn desktop_keys() -> super::Hotkeys {
+        super::Hotkeys {
+            vocabulary: Some(super::Shortcut::new(true, false, true, "8").unwrap()),
+            ..Default::default()
+        }
+    }
+
     #[test]
     #[ignore = "B19 退出隔离验收实例后运行，短暂试注册本轮两个组合"]
     fn hotkeys_released_on_desktop() {
+        assert_shortcuts_available(desktop_keys(), true);
+    }
+
+    #[test]
+    #[ignore = "C08 需要 Windows 桌面，临时创建托盘并注册 Alt+Q 和 Ctrl+Shift+8，不监听划词"]
+    fn c08_tray_drop_releases_both_hotkeys_before_restart() {
         use super::*;
-        let keys = Hotkeys {
-            vocabulary: Some(Shortcut::new(true, false, true, "8").unwrap()),
-            ..Hotkeys::default()
-        };
-        for key in [keys.translate, keys.vocabulary.unwrap()] {
-            assert!(register(null_mut(), SELECT, key), "仍被占用 {key}");
-            // SAFETY: 上一步在本线程成功注册，立即撤销相同的编号。
-            assert_ne!(unsafe { UnregisterHotKey(null_mut(), SELECT) }, 0);
+        let keys = desktop_keys();
+        assert_shortcuts_available(keys, true);
+        for _ in 0..3 {
+            let (tx, rx) = async_channel::unbounded();
+            let tray = Tray::configured(tx, "离线退出验收", Listening::Off, keys, true).unwrap();
+            // 常驻模式允许部分快捷键不可用，启动成功本身不足以证明两组均已注册。
+            assert_shortcuts_available(keys, false);
+            drop(tray);
+            assert!(rx.is_closed(), "托盘线程仍持有命令发送端");
+            assert_shortcuts_available(keys, true);
         }
     }
 

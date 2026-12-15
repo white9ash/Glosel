@@ -11,6 +11,7 @@ if (-not $IsWindows) { throw '请在 Windows 上运行，其他平台会跳过�
 $manual = @(
     'a01_desktop'
     'desktop::popup_check::drag_before_async_resize'
+    'desktop::popup_check::c06_corners_reuse_one_popup_for_each_layout_and_font'
     'desktop::popup_check::b07_to_b09_public_playback'
     'speech_worker::tests::b08_missing_model_and_bad_recording_use_system'
     'speech_worker::tests::b09_stop_local_model_does_not_restart_with_system'
@@ -23,6 +24,7 @@ $manual = @(
     'desktop::tests::clipboard_warning_on_desktop'
     'desktop::tests::hotkey_conflict_on_desktop'
     'desktop::tests::hotkeys_released_on_desktop'
+    'desktop::tests::c08_tray_drop_releases_both_hotkeys_before_restart'
     'copy::snapshot::probe::guarded_desktop'
     'copy::snapshot::probe::notepad_rewrite'
     'copy::snapshot::station::isolated_clipboard'
@@ -134,6 +136,10 @@ $required = [ordered]@{
     '托盘菜单' = 'desktop::menu::b19_menu_order_toggle_and_cancel'
     '托盘图标和权限' = 'settings::tests::b19_tray_toggle_preserves_exclusions_and_denials'
     '引导与设置跨重启' = 'desktop::welcome::tests::b17_to_b20_install_upgrade_edit_and_restart_keep_access_boundaries'
+    '拖动松手后的弹窗边界' = 'desktop::popup::input::tests::c06_drop_keeps_all_edges_inside_the_destination_work_area'
+    '大字号与弹窗最小高度' = 'popup::tests::c06_minimum_height_tracks_wrapped_header_and_large_text'
+    '引导安装失败后跳过' = 'desktop::welcome::tests::c07_skip_after_failed_install_keeps_offline_choices_on_restart'
+    '设置预览与测试权限' = 'desktop::preferences::tests::c07_preview_separates_resident_queries_from_explicit_probes'
 }
 
 # 每个 B 编号至少关联一个真实通过的测试。仅代表可离线验证的部分。
