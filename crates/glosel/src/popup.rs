@@ -131,6 +131,7 @@ pub struct Popup {
     player: Option<speech::Player>,
     pending: Option<speech::Pending>,
     speech_error: Option<String>,
+    speech_source: Option<crate::speech_worker::Source>,
     favorite: favorite::State,
     scroll: ScrollHandle,
     anchor: Option<usize>,
@@ -160,6 +161,14 @@ impl Popup {
 
     pub(super) fn accepts(&self, measurement: Measurement) -> bool {
         self.id == Some(measurement.id) && self.revision == measurement.revision
+    }
+
+    #[cfg(test)]
+    pub(super) fn completed_speech(&self) -> Option<&crate::speech_worker::Source> {
+        if self.pending.is_some() || self.speech_error.is_some() {
+            return None;
+        }
+        self.speech_source.as_ref()
     }
 
     #[cfg(test)]

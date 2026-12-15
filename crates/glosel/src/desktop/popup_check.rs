@@ -6,6 +6,101 @@ use super::{
 use anyhow::ensure;
 
 #[test]
+#[ignore = "联网及有声专项。仅点击 apple 英式、美式，再分别朗读短语和整句。需 Release 和 Piper"]
+fn b07_to_b09_public_playback() -> Result<()> {
+    use crate::speech_worker::{Settings, Source as Audio};
+    use glosel_core::{
+        Session,
+        config::Speech,
+        speech::{Access, Language},
+    };
+    run_window(async move |cx| {
+        cx.update(|cx| {
+            cx.set_global(Settings(Speech {
+                free_dictionary: true,
+                piper: true,
+            }))
+        });
+        let mut session = Session::default();
+        let id = session.begin();
+        let (tx, close) = async_channel::bounded(1);
+        let (measure, sizes) = async_channel::bounded(1);
+        let mut popup = show_popup(
+            cx,
+            None,
+            tx,
+            id,
+            PopupTrigger::Query(Source::Fixture, Some(Anchor { x: 400, y: 320 })),
+            WindowCheck::Interactive,
+            measure,
+        )
+        .await?;
+        for (step, word, meaning) in [
+            (0, "apple", "苹果"),
+            (1, "apple", "苹果"),
+            (2, "take into account", "考虑"),
+            (3, "It works.", "它有效。"),
+        ] {
+            if step != 1 {
+                let id = if step == 0 { id } else { session.begin() };
+                popup.window.update(cx, |view, _, cx| {
+                    view.reset(Some(id), Source::Fixture);
+                    view.remember_query(
+                        id,
+                        if step == 0 {
+                            Access::AllowConfigured
+                        } else {
+                            Access::LocalOnly
+                        },
+                        Some(word),
+                    );
+                    view.apply(Update::Reset);
+                    if step == 3 {
+                        view.apply(Update::Chunk(meaning.into()));
+                        view.apply(Update::Language(Language::parse("en").unwrap()));
+                    } else {
+                        let mut entry = crate::popup::sample_entry(meaning);
+                        entry.original = word.into();
+                        entry.headword = word.into();
+                        view.apply(Update::Dictionary(entry));
+                    }
+                    view.apply(Update::End(Ok(())));
+                    cx.notify();
+                })?;
+            }
+            let start = Instant::now();
+            loop {
+                let timer = cx.background_executor().timer(Duration::from_millis(100));
+                tokio::select! {
+                    _=close.recv()=>bail!("已关闭语音验收窗口"),
+                    size=sizes.recv()=>popup.resize(cx,size?)?,
+                    _=timer=>{}
+                }
+                ensure!(
+                    start.elapsed() < Duration::from_secs(150),
+                    "等待语音步骤 {step} 超时"
+                );
+                if popup
+                    .window
+                    .read_with(cx, |view, _| match view.completed_speech() {
+                        Some(Audio::Recording(credit)) if step < 2 => credit
+                            .source
+                            .ends_with(if step == 0 { "=9014262" } else { "=718877" }),
+                        Some(Audio::Piper) => step >= 2,
+                        _ => false,
+                    })?
+                {
+                    break;
+                }
+            }
+            println!("speech_step={step} completed");
+        }
+        popup.window.update(cx, |_, w, _| w.remove_window())?;
+        Ok(())
+    })
+}
+
+#[test]
 #[ignore = "需要 Windows 桌面。请在 90 秒内将短句弹窗标题向右拖动一小段，等待长文和短句依次出现"]
 fn drag_before_async_resize() -> Result<()> {
     run_window(check)

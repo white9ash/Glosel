@@ -1,17 +1,24 @@
 //! 仅在一次点击后才创建播放线程。队列最多保留一次待播放请求。
 use super::Popup;
+use crate::speech_worker::{Settings, Source};
 use async_channel::{Receiver, Sender, bounded};
+use glosel_core::config::Speech;
 use glosel_core::speech::{Action, Language, Request};
 use glosel_platform::speech::SpeechError;
 use gpui::{Context, Div, div, prelude::*};
 
 type Outcome = Result<(), SpeechError>;
-struct Job(Request, Sender<Outcome>, u64);
+#[derive(Debug, PartialEq, Eq)]
+enum Event {
+    Source(Source),
+    Done(Outcome),
+}
+struct Job(Request, Sender<Event>, u64);
 pub(super) struct Player {
     queue: Sender<Option<Job>>,
     generation: u64,
 }
-pub(super) struct Pending(Receiver<Outcome>);
+pub(super) struct Pending(Receiver<Event>);
 
 impl Drop for Pending {
     fn drop(&mut self) {
@@ -21,14 +28,14 @@ impl Drop for Pending {
 }
 
 impl Player {
-    fn start() -> Result<Self, SpeechError> {
+    fn start(settings: Speech) -> Result<Self, SpeechError> {
         let (tx, rx) = bounded(1);
         std::thread::Builder::new()
             .name("glosel-speech".into())
             .spawn(move || {
                 let mut playback = crate::speech_worker::Playback::default();
-                serve(rx, |request, cancelled| {
-                    playback.process(request, cancelled)
+                serve(rx, |request, cancelled, report| {
+                    playback.process(request, cancelled, settings, report)
                 });
             })
             .map_err(|_| SpeechError::Unavailable)?;
@@ -39,7 +46,8 @@ impl Player {
     }
 
     fn submit(&self, request: Request) -> Result<Pending, SpeechError> {
-        let (tx, rx) = bounded(1);
+        // 查找、所选来源、可选回退和终态各至多一次。
+        let (tx, rx) = bounded(4);
         self.queue
             .force_send(Some(Job(request, tx, self.generation)))
             .map_err(|_| SpeechError::Unavailable)?;
@@ -55,12 +63,12 @@ impl Player {
 
 fn serve(
     rx: Receiver<Option<Job>>,
-    mut speak: impl FnMut(Option<&Request>, &dyn Fn() -> bool) -> Outcome,
+    mut speak: impl FnMut(Option<&Request>, &dyn Fn() -> bool, &dyn Fn(Source)) -> Outcome,
 ) {
     let mut generation = None;
     while let Ok(job) = rx.recv_blocking() {
         let Some(Job(request, response, next)) = job else {
-            let _ = speak(None, &|| true);
+            let _ = speak(None, &|| true, &|_| {});
             generation = None;
             continue;
         };
@@ -68,14 +76,16 @@ fn serve(
             .replace(next)
             .is_some_and(|previous| previous != next)
         {
-            let _ = speak(None, &|| true);
+            let _ = speak(None, &|| true, &|_| {});
         }
         if !response.is_closed() {
             let started = std::time::Instant::now();
             tracing::debug!(target:"glosel_perf",stage="speech");
-            let outcome = speak(Some(&request), &|| response.is_closed());
+            let outcome = speak(Some(&request), &|| response.is_closed(), &|source| {
+                let _ = response.try_send(Event::Source(source));
+            });
             tracing::debug!(target:"glosel_perf",stage="speech_end",ok=outcome.is_ok(),cancelled=outcome==Err(SpeechError::Cancelled),elapsed_us=started.elapsed().as_micros());
-            let _ = response.try_send(outcome);
+            let _ = response.try_send(Event::Done(outcome));
         }
     }
 }
@@ -94,7 +104,7 @@ fn speech_message(action: Action, language: &Language, error: SpeechError) -> St
 
 impl Popup {
     // 每次点击独享回复通道，同一结果切换口音后，旧的停止按钮和异步回复都应失效。
-    fn finish_speech(&mut self, result: &Receiver<Outcome>, error: Option<String>) -> bool {
+    fn finish_speech(&mut self, result: &Receiver<Event>, error: Option<String>) -> bool {
         if !self
             .pending
             .as_ref()
@@ -111,11 +121,14 @@ impl Popup {
     fn speak(&mut self, request: Request, cx: &mut Context<Self>) {
         self.pending = None;
         self.speech_error = None;
+        self.speech_source = None;
         let action = request.action;
         let language = request.language.clone();
         let pending = (|| {
             if self.player.is_none() {
-                self.player = Some(Player::start()?);
+                self.player = Some(Player::start(
+                    cx.try_global::<Settings>().map(|s| s.0).unwrap_or_default(),
+                )?);
             }
             self.player
                 .as_ref()
@@ -128,13 +141,37 @@ impl Popup {
                 let result = pending.0.clone();
                 self.pending = Some(pending);
                 cx.spawn(async move |this, cx| {
-                    let outcome = result.recv().await.unwrap_or(Err(SpeechError::Unavailable));
-                    let _ = this.update(cx, |popup, cx| {
-                        let error = outcome.err().map(|e| speech_message(action, &language, e));
-                        if popup.finish_speech(&result, error) {
+                    loop {
+                        let event = result
+                            .recv()
+                            .await
+                            .unwrap_or(Event::Done(Err(SpeechError::Unavailable)));
+                        let done = matches!(event, Event::Done(_));
+                        let _ = this.update(cx, |popup, cx| {
+                            if !popup
+                                .pending
+                                .as_ref()
+                                .is_some_and(|p| p.0.same_channel(&result))
+                            {
+                                return;
+                            }
+                            match event {
+                                Event::Source(source) => {
+                                    popup.speech_source = Some(source);
+                                    popup.revision += 1;
+                                }
+                                Event::Done(outcome) => {
+                                    let error =
+                                        outcome.err().map(|e| speech_message(action, &language, e));
+                                    popup.finish_speech(&result, error);
+                                }
+                            }
                             cx.notify();
+                        });
+                        if done {
+                            break;
                         }
-                    });
+                    }
                 })
                 .detach();
             }
@@ -196,6 +233,7 @@ impl Popup {
                     .text_color(p.accent)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if this.id == id && this.finish_speech(&result, None) {
+                            this.speech_source = None;
                             if let Some(player) = &mut this.player {
                                 player.release();
                             }
@@ -205,8 +243,53 @@ impl Popup {
                     .child("停止"),
             );
         }
+        let settings = cx.try_global::<Settings>().map(|s| s.0).unwrap_or_default();
+        let label = match self.speech_source.as_ref() {
+            Some(Source::Loading) => "查询词典录音…",
+            Some(Source::Recording(credit)) => {
+                let source = credit.source.clone();
+                let terms = credit.terms.clone();
+                bar = bar
+                    .child(
+                        div()
+                            .id("speech-credit")
+                            .text_xs()
+                            .text_color(p.accent)
+                            .cursor_pointer()
+                            .child(format!("录音 · {}", credit.author))
+                            .on_click(move |_, _, cx| cx.open_url(&source)),
+                    )
+                    .child(
+                        div()
+                            .id("speech-terms")
+                            .text_xs()
+                            .text_color(p.accent)
+                            .cursor_pointer()
+                            .child(credit.license.clone())
+                            .on_click(move |_, _, cx| cx.open_url(&terms)),
+                    );
+                "Wikimedia Commons"
+            }
+            Some(Source::Piper) => "Piper 本地合成",
+            Some(Source::System { fallback: true }) => "已回退系统合成",
+            Some(Source::System { fallback: false }) => "系统合成",
+            None => {
+                let req = offer.actions().first().and_then(|a| offer.request(id, *a));
+                match req {
+                    Some(ref r)
+                        if glosel_engine::pronunciation::eligible(r, settings.free_dictionary) =>
+                    {
+                        "联网查录音"
+                    }
+                    Some(ref r) if settings.piper && glosel_platform::speech::piper_eligible(r) => {
+                        "Piper 本地合成"
+                    }
+                    _ => "系统合成",
+                }
+            }
+        };
         Some(
-            bar.child(div().text_xs().text_color(p.muted).child("系统合成"))
+            bar.child(div().text_xs().text_color(p.muted).child(label))
                 .when_some(self.speech_error.clone(), |bar, reason| {
                     bar.child(div().text_xs().text_color(p.warn).child(reason))
                 }),
@@ -244,7 +327,7 @@ mod tests {
             .submit(offer.request(Some(id), Action::Read).unwrap())
             .unwrap();
         let mut events = Vec::new();
-        serve(rx, |req, _| {
+        serve(rx, |req, _, _| {
             events.push(req.is_some());
             if let Some(mut queue) = player.take() {
                 queue.release();
@@ -255,7 +338,7 @@ mod tests {
             Ok(())
         });
         assert_eq!(events, [true, false, true]);
-        assert_eq!(pending.0.try_recv(), Ok(Ok(())));
+        assert_eq!(pending.0.try_recv(), Ok(Event::Done(Ok(()))));
     }
 
     #[test]
@@ -306,7 +389,7 @@ mod tests {
         assert!(pending.0.is_closed());
         drop(player);
         let mut released = false;
-        serve(rx, |request, _| {
+        serve(rx, |request, _, _| {
             assert!(request.is_none());
             released = true;
             Ok(())
@@ -333,7 +416,7 @@ mod tests {
         let limit = Duration::from_secs(3);
         let worker = std::thread::spawn(move || {
             let mut count = 0;
-            serve(rx, |req, cancelled| {
+            serve(rx, |req, cancelled, _| {
                 count += 1;
                 if count == 1 {
                     started.send(()).unwrap();
@@ -358,6 +441,6 @@ mod tests {
         ready.recv_timeout(limit).unwrap();
         drop(player);
         assert_eq!(worker.join().unwrap(), 2);
-        assert_eq!(third.0.try_recv().unwrap(), Ok(()));
+        assert_eq!(third.0.try_recv().unwrap(), Event::Done(Ok(())));
     }
 }

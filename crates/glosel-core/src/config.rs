@@ -82,10 +82,28 @@ struct Rule {
     allow_copy_upload: bool,
 }
 
+/// 各发音来源均需单独开启。用户启用词典录音也不改变选区的外发权限。
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(default, deny_unknown_fields)]
+pub struct Speech {
+    /// 英语单词优先查询 Free Dictionary API 的对应口音。
+    pub free_dictionary: bool,
+    /// 英语短语和普通翻译优先调用本机 Piper。
+    pub piper: bool,
+}
+
+impl Speech {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 #[derive(Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 struct File {
     version: u32,
+    #[serde(default, skip_serializing_if = "Speech::is_default")]
+    speech: Speech,
     #[serde(default, skip_serializing_if = "Appearance::is_default")]
     appearance: Appearance,
     #[serde(default, skip_serializing_if = "Hotkeys::is_default")]
@@ -208,6 +226,11 @@ pub enum Trigger {
 }
 
 impl Config {
+    /// 已确认的语音来源，实际使用还要检查当前请求权限。
+    pub fn speech(&self) -> Speech {
+        self.file.speech
+    }
+
     /// 解析 UTF-8 配置，任何无效项均使整份配置失效。
     pub fn parse(input: &str) -> Result<Self, ConfigError> {
         let input = input.strip_prefix('\u{feff}').unwrap_or(input);

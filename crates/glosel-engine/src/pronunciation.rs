@@ -162,7 +162,14 @@ async fn get(client: &Client, url: &str, audio: bool) -> Result<Vec<u8>, Failure
     {
         return Err(Failure::InvalidResponse);
     }
-    read_limited(response, LIMIT).await
+    let bytes = read_limited(response, LIMIT).await?;
+    if audio
+        && (bytes.len() < 128
+            || !(bytes.starts_with(b"ID3") || bytes[0] == 0xff && bytes[1] & 0xe0 == 0xe0))
+    {
+        return Err(Failure::InvalidResponse);
+    }
+    Ok(bytes)
 }
 
 async fn json(client: &Client, url: &str) -> Result<Value, Failure> {
@@ -175,20 +182,29 @@ pub async fn recording(request: &Request, enabled: bool) -> Result<Recording, Fa
         return Err(Failure::Denied);
     }
     let (word, accent) = lookup(request).ok_or(Failure::Denied)?;
-    tokio::time::timeout(Duration::from_secs(9), async {
-        let client = Client::builder().https_only(true).redirect(Policy::none()).retry(reqwest::retry::never())
-            .user_agent("Glosel/0.1 (Windows desktop dictionary; user-requested pronunciation)")
-            .build().map_err(|_|Failure::Unavailable)?;
-        let entries = json(&client,&format!("https://api.dictionaryapi.dev/api/v2/entries/en/{word}")).await?;
-        let id = source_id(&entries,&word,accent).ok_or(Failure::Unavailable)?;
-        let data = json(&client,&format!("https://commons.wikimedia.org/w/api.php?action=query&format=json&pageids={id}&prop=videoinfo&viprop=url%7Cderivatives%7Cextmetadata")).await?;
-        let (url,credit) = details(&data,id,&word,accent).ok_or(Failure::Unavailable)?;
-        let mp3 = get(&client,&url,true).await?;
-        if mp3.len()<128 || !(mp3.starts_with(b"ID3") || mp3[0]==0xff && mp3[1]&0xe0==0xe0) {
-            return Err(Failure::InvalidResponse);
-        }
-        Ok(Recording {mp3,credit})
-    }).await.map_err(|_|Failure::Timeout)?
+    tokio::time::timeout(Duration::from_secs(9), fetch(&word, accent))
+        .await
+        .map_err(|_| Failure::Timeout)?
+}
+
+async fn fetch(word: &str, accent: &str) -> Result<Recording, Failure> {
+    let client = Client::builder()
+        .https_only(true)
+        .redirect(Policy::none())
+        .retry(reqwest::retry::never())
+        .user_agent("Glosel/0.1 (Windows desktop dictionary; user-requested pronunciation)")
+        .build()
+        .map_err(|_| Failure::Unavailable)?;
+    let entries = json(
+        &client,
+        &format!("https://api.dictionaryapi.dev/api/v2/entries/en/{word}"),
+    )
+    .await?;
+    let id = source_id(&entries, word, accent).ok_or(Failure::Unavailable)?;
+    let data = json(&client,&format!("https://commons.wikimedia.org/w/api.php?action=query&format=json&pageids={id}&prop=videoinfo&viprop=url%7Cderivatives%7Cextmetadata")).await?;
+    let (url, credit) = details(&data, id, word, accent).ok_or(Failure::Unavailable)?;
+    let mp3 = get(&client, &url, true).await?;
+    Ok(Recording { mp3, credit })
 }
 
 #[cfg(test)]
@@ -196,6 +212,45 @@ mod tests {
     use super::*;
     use glosel_core::{Session, speech::Language};
     use serde_json::json;
+
+    #[tokio::test]
+    async fn b07_invalid_audio_and_timeout_fail_closed() {
+        use tokio::{
+            io::{AsyncReadExt, AsyncWriteExt},
+            net::TcpListener,
+        };
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/sample", listener.local_addr().unwrap());
+        let client = Client::builder()
+            .no_proxy()
+            .timeout(Duration::from_secs(1))
+            .build()
+            .unwrap();
+        for (mime, len, body) in [
+            ("audio/mpeg", 0, ""),
+            ("text/html", 128, "ID3"),
+            ("audio/mpeg", 128, "bad"),
+            ("audio/mpeg", LIMIT + 1, "ID3"),
+        ] {
+            let respond = async {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut buf = [0; 2048];
+                assert!(stream.read(&mut buf).await.unwrap() > 0);
+                let payload = if len == 0 {
+                    String::new()
+                } else {
+                    format!("{body:0<128}")
+                };
+                let _=stream.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: {mime}\r\nContent-Length: {len}\r\nConnection: close\r\n\r\n{payload}").as_bytes()).await;
+            };
+            let (result, ()) = tokio::join!(get(&client, &url, true), respond);
+            assert!(matches!(result, Err(Failure::InvalidResponse)));
+        }
+        assert!(matches!(
+            get(&client, &url, true).await,
+            Err(Failure::Timeout)
+        ));
+    }
     fn sample(action: Action) -> Request {
         Request {
             id: Session::default().begin(),

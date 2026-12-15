@@ -257,6 +257,9 @@ fn start_session(
     }
     if let Some(config) = &config {
         crate::theme::install(cx, config.appearance());
+        if matches!(mode, RunMode::Resident) {
+            cx.set_global(crate::speech_worker::Settings(config.speech()));
+        }
     }
     let keys = config
         .as_ref()

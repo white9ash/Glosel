@@ -172,11 +172,22 @@ AI 检查向配置的 Base URL 追加 `/chat/completions`，用配置的模型�
 
 ### Windows 系统朗读
 
-结果完整显示后，单词可点「英式」或「美式」，短语和已识别原文语言的普通翻译可点「朗读原文」。播放使用本机系统合成，普通翻译朗读隐藏原文。仅展示结果不会合成。可点「停止」、切换口音或收起弹窗中止播放。未接入真人录音。
+结果完整显示后，单词可点「英式」或「美式」，短语和已识别原文语言的普通翻译可点「朗读原文」。普通翻译朗读隐藏原文。仅展示时不下载或合成。点「停止」、切换口音或收起弹窗可中止播放。
 
-单词分别需要 Windows 已安装的 `en-GB`、`en-US` 音色。缺少匹配音色时弹窗显示语言标签并提示安装，程序不会改动系统设置。可在工程根目录运行 `cargo run --offline --locked -p glosel-platform --example speech_probe -- --runtime` 检查公开样例的系统合成及缓存复用，不实际播放。三个中文音色、缺音色提示、取消和退出结果见 [Windows 语音补测](docs/phase-2-windows-speech.md)。
+在设置的翻译页「发音与朗读」分别开启词典录音或 Piper，保存后重启。也可在 `config.toml` 启用下列选项。两项默认关闭，失败时回退 Windows。
 
-点击朗读或口音按钮时，主程序按需启动同一 EXE 的本地语音子进程，通过匿名管道传递原文、语言和操作。成功播放的原文与音频仅在该子进程内存中缓存，最多 8 条，合计最多 4 MiB 音频。重复朗读可复用缓存，收起弹窗、停止当前播放、播放失败或退出时释放子进程和缓存。原文超过 4,096 字节或单条音频超过容量时不缓存。取消或失败不写入缓存。
+```toml
+[speech]
+free_dictionary = false
+piper = false
+```
+
+- **单词录音**　仅在允许联网的翻译模式和选区下，点击对应口音才把英语单词放入 `api.dictionaryapi.dev` 的请求 URL。随后按来源编号访问 `commons.wikimedia.org`，从 `upload.wikimedia.org` 请求该词的录音。录音不缓存。点击作者和许可名可查看原文件页及许可。离线配置和受限选区不访问录音服务。
+- **Piper**　支持 `en` 和 `en-US` 的短语、句子和长文。需在启动前将 `GLOSEL_PIPER_DIR` 设为可信的本地绝对路径。该目录包含虚拟环境的 `Scripts\python.exe`、Piper 1.9.1、`en_US-ljspeech-medium.onnx` 及同名 `.onnx.json`。不会自动安装模型。超过 8,192 字节或含音素控制标记的原文直接走系统语音。见[安装、验收与许可](docs/phase-2-voice-sources.md)。
+
+系统合成优先使用 WinRT，英语缺音色时再检查 SAPI 桌面的 Hazel、Zira 和 David。单词需匹配 `en-GB` 或 `en-US`，缺音色时弹窗提示所需标签，程序不会改动系统设置。运行 `cargo run --offline --locked -p glosel-platform --example speech_probe -- --runtime` 可无声核对公开样例的系统合成及缓存复用。三个中文音色及取消记录见 [Windows 语音补测](docs/phase-2-windows-speech.md)。
+
+点击朗读或口音按钮时，主程序按需启动同一 EXE 的本地语音子进程，通过匿名管道传递原文、语言和操作。成功播放的系统和 Piper 合成音频仅在该子进程内存中缓存，最多 8 条，合计最多 4 MiB 音频。重复朗读可复用缓存，收起弹窗、停止当前播放、播放失败或退出时释放子进程和缓存。原文超过 4,096 字节或单条音频超过容量时不缓存。取消或失败不写入缓存。
 
 ### 本机模拟 Collins
 

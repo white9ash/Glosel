@@ -44,6 +44,8 @@ impl Default for Engine<String> {
 
 /// 可编辑值可用普通字符串或界面输入框表示。不持有密钥或客户端。
 pub struct Draft<T> {
+    /// 单独配置的录音和本地合成来源。
+    pub speech: super::Speech,
     /// 主题、字体与字号。
     pub appearance: super::Appearance,
     /// 可录制的全局快捷键。
@@ -75,6 +77,7 @@ impl Config {
         let file = &self.file;
         Draft {
             icon: file.icon.enabled,
+            speech: file.speech,
             appearance: file.appearance.clone(),
             hotkeys: file.hotkeys,
             excluded: file.icon.excluded_apps.clone(),
@@ -115,6 +118,7 @@ impl<T> Draft<T> {
     pub fn map<U>(&self, mut field: impl FnMut(&T) -> U) -> Draft<U> {
         Draft {
             icon: self.icon,
+            speech: self.speech,
             appearance: self.appearance.clone(),
             hotkeys: self.hotkeys,
             copy: self.copy,
@@ -166,6 +170,7 @@ impl Draft<String> {
         };
         let file = File {
             version: 1,
+            speech: self.speech,
             appearance: self.appearance,
             hotkeys: self.hotkeys,
             icon: Icon {
