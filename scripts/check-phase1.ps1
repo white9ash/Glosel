@@ -218,6 +218,7 @@ try {
     Write-Output "工作区通过 $($passed.Count) 项，覆盖全部 $($required.Count) 组代表用例。"
     & "$PSScriptRoot/check-phase0.ps1"
     & "$PSScriptRoot/check-mvp.ps1"
+    & "$PSScriptRoot/check-phase3.ps1"
     # 只复算固定样本，不启动桌面，不以资源达标作为离线检查的通过条件。
     $samples = Join-Path $PSScriptRoot '../docs/phase-2-resources.csv'
     $groups = @(& "$PSScriptRoot/summarize-measure.ps1" -Path $samples -Phase2)

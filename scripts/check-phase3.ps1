@@ -1,0 +1,122 @@
+# 离线回放真实短探针和合成的 C13、C14 数据。不启动 Glosel，不查询本机计数器。
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$archive = Join-Path $PSScriptRoot '../docs/phase-3-probe'
+$summary = Join-Path $PSScriptRoot 'summarize-phase3.ps1'
+$probe = & $summary $archive
+$body = $probe.Timings | Where-Object Metric -eq 'BodyLayoutUs'
+if ($probe.Samples -ne 19 -or $body.Samples -ne 40 -or $body.MedianUs -ne 134731.5 -or
+    $body.P95Us -ne 143874 -or ($probe.Peaks | Where-Object Stage -eq 'load1').PrivateWorkingSetBytes -ne 43171840) {
+    throw 'C12 探针复算不符'
+}
+$dir = Join-Path $PSScriptRoot ("../target/check-phase3-" + [guid]::NewGuid().ToString('N'))
+$null = New-Item -ItemType Directory -Path $dir
+$csv = Join-Path $dir 'samples.csv'
+$timing = Join-Path $dir 'timing.csv'
+$envFile = Join-Path $dir 'environment.json'
+$log = Join-Path $dir 'events.log'
+function Invoke-GloselReplay([string]$reject = '') {
+    $series | Export-Csv -LiteralPath $csv -NoTypeInformation
+    $info | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $envFile
+    try {
+        $result = & $summary $dir
+    } catch {
+        if ($reject -and $_.Exception.Message -match $reject) { return }
+        throw
+    }
+    if ($reject) { throw "错误接受了无效样本 $reject" }
+    $result
+}
+function New-GloselSamples([string]$stage, [int]$count) {
+    for ($i = 0; $i -lt $count; $i++) {
+        $row = $template.PSObject.Copy()
+        $row.Seconds = ($series.Count+1)*2
+        $row.Stage = $stage
+        $row.PrivateWorkingSetBytes = if ($stage -eq 'startup') { 50000001 } else { 51000000 }
+        $row.CombinedWorkingSetBytes = $row.PrivateWorkingSetBytes
+        $series.Add($row)
+    }
+}
+try {
+    $info = Get-Content -Raw -LiteralPath (Join-Path $archive 'environment.json') | ConvertFrom-Json
+    $info.Scenario = 'Idle'
+    $info.DictionarySha256 = '0'*64
+    $info.EndSeconds = 2000
+    $info.SpeechCompleted = 3
+    $info.SpeechCancelled = 1
+    $info.WorkersStarted = $info.WorkersReleased = 2
+    $info.Completed = 16
+    @(
+        'DEBUG stage="query_start" id=RequestId(1) via="hotkey" elapsed_us=10'
+        'INFO private-marker'
+        'DEBUG stage="lookup_return" id=RequestId(1) hit=true elapsed_us=20'
+        'DEBUG stage="terminal" id=RequestId(1) ok=true elapsed_us=50'
+        'DEBUG stage="query_start" id=RequestId(2) via="icon" elapsed_us=1'
+    ) | Set-Content -LiteralPath $log
+    & "$PSScriptRoot/export-phase3-timing.ps1" -Log $log -RunId $info.RunId | Export-Csv -LiteralPath $timing -NoTypeInformation
+    $parsed = @(Import-Csv -LiteralPath $timing)
+    if ($parsed.Count -ne 2 -or $parsed[1].TerminalUs -or $parsed[0].LookupUs -ne '20' -or
+        (Select-String -LiteralPath $timing -Pattern 'private-marker' -Quiet)) { throw '计时提取异常' }
+    $template = Import-Csv -LiteralPath (Join-Path $archive 'samples.csv') | Select-Object -First 1
+    $requests = @(Import-Csv -LiteralPath (Join-Path $archive 'timing.csv'))
+    foreach ($q in $requests[0..2]) { $q.Via = 'hotkey'; $q.Hit = 'true'; $q.LookupUs = '20' }
+    $requests[0..15] | Export-Csv -LiteralPath $timing -NoTypeInformation
+    $series = [Collections.Generic.List[object]]::new()
+    New-GloselSamples startup 32
+    foreach ($name in 'lookup','book','settings','stream','speech','long','repeat','select','cancel','restore') {
+        New-GloselSamples $name 2
+        New-GloselSamples "${name}_idle" 32
+    }
+    New-GloselSamples exit 1
+    $idle = Invoke-GloselReplay
+    if ($idle.Groups.Count -ne 11 -or $idle.Groups[0].MeanPrivateMB -ne 50 -or $idle.Groups[0].IdleWithinLimit -or
+        $idle.Groups[5].IdleLimitMB -ne 50 -or !$idle.Groups[6].IdleWithinLimit -or $idle.Groups[-1].IdleLimitMB -ne 55) {
+        throw 'C13 分组或未舍入上限比较异常'
+    }
+    $series[3].RunId = 'other'
+    Invoke-GloselReplay '采样编号'
+    $series[3].RunId = $info.RunId
+    $series[31].Seconds = 63.999
+    Invoke-GloselReplay '时长不足'
+    $series[31].Seconds = 64
+    $series[0].Events = $series[1].Events = [int]$template.Events - 1
+    Invoke-GloselReplay '期间有应用事件'
+    $series[0].Events = $series[1].Events = $template.Events
+    $series[3].SpeechWorkers = 1
+    $series[3].SpeechWorkingSetBytes = 500
+    $series[3].CombinedWorkingSetBytes += 500
+    Invoke-GloselReplay '仍有语音子进程'
+    $series[3].SpeechWorkers = 0
+    $series[3].SpeechWorkingSetBytes = 0
+    $series[3].CombinedWorkingSetBytes -= 500
+    $series.RemoveRange(4,2)
+    Invoke-GloselReplay '采样中断'
+    $series.Clear()
+    $info.Scenario = 'Long'
+    $info.Completed = 39
+    $info.SpeechCancelled = 9
+    $batches = @(foreach ($stage in 'idle_05','idle_15','idle_30') {
+        [pscustomobject]@{Stage=$stage; Hits=10; Demos=3; Completed=13; Cancelled=3}
+    })
+    $info | Add-Member -NotePropertyName Batches -NotePropertyValue $batches
+    foreach ($q in $requests[3..29]) { $q.Via = 'icon'; $q.Hit = 'true'; $q.LookupUs = '40' }
+    $requests[0..38] | Export-Csv -LiteralPath $timing -NoTypeInformation
+    New-GloselSamples startup 2
+    New-GloselSamples batch_1 148
+    New-GloselSamples idle_05 32
+    New-GloselSamples batch_2 268
+    New-GloselSamples idle_15 32
+    New-GloselSamples batch_3 418
+    New-GloselSamples idle_30 32
+    New-GloselSamples exit 1
+    $long = Invoke-GloselReplay
+    if ($long.Groups.Count -ne 3 -or $long.Groups[-1].DurationSeconds -ne 60) { throw 'C14 时长复算异常' }
+    $batches[1].Hits = 9
+    Invoke-GloselReplay '长期操作数量不符'
+    Write-Output 'C12 探针与 C13、C14 合成归档复算通过'
+} finally {
+    foreach ($path in $csv,$timing,$envFile,$log) {
+        if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path }
+    }
+    [IO.Directory]::Delete($dir)
+}

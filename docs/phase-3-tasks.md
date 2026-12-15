@@ -2,7 +2,7 @@
 
 2026-12-15 · 8 个专项，33 项实施任务，25 项验收用例 · [开发计划](phase-3.md) · [路线图](roadmap.md) · [Phase 2 移交](phase-2-acceptance.md#后续复测与移交条件)
 
-**当前进度**　8/33。C01 和 [C07 首次使用与设置](phase-3-ui.md#p3-23-设置与生词本)在 [Windows 11 单屏 125% 基线](phase-3-baseline.md)范围内通过。[服务验收](phase-3-services.md)中 C09 本机与回环、C11 本机公开样例实听通过，C10 首条网页请求限流后停止。C02 [编辑器与 PDF](phase-3-selection.md)、C03 [Word 预览与复核](phase-3-word.md)、C04 [五类应用权限](phase-3-compatibility.md)、C05 [受限复制](phase-3-compatibility.md#p3-15-受限复制离线对照)、C06、C08 和 C16 的[界面与数据验证](phase-3-ui.md)部分通过。实施进度和验收结论分别维护，见[完成判定](#完成判定)。
+**当前进度**　9/33。[性能采样方案及短探针](phase-3-performance.md)已完成，C12–C14 正式验收待测。C01 和 [C07 首次使用与设置](phase-3-ui.md#p3-23-设置与生词本)在 [Windows 11 单屏 125% 基线](phase-3-baseline.md)范围内通过。[服务验收](phase-3-services.md)中 C09 本机与回环、C11 本机公开样例实听通过，C10 首条网页请求限流后停止。C02 [编辑器与 PDF](phase-3-selection.md)、C03 [Word 预览与复核](phase-3-word.md)、C04 [五类应用权限](phase-3-compatibility.md)、C05 [受限复制](phase-3-compatibility.md#p3-15-受限复制离线对照)、C06、C08 和 C16 的[界面与数据验证](phase-3-ui.md)部分通过。实施进度和验收结论分别维护，见[完成判定](#完成判定)。
 
 ## 开发顺序
 
@@ -79,7 +79,7 @@ Get-FileHash .\target\release\glosel.exe -Algorithm SHA256
 
 | 状态 | 编号 | 依赖 | 交付内容与完成条件 | 验收 |
 | --- | --- | --- | --- | --- |
-| [ ] | P3-4.1 | P3-1.1 | 复核[采样脚本](../scripts/measure-phase2.ps1)，确定各阶段标记、屏幕观察方法、长期时长与次数。保存可复算的时间序列和环境信息 | C12–C14 |
+| [x] | P3-4.1 | P3-1.1 | [采样方案](phase-3-performance.md)已确定阶段、屏幕观察方法和三轮长期操作。已扩展[采样脚本](../scripts/measure-phase2.ps1)，归档环境、19 条资源采样和 40 次离线演示计时并复算 | C12–C14 |
 | [ ] | P3-4.2 | P3-4.1 | 分组测本地重开、热查询、双入口和流式响应。对照排版与屏幕首帧，定位延迟来源并复测 | C12 |
 | [ ] | P3-4.3 | P3-4.1 | 同一 Release 先测六组常规空闲，再测 20 段长文与返回短句。按[统一口径](roadmap.md#性能目标与测量建议)核算内存、CPU、峰值和差值 | C13 |
 | [ ] | P3-4.4 | P3-4.2、P3-4.3 | 重复查词、开关窗口和取消朗读，跟踪长期资源。定位超限或持续增长，比较修复前后数据和独立程序大小，保留未达标原因 | C14 |

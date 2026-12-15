@@ -1,0 +1,33 @@
+{
+  "RunId": "2e3ad774b96a49fd97e3ce99fbf219a0",
+  "Scenario": "Probe",
+  "Commit": "6c527448c2892703b78769273d628b0934958d3a",
+  "Rust": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "PowerShell": "7.6.9",
+  "Windows": "26H2 26300.10251",
+  "Architecture": "X64",
+  "Cpu": "Intel(R) Core(TM) Ultra 7 258V",
+  "LogicalProcessors": 8,
+  "Display": [
+    {
+      "Name": "Intel(R) Arc(TM) 140V GPU (16GB)",
+      "CurrentHorizontalResolution": 2560,
+      "CurrentVerticalResolution": 1440,
+      "CurrentRefreshRate": 119
+    }
+  ],
+  "ExeBytes": 22219776,
+  "ExeSha256": "D3E5E3EAF70E63D6B559B606BE4BD6AAD6715459428D8930573BCD652B323A71",
+  "DictionarySha256": null,
+  "StartedUtc": "2026-12-15T10:24:40.2413032Z",
+  "ReadyUs": 101938,
+  "Dpi": [
+    120
+  ],
+  "Completed": 40,
+  "EndSeconds": 30.74,
+  "SpeechCompleted": 0,
+  "SpeechCancelled": 0,
+  "WorkersStarted": 0,
+  "WorkersReleased": 0
+}
