@@ -6,9 +6,9 @@
 
 [Phase 1 详细设计](phase-1.md)说明 MVP 对现有模块的拆分、事件顺序、选区复核和配置。[任务清单](phase-1-tasks.md)记录依赖和验收方法。以下整体架构也包含后续版本的功能。
 
-P1-1 的 [startup.rs](../crates/glosel/src/startup.rs) 解析互斥参数和启动计划，[settings.rs](../crates/glosel/src/settings.rs) 负责启动时的文件读写。[核心配置模块](../crates/glosel-core/src/config.rs) 只公开通过校验的配置和权限查询接口。[平台层](../crates/glosel-platform/src/startup.rs) 通过当前会话内按用户 SID 区分的命名互斥体控制托盘实例，提供目录和同卷文件替换功能。初始化失败先回收已注册的资源，正常退出等待取词线程结束后释放实例句柄。
+P1-1 的 [startup.rs](../crates/glosel/src/startup.rs) 解析互斥参数和启动计划，[settings.rs](../crates/glosel/src/settings.rs) 负责启动时的文件读写。[核心配置模块](../crates/glosel-core/src/config.rs) 只公开通过校验的配置和权限查询接口。[平台层](../crates/glosel-platform/src/startup.rs) 通过当前会话内按用户 SID 区分的命名互斥体控制托盘实例，安装版与便携版共用实例名，提供目录和同卷文件替换功能。初始化失败先回收已注册的资源，正常退出等待取词线程结束后释放实例句柄。
 
-无参启动时先校验配置，只有文件确实缺失才显示[首次引导](../crates/glosel/src/desktop/welcome.rs)。引导和托盘共用一个 GPUI 事件循环。完成前没有全局监听。保存时先检查所选 Cloud 凭据和可选词库包，再独占创建配置。已安装的词库独立于配置，后续保存失败时不删除词库。首次引导保留勾选并保存成功或用户在设置中主动开启时，平台层通过 Windows 专用的 `windows-registry` 写入当前用户的登录启动项。同名不同值不覆盖也不删除，注册失败保留已保存的配置。
+无参启动时先校验配置，只有文件确实缺失才显示[首次引导](../crates/glosel/src/desktop/welcome.rs)。引导和托盘共用一个 GPUI 事件循环。完成前没有全局监听。保存时先检查所选 Cloud 凭据和可选词库包，再独占创建配置。已安装的词库独立于配置，后续保存失败时不删除词库。便携模式在访问注册表前停止登录项操作。安装版首次引导保留勾选并保存成功或用户在设置中主动开启时，平台层通过 Windows 专用的 `windows-registry` 写入当前用户的登录启动项。同名不同值不覆盖也不删除，注册失败保留已保存的配置。
 
 常驻进程由托盘消息线程注册快捷键和显示原生菜单，GPUI 线程持有设置、生词本和关于窗口的句柄。托盘左击与生词本快捷键复用同一窗口。设置窗口独立预览外观，保存前只试注册新增组合。录制使用窗口自身的按键事件。托盘图标开关使用配置写锁和版本比对，保存后同时更新监听线程与取词线程的开关。切换图标不能修改取词拒绝规则、复制和外发权限。服务及应用规则按启动时的快照运行。
 
@@ -89,10 +89,10 @@ Google 与 AI 复用[内存 LRU](../crates/glosel-engine/src/cache.rs)，每个�
 
 | 数据 | 位置与生命周期 |
 | --- | --- |
-| 用户设置 | `%APPDATA%\Glosel\config.toml`，`version = 1`。已有有效配置直接沿用。便携目录隔离待 Phase 3 验证 |
+| 用户设置 | `DataProfile` 按 EXE 旁的空文件 `glosel.portable` 选择同级 `GloselData`，无标记的安装版使用 `%APPDATA%\Glosel`。进程内固定[数据目录](phase-3-distribution.md)，沿用各自的 `config.toml` 和 `version = 1` |
 | API Key | Windows 凭据管理器，通过平台接口访问。配置只提供定位凭据所需的服务信息。导出与未来便携包均不携带密钥 |
 | 生词本 | `glosel-core` 复用词典的 bundled rusqlite，独立线程通过有界队列串行操作 `vocabulary.sqlite`。按需迁移，类型与规范化原文联合唯一，读写不依赖词库。见[数据约定](vocabulary.md) |
-| ECDICT | 独立精简 SQLite 文件。引导和设置可安装本机包，命令行还支持回环源。`%APPDATA%\Glosel\dictionaries` 下的托管库优先，未接入公共下载 |
+| ECDICT | 独立精简 SQLite 文件。引导和设置可安装本机包，命令行还支持回环源。当前数据目录的 `dictionaries` 托管库优先于 EXE 旁手动库，未接入公共下载 |
 | 翻译与音频 | 有容量上限的内存 LRU 缓存，退出清空，不建立翻译历史 |
 
 [词库更新](phase-2-tasks.md#p2-14-托管词库与-b04-本机验收)校验版本、大小、摘要、结构和试查结果，重开成功后才切换 `active.json`。新查询读取新版本，失败保留旧库。更新不改写生词本。生词本独立迁移，按类型与规范化原文去重，重复时保留首次记录。导入跳过并统计无效记录，数据库写入失败整批回滚。

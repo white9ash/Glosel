@@ -14,6 +14,20 @@ use std::{
 
 const ACTIVE: &str = "active.json";
 
+// Windows 普通路径可能装不下带完整摘要的文件名。SQLite 需要显式的扩展路径。
+// 不把驱动错误中的本机绝对路径带到命令行和界面。
+fn open_database(path: &Path) -> Result<Dictionary> {
+    use std::os::windows::ffi::OsStrExt;
+    let extended;
+    let path = if path.as_os_str().encode_wide().count() >= 260 {
+        extended = fs::canonicalize(path)?;
+        extended.as_path()
+    } else {
+        path
+    };
+    Dictionary::open(path).map_err(|_| anyhow::anyhow!("无法打开托管词库，请检查文件和目录权限"))
+}
+
 fn directory() -> Result<PathBuf> {
     Ok(config_dir()?.join("dictionaries"))
 }
@@ -50,7 +64,7 @@ impl Managed {
         let start = std::time::Instant::now();
         self.release.verify(&self.path)?;
         tracing::debug!(target: "glosel_perf", stage="database_verified", elapsed_us=start.elapsed().as_micros());
-        let db = Dictionary::open(&self.path)?;
+        let db = open_database(&self.path)?;
         ensure!(self.unchanged(), "校验期间托管词库发生变化");
         Ok(db)
     }
@@ -131,14 +145,14 @@ async fn install(dir: &Path, source: &PackageSource, release: &Release) -> Resul
     source.download(release, &mut file).await?;
     drop(file);
     release.verify(&temp.0)?;
-    query::validate_samples(&Ok(Some(Dictionary::open(&temp.0)?)))?;
+    query::validate_samples(&Ok(Some(open_database(&temp.0)?)))?;
     // 同一版本上次可能已完整写入，但在切换清单前中断。只复用校验通过的文件。
     if target.try_exists()? {
         release.verify(&target)?;
     } else {
         publish_config(&temp.0, &target, false)?;
     }
-    query::validate_samples(&Ok(Some(Dictionary::open(&target)?)))?;
+    query::validate_samples(&Ok(Some(open_database(&target)?)))?;
     let (manifest, mut file) = Pending::create(dir, "active")?;
     file.write_all(release.encode().as_bytes())?;
     file.sync_all()?;

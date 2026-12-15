@@ -97,11 +97,20 @@ pub(super) fn finish_lookup(
 }
 
 pub(super) fn local_dictionary() -> LocalDb {
-    let exe = std::env::current_exe().map_err(|_| Failure::DictionaryUnavailable)?;
-    open_in(exe.parent().ok_or(Failure::DictionaryUnavailable)?)
+    let profile =
+        glosel_platform::DataProfile::current().map_err(|_| Failure::DictionaryUnavailable)?;
+    let dir = profile
+        .executable_dir()
+        .map_err(|_| Failure::DictionaryUnavailable)?;
+    open_manual(dir, !profile.is_portable())
 }
 
+#[cfg(test)]
 pub(super) fn open_in(dir: &Path) -> LocalDb {
+    open_manual(dir, true)
+}
+
+fn open_manual(dir: &Path, allow_development: bool) -> LocalDb {
     const FILE: &str = "ecdict-p03.sqlite";
     // 只有目录项确实不存在才当作未安装。损坏的链接和无权访问的文件也要阻止外发。
     let open = |path: &Path| match fs::symlink_metadata(path) {
@@ -112,7 +121,9 @@ pub(super) fn open_in(dir: &Path) -> LocalDb {
             .map_err(|_| Failure::DictionaryUnavailable),
     };
     let db = open(&dir.join(FILE))?;
-    if db.is_none()
+    if allow_development
+        && db.is_none()
+        && (dir.ends_with("release") || dir.ends_with("debug"))
         && let Some(parent) = dir.parent().filter(|p| p.ends_with("target"))
     {
         return open(&parent.join("p03").join(FILE));

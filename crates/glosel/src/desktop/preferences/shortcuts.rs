@@ -143,9 +143,12 @@ impl Preferences {
                         ),
                 )
             };
-        let panel = panel
-            .child(title("登录时启动 Glosel"))
-            .child("仅修改当前用户的启动项，点击立即生效。");
+        let panel = panel.child(title("登录时启动 Glosel"));
+        if self.settings.portable() {
+            return panel
+                .child("便携版不管理登录启动项。移动时请同时保留 glosel.portable 和 GloselData。");
+        }
+        let panel = panel.child("仅修改当前用户的启动项，点击立即生效。");
         if let Some(enabled) = self.autostart {
             panel.child(
                 row().child(

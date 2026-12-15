@@ -1,4 +1,4 @@
-//! 只向子进程提供独立的 APPDATA，不改宿主环境或真实配置。
+//! 只向子进程提供独立的 APPDATA 和临时便携目录，不改宿主环境或真实配置。
 #![cfg(windows)]
 #[path = "../src/sandbox.rs"]
 mod sandbox;
@@ -47,6 +47,133 @@ fn dictionary_package(source: &Profile, version: u64) {
         .unwrap();
     let release = glosel_engine::package::Release::for_database(version, &db).unwrap();
     fs::write(source.path().join("manifest.json"), release.encode()).unwrap();
+}
+
+#[test]
+fn c18_portable_and_installed_commands_use_separate_roots_across_moves() {
+    let profile = Profile::new();
+    let package = Profile::new();
+    dictionary_package(&package, 7);
+    // 让带 SHA-256 的版本文件名一定超过 260 个 UTF-16 单元。
+    let pad = 166usize.saturating_sub(profile.path().to_str().unwrap().encode_utf16().count());
+    let target = profile.path().join("a".repeat(pad)).join("target");
+    let portable = target.join("release");
+    let cwd = profile.path().join("中文 工作目录");
+    let installed = profile.path().join("Glosel");
+    let data = portable.join("GloselData");
+    fs::create_dir_all(&portable).unwrap();
+    fs::create_dir(&cwd).unwrap();
+    fs::create_dir(&installed).unwrap();
+    let legacy = "version=1\ntranslation.provider='google-web'\n[[apps]]\npath='C:/Private.exe'\nselection='deny'";
+    fs::write(installed.join("config.toml"), legacy).unwrap();
+    let check = |mut cmd: Command, args: &[&str], ok: bool| {
+        let output = cmd.args(args).output().unwrap();
+        let log = String::from_utf8([output.stdout, output.stderr].concat()).unwrap();
+        assert!(!log.contains("Private") && !log.contains("中文 工作目录"));
+        assert!(!log.contains(profile.path().to_str().unwrap()));
+        assert_eq!(output.status.success(), ok, "{} {log}", args[0]);
+        log
+    };
+    let standard = |args: &[&str]| {
+        let mut cmd = profile.run();
+        cmd.current_dir(&portable);
+        check(cmd, args, true)
+    };
+    let run = |args: &[&str], ok| {
+        let mut cmd = Command::new(portable.join("glosel.exe"));
+        cmd.current_dir(&cwd).env("APPDATA", profile.path());
+        check(cmd, args, ok)
+    };
+    fs::copy(env!("CARGO_BIN_EXE_glosel"), portable.join("glosel.exe")).unwrap();
+    fs::write(portable.join("glosel.portable"), []).unwrap();
+    let log = standard(&["--check-config"]);
+    assert!(log.contains("portable=false") && log.contains("GoogleWeb"));
+    run(&["--check-config"], false);
+    assert!(!data.exists());
+    run(&["--init-config"], true);
+    let log = run(&["--check-config"], true);
+    assert!(log.contains("portable=true") && log.contains("Offline"));
+    fs::write(
+        cwd.join("sample.csv"),
+        "version,kind,original,definition,source,created_at_ms\n1,word,run,跑,user,1\n",
+    )
+    .unwrap();
+    run(&["--import-vocabulary", "sample.csv"], true);
+    assert!(run(&["--check-vocabulary"], true).contains("count=1"));
+    assert!(!installed.join("vocabulary.sqlite").exists());
+    assert!(standard(&["--check-vocabulary"]).contains("count=0"));
+
+    // 即使便携目录名恰好是 target/release，也不能读取旁边的开发词库。
+    let dev = target.join("p03");
+    fs::create_dir(&dev).unwrap();
+    let file = "ecdict-p03.sqlite";
+    fs::copy(package.path().join(file), dev.join(file)).unwrap();
+    run(&["--check-dictionary"], false);
+    fs::copy(package.path().join(file), portable.join(file)).unwrap();
+    run(&["--check-dictionary"], true);
+    run(
+        &["--update-dictionary", package.path().to_str().unwrap()],
+        true,
+    );
+    assert!(data.join("dictionaries/active.json").is_file());
+    assert!(!installed.join("dictionaries").exists());
+    fs::write(portable.join(file), b"broken").unwrap();
+    run(&["--check-dictionary"], true);
+    assert_eq!(
+        fs::read_to_string(installed.join("config.toml")).unwrap(),
+        legacy
+    );
+    assert!(!cwd.join("GloselData").exists());
+
+    let moved = profile.path().join("已移动 便携版");
+    fs::rename(&portable, &moved).unwrap();
+    for (flag, expected) in [
+        ("--check-config", "portable=true"),
+        ("--check-vocabulary", "count=1"),
+        ("--check-dictionary", "本地词典检查通过"),
+    ] {
+        let mut cmd = Command::new(moved.join("glosel.exe"));
+        cmd.env_remove("APPDATA").current_dir(&cwd);
+        assert!(check(cmd, &[flag], true).contains(expected));
+    }
+}
+
+#[test]
+fn c18_invalid_portable_layout_never_falls_back_to_installed_data() {
+    let profile = Profile::new();
+    let folder = profile.path().join("便携 目录");
+    fs::create_dir(&folder).unwrap();
+    let exe = folder.join("glosel.exe");
+    fs::copy(env!("CARGO_BIN_EXE_glosel"), &exe).unwrap();
+    let marker = folder.join("glosel.portable");
+    let root = folder.join("GloselData");
+    let reject = |flag, message: &str| {
+        let out = Command::new(&exe)
+            .env("APPDATA", profile.path())
+            .arg(flag)
+            .output()
+            .unwrap();
+        assert!(!out.status.success());
+        let error = String::from_utf8(out.stderr).unwrap();
+        assert!(error.contains(message) && !error.contains("Private"));
+        assert!(!profile.path().join("Glosel").exists());
+    };
+    fs::write(&marker, "Private").unwrap();
+    reject("--init-config", "glosel.portable");
+    fs::write(&marker, []).unwrap();
+    fs::write(&root, "Private").unwrap();
+    reject("--check-vocabulary", "GloselData");
+    fs::remove_file(&root).unwrap();
+    fs::create_dir(&root).unwrap();
+    let config = root.join("config.toml");
+    fs::write(&config, "version=1\napi_key='Private'").unwrap();
+    reject("--check-config", r"GloselData\config.toml");
+    fs::remove_file(marker).unwrap();
+    reject("--init-config", "缺少 glosel.portable");
+    assert_eq!(
+        fs::read_to_string(config).unwrap(),
+        "version=1\napi_key='Private'"
+    );
 }
 
 #[test]

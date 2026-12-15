@@ -170,6 +170,11 @@ $required = [ordered]@{
     '生词本写锁重试' = 'b14_lock_conflict_can_be_retried'
     '配置与词库重启' = 'c16_restart_preserves_bad_profiles_and_retries_read_only_manifest'
     '迁移中断与新版保护' = 'c16_interrupted_migration_recovers_on_restart_and_rejects_newer_files'
+    '便携目录移动与双模式隔离' = 'c18_portable_and_installed_commands_use_separate_roots_across_moves'
+    '异常便携目录禁止回退' = 'c18_invalid_portable_layout_never_falls_back_to_installed_data'
+    '便携引导不注册' = 'desktop::welcome::tests::c18_portable_setup_never_registers_and_restart_preserves_settings'
+    '便携登录项隔离' = 'startup::tests::c18_portable_login_is_blocked_before_registry_access'
+    '实例重复与异常释放' = 'startup::tests::duplicate_and_failed_startup_release_instance_handles'
 }
 
 # 只核对可自动运行的子集。A14、B22、C13、C14 另由后面的归档脚本复算。
@@ -228,6 +233,7 @@ $phase3 = [ordered]@{
     C12 = '正文排版排除提示','延迟样例命中核验','托管库预开后复核','流式回环三片段'
     C15 = '转交与日志标记','配置诊断标记','配置检查脱敏','候选缺失凭据','端点凭据隔离','旧配置与显式入口不转交','跨服务转交限制','流式查询取消与改选','多服务复制授权'
     C16 = '迁移中断与新版保护','配置与词库重启','只读配置保护','设置保存失败保护','锁定清单恢复','生词本写锁重试','生词本只读保护','生词本结构迁移回滚','生词本批量写入回滚','生词本跨格式交换','生词本收藏到重建检索','生词本坏记录和版本检查'
+    C18 = '便携目录移动与双模式隔离','异常便携目录禁止回退','便携引导不注册','便携登录项隔离','登录启动项归属','实例重复与异常释放'
 }
 
 function Assert-GloselCases($Cases, $Prefix, [int[]]$Numbers, $Passed) {
@@ -277,7 +283,7 @@ try {
     }
     Assert-GloselCases $phase1 A (1..13) $passed
     Assert-GloselCases $phase2 B (1..21) $passed
-    Assert-GloselCases $phase3 C (1..12 + 15,16) $passed
+    Assert-GloselCases $phase3 C (1..12 + 15,16,18) $passed
     Write-Output "工作区通过 $($passed.Count) 项，覆盖全部 $($required.Count) 组代表用例。"
     & "$PSScriptRoot/check-phase0.ps1"
     & "$PSScriptRoot/check-mvp.ps1"

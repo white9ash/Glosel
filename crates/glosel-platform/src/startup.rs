@@ -3,26 +3,118 @@ use std::{
     env, fs, io,
     os::windows::{
         ffi::OsStrExt,
+        fs::MetadataExt,
         io::{FromRawHandle, OwnedHandle},
     },
     path::{Path, PathBuf},
     ptr,
+    sync::LazyLock,
 };
 use windows_sys::Win32::{
     Foundation::{ERROR_ALREADY_EXISTS, GetLastError},
     Security::{GetLengthSid, GetTokenInformation, TOKEN_QUERY, TOKEN_USER, TokenUser},
-    Storage::FileSystem::{MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH, MoveFileExW},
+    Storage::FileSystem::{
+        FILE_ATTRIBUTE_REPARSE_POINT, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
+        MoveFileExW,
+    },
     System::Threading::{CreateMutexW, GetCurrentProcess, OpenProcessToken},
     UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL},
 };
 
-/// 标准目录。无法定位用户配置时不能静默切换到当前工作目录。
+/// 进程首次访问时固定模式和绝对路径，避免更换标记后后台线程写入另一个配置。
+pub struct DataProfile {
+    exe: PathBuf,
+    root: PathBuf,
+    portable: bool,
+}
+
+fn entry(path: &Path) -> io::Result<Option<fs::Metadata>> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) if meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 => {
+            Err(io::Error::other("便携标记和数据目录不能是链接或重解析点"))
+        }
+        Ok(meta) => Ok(Some(meta)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(_) => Err(io::Error::other("无法检查便携标记或数据目录，请检查权限")),
+    }
+}
+
+impl DataProfile {
+    fn resolve(exe: PathBuf, appdata: Option<PathBuf>) -> io::Result<Self> {
+        let dir = exe
+            .parent()
+            .filter(|p| p.is_absolute())
+            .ok_or(io::ErrorKind::InvalidInput)?;
+        let data = dir.join("GloselData");
+        let portable = match entry(&dir.join("glosel.portable"))? {
+            Some(marker) if marker.is_file() && marker.len() == 0 => true,
+            Some(_) => return Err(io::Error::other("glosel.portable 必须是空的普通文件")),
+            None => false,
+        };
+        let root = match (portable, entry(&data)?) {
+            (true, Some(meta)) if !meta.is_dir() => {
+                return Err(io::Error::other("便携数据目录 GloselData 被其他文件占用"));
+            }
+            (true, _) => data,
+            (false, Some(_)) => {
+                return Err(io::Error::other(
+                    "发现 GloselData 但缺少 glosel.portable，请检查便携版文件是否完整",
+                ));
+            }
+            (false, None) => appdata
+                .filter(|p| p.is_absolute())
+                .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "无法定位 %APPDATA%"))?
+                .join("Glosel"),
+        };
+        Ok(Self {
+            exe,
+            root,
+            portable,
+        })
+    }
+
+    /// 只按当前 EXE 定位。读取模式和目录不创建文件，也不访问登录项。
+    pub fn current() -> io::Result<&'static Self> {
+        static PROFILE: LazyLock<io::Result<DataProfile>> = LazyLock::new(|| {
+            DataProfile::resolve(
+                env::current_exe()?,
+                env::var_os("APPDATA").map(PathBuf::from),
+            )
+        });
+        PROFILE
+            .as_ref()
+            .map_err(|e| io::Error::new(e.kind(), e.to_string()))
+    }
+
+    /// 便携模式使用独立数据目录，不读写 Windows 登录启动项。
+    pub fn is_portable(&self) -> bool {
+        self.portable
+    }
+
+    /// 配置、生词本和托管词库的共同根目录。
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    /// 手动词库位于程序旁边，和工作目录无关。
+    pub fn executable_dir(&self) -> io::Result<&Path> {
+        self.exe.parent().ok_or(io::ErrorKind::InvalidInput.into())
+    }
+
+    fn login_command(&self) -> io::Result<String> {
+        if self.portable {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "便携版不管理登录启动项",
+            ));
+        }
+        startup_command(&self.exe)
+    }
+}
+
+/// 当前数据根目录。无法定位时不切换到其他模式或当前工作目录。
 pub fn config_dir() -> io::Result<PathBuf> {
-    env::var_os("APPDATA")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .map(|dir| dir.join("Glosel"))
-        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "无法定位 %APPDATA%"))
+    Ok(DataProfile::current()?.root().to_owned())
 }
 
 fn startup_command(path: &Path) -> io::Result<String> {
@@ -56,7 +148,7 @@ fn registered(key: &windows_registry::Key, expected: &str) -> io::Result<bool> {
 
 /// 只读检查本程序的当前用户登录启动项，不创建键值。
 pub fn autostart_enabled() -> io::Result<bool> {
-    let expected = startup_command(&env::current_exe()?)?;
+    let expected = DataProfile::current()?.login_command()?;
     match windows_registry::CURRENT_USER.open(RUN) {
         Ok(key) => registered(&key, &expected),
         Err(err) if err.code().0 == 0x80070002_u32 as i32 => Ok(false),
@@ -66,7 +158,7 @@ pub fn autostart_enabled() -> io::Result<bool> {
 
 /// 仅在用户明确要求时切换。遇到同名不同值时不覆盖、不删除。
 pub fn set_autostart(enabled: bool) -> io::Result<()> {
-    let expected = startup_command(&env::current_exe()?)?;
+    let expected = DataProfile::current()?.login_command()?;
     if autostart_enabled()? == enabled {
         return Ok(());
     }
@@ -151,8 +243,18 @@ pub fn publish_config(temp: &Path, dest: &Path, replace: bool) -> io::Result<()>
     if temp.parent() != dest.parent() || temp == dest {
         return Err(io::ErrorKind::InvalidInput.into());
     }
-    let from = wide(temp)?;
-    let to = wide(dest)?;
+    let mut from = wide(temp)?;
+    let mut to = wide(dest)?;
+    // 托管库文件名包含完整摘要，深层便携目录下可能超过 Win32 普通路径上限。
+    // 仅规范化已存在的共同父目录，不能跟随目标文件链接或要求目标已存在。
+    if from.len() > 260 || to.len() > 260 {
+        let parent = temp.parent().ok_or(io::ErrorKind::InvalidInput)?;
+        let dir = fs::canonicalize(parent)?;
+        let resolve =
+            |path: &Path| wide(&dir.join(path.file_name().ok_or(io::ErrorKind::InvalidInput)?));
+        from = resolve(temp)?;
+        to = resolve(dest)?;
+    }
     let flags = MOVEFILE_WRITE_THROUGH
         | if replace {
             MOVEFILE_REPLACE_EXISTING
@@ -225,6 +327,23 @@ impl Instance {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn c18_portable_login_is_blocked_before_registry_access() {
+        let mut profile = DataProfile {
+            exe: PathBuf::from(r"C:\中文 目录\glosel.exe"),
+            root: PathBuf::from(r"C:\中文 目录\GloselData"),
+            portable: true,
+        };
+        assert_eq!(
+            profile.login_command().unwrap_err().kind(),
+            io::ErrorKind::Unsupported
+        );
+        profile.portable = false;
+        let command = profile.login_command().unwrap();
+        assert!(owns_autostart(Some(&command), &command).unwrap());
+        assert!(owns_autostart(Some(r#""D:\glosel.exe""#), &command).is_err());
+    }
 
     #[test]
     fn duplicate_and_failed_startup_release_instance_handles() {

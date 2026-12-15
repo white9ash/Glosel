@@ -10,22 +10,50 @@ use std::{
 
 const TEMPLATE: &str = include_str!("config.template.toml");
 const MAX_BYTES: u64 = 1024 * 1024;
-const LOCATION: &str = r"%APPDATA%\Glosel\config.toml";
-
-pub struct Settings(PathBuf);
+pub struct Settings {
+    dir: PathBuf,
+    portable: bool,
+}
 
 impl Settings {
     #[cfg(test)]
     pub(crate) fn isolated(dir: &std::path::Path) -> Self {
-        Self(dir.to_owned())
+        Self {
+            dir: dir.to_owned(),
+            portable: false,
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn isolated_portable(dir: &std::path::Path) -> Self {
+        Self {
+            dir: dir.to_owned(),
+            portable: true,
+        }
     }
 
     pub fn standard() -> Result<Self> {
-        Ok(Self(glosel_platform::config_dir()?))
+        let profile = glosel_platform::DataProfile::current()?;
+        Ok(Self {
+            dir: profile.root().to_owned(),
+            portable: profile.is_portable(),
+        })
+    }
+
+    pub(crate) fn portable(&self) -> bool {
+        self.portable
+    }
+
+    fn location(&self) -> &'static str {
+        if self.portable {
+            r"程序旁的 GloselData\config.toml"
+        } else {
+            r"%APPDATA%\Glosel\config.toml"
+        }
     }
 
     fn file(&self) -> PathBuf {
-        self.0.join("config.toml")
+        self.dir.join("config.toml")
     }
 
     pub fn load(&self) -> Result<Option<Config>> {
@@ -33,7 +61,7 @@ impl Settings {
             .as_deref()
             .map(Config::parse)
             .transpose()
-            .with_context(|| format!("config.toml 校验失败，未启动取词。请修正 {LOCATION} 后重启，或运行 glosel --check-config 复查"))
+            .with_context(|| format!("config.toml 校验失败，未启动取词。请修正 {} 后重启，或运行 glosel --check-config 复查", self.location()))
     }
 
     pub(crate) fn source(&self) -> Result<Option<String>> {
@@ -81,12 +109,12 @@ impl Settings {
             }
         }
         let text = next.encode()?;
-        fs::create_dir_all(&self.0).context("无法创建配置目录")?;
+        fs::create_dir_all(&self.dir).context("无法创建配置目录，请检查写入权限")?;
         let lock = fs::File::options()
             .create(true)
             .truncate(false)
             .write(true)
-            .open(self.0.join("config.lock"))
+            .open(self.dir.join("config.lock"))
             .context("无法打开配置写锁")?;
         lock.try_lock().context("其他窗口正在保存，请稍后重试")?;
         if self.source()?.as_deref() != expected {
@@ -113,7 +141,7 @@ impl Settings {
 
     pub fn initialize(&self) -> Result<()> {
         self.save(TEMPLATE, false)?;
-        tracing::info!("已生成离线模板 {LOCATION}，重启后生效");
+        tracing::info!("已生成离线模板 {}，重启后生效", self.location());
         Ok(())
     }
 
@@ -148,6 +176,7 @@ impl Settings {
                 - usize::from(config.provider() != glosel_core::config::Provider::Offline)
         };
         tracing::info!(
+            portable = self.portable,
             allow_fallback = config.allows_fallback(),
             enabled_services,
             pending_services,
@@ -181,12 +210,12 @@ impl Settings {
             bail!("config.toml 超过 1 MiB");
         }
         Config::parse(input)?;
-        fs::create_dir_all(&self.0).context("无法创建配置目录")?;
+        fs::create_dir_all(&self.dir).context("无法创建配置目录，请检查写入权限")?;
         let dest = self.file();
         let (temp, mut file) = loop {
             let id = NEXT.fetch_add(1, Ordering::Relaxed);
             let path = self
-                .0
+                .dir
                 .join(format!(".config-{}-{id}.tmp", std::process::id()));
             match create(&path) {
                 Ok(file) => break (path, file),
@@ -220,7 +249,7 @@ mod tests {
 
     fn sandbox() -> (Sandbox, Settings) {
         let dir = Sandbox::new();
-        let settings = Settings(dir.path().join("配置"));
+        let settings = Settings::isolated(&dir.path().join("配置"));
         (dir, settings)
     }
 
@@ -286,7 +315,7 @@ vocabulary="Ctrl+Alt+B"
         assert_eq!(store.source().unwrap().unwrap(), saved);
         let lock = fs::File::options()
             .write(true)
-            .open(store.0.join("config.lock"))
+            .open(store.dir.join("config.lock"))
             .unwrap();
         lock.try_lock().unwrap();
         assert!(store.apply(Some(&saved), &offline, |_| panic!()).is_err());
@@ -320,7 +349,7 @@ vocabulary="Ctrl+Alt+B"
     fn missing_init_no_clobber_and_restart() {
         let (_dir, store) = sandbox();
         assert!(store.load().unwrap().is_none());
-        assert!(!store.0.exists());
+        assert!(!store.dir.exists());
         store.initialize().unwrap();
         store.check().unwrap();
         let old = store.load().unwrap().unwrap();
@@ -334,7 +363,7 @@ vocabulary="Ctrl+Alt+B"
             store.load().unwrap().unwrap().provider(),
             Provider::GoogleWeb
         );
-        assert_eq!(fs::read_dir(&store.0).unwrap().count(), 1);
+        assert_eq!(fs::read_dir(&store.dir).unwrap().count(), 1);
     }
 
     #[test]
@@ -350,7 +379,7 @@ vocabulary="Ctrl+Alt+B"
         assert!(store.save("version=1", true).is_err());
         drop(locked);
         assert_eq!(fs::read_to_string(store.file()).unwrap(), TEMPLATE);
-        assert_eq!(fs::read_dir(&store.0).unwrap().count(), 1);
+        assert_eq!(fs::read_dir(&store.dir).unwrap().count(), 1);
         assert!(store.save("version=0", true).is_err());
         assert_eq!(fs::read_to_string(store.file()).unwrap(), TEMPLATE);
     }
@@ -379,21 +408,21 @@ vocabulary="Ctrl+Alt+B"
         // Windows 目录的只读属性不阻止创建文件。仅在新建临时文件处模拟 ACL 拒绝。
         let error = store
             .save_with("version=1", true, |path| {
-                assert_eq!(path.parent(), Some(store.0.as_path()));
+                assert_eq!(path.parent(), Some(store.dir.as_path()));
                 Err(io::ErrorKind::PermissionDenied.into())
             })
             .unwrap_err();
         assert!(error.to_string().contains("创建临时文件"));
         assert_eq!(fs::read_to_string(store.file()).unwrap(), TEMPLATE);
-        assert_eq!(fs::read_dir(&store.0).unwrap().count(), 1);
+        assert_eq!(fs::read_dir(&store.dir).unwrap().count(), 1);
     }
 
     #[test]
     fn read_only_and_unavailable_destinations() {
         let (_dir, store) = sandbox();
-        fs::write(&store.0, "occupied").unwrap();
+        fs::write(&store.dir, "occupied").unwrap();
         assert!(store.initialize().is_err());
-        fs::remove_file(&store.0).unwrap();
+        fs::remove_file(&store.dir).unwrap();
         store.initialize().unwrap();
         let original = fs::metadata(store.file()).unwrap().permissions();
         let mut ro = original.clone();

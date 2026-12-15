@@ -6,6 +6,20 @@ use glosel_engine::package::Release;
 use std::{fs, io};
 
 #[test]
+fn c18_portable_setup_never_registers_and_restart_preserves_settings() {
+    let dir = Sandbox::new();
+    let store = Settings::isolated_portable(dir.path());
+    let done = Choices::default()
+        .finish(&store, || panic!(), |_| panic!(), || panic!())
+        .unwrap();
+    assert!(!done.registration_failed);
+    let restart = Settings::isolated_portable(dir.path());
+    let loaded = restart.load().unwrap();
+    assert!(!needed(&RunMode::Resident, loaded.as_ref()));
+    assert!(loaded == Some(done.config));
+}
+
+#[test]
 fn b17_to_b20_install_upgrade_edit_and_restart_keep_access_boundaries() {
     use glosel_core::config::{Shortcut, Theme};
     for upgraded in [false, true] {

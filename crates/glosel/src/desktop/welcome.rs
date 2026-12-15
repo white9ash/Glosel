@@ -51,7 +51,7 @@ impl Choices {
         }
         // 原子创建也能拒绝检查之后才出现的配置。只有保存成功后才允许注册。
         let config = settings.create_profile(self.provider)?;
-        let registration_failed = self.autostart && register().is_err();
+        let registration_failed = !settings.portable() && self.autostart && register().is_err();
         Ok(Completed {
             config,
             registration_failed,
@@ -343,7 +343,11 @@ impl Render for Welcome {
                                 }),
                         ),
                     )
-                    .child(
+                    .child(if self.settings.portable() {
+                        div()
+                            .text_color(p.muted)
+                            .child("便携版将数据保存在程序旁的 GloselData 文件夹，不设置登录启动。")
+                    } else {
                         div()
                             .flex()
                             .items_center()
@@ -364,8 +368,8 @@ impl Render for Welcome {
                                             cx.notify();
                                         }
                                     })),
-                            ),
-                    ),
+                            )
+                    }),
             );
         // 主操作和错误提示固定在滚动区外，避免长目录挤走保存、取消入口。
         let footer = div()

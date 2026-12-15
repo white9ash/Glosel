@@ -207,7 +207,7 @@ pub fn run() -> Result<()> {
     // 在读配置、访问凭据或注册热键之前排除重复实例，工作线程回收后再释放。
     let _instance = Instance::acquire()
         .context("无法检查 Glosel 实例")?
-        .context("Glosel 已在当前会话运行，请查看托盘")?;
+        .context("Glosel 已在当前会话运行，请先从托盘退出再切换版本")?;
     let settings = Settings::standard()?;
     let config = settings.load()?;
     if phase2 {
@@ -460,7 +460,7 @@ fn start_session(
                             Ok(Command::OpenConfig) => {
                                 cx.background_executor().spawn(async {
                                     if glosel_platform::open_config_dir().is_err() {
-                                        tracing::warn!(r"无法打开 %APPDATA%\Glosel，请检查目录权限");
+                                        tracing::warn!("无法打开当前数据目录，请检查目录权限");
                                     }
                                 }).detach();
                                 continue;
