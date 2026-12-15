@@ -27,12 +27,48 @@ fn current(dir: &Path) -> Result<Option<Release>> {
     }
 }
 
-pub(super) fn installed() -> Result<Option<PathBuf>> {
-    active_path(&directory()?)
+// 安装时的校验不能覆盖后续文件损坏。热查询比较清单与文件信息，首次打开或变化时才重算摘要。
+#[derive(PartialEq, Eq)]
+pub(super) struct Managed {
+    path: PathBuf,
+    release: Release,
+    stamp: (u64, std::time::SystemTime),
 }
 
-fn active_path(dir: &Path) -> Result<Option<PathBuf>> {
-    Ok(current(dir)?.map(|release| dir.join(release.filename())))
+impl Managed {
+    fn stamp(path: &Path) -> Result<(u64, std::time::SystemTime)> {
+        let meta = fs::symlink_metadata(path)?;
+        ensure!(meta.is_file(), "托管词库不是普通文件");
+        Ok((meta.len(), meta.modified()?))
+    }
+
+    pub(super) fn unchanged(&self) -> bool {
+        Self::stamp(&self.path).is_ok_and(|stamp| stamp == self.stamp)
+    }
+
+    pub(super) fn open(&self) -> Result<Dictionary> {
+        self.release.verify(&self.path)?;
+        let db = Dictionary::open(&self.path)?;
+        ensure!(self.unchanged(), "校验期间托管词库发生变化");
+        Ok(db)
+    }
+}
+
+pub(super) fn installed() -> Result<Option<Managed>> {
+    active_database(&directory()?)
+}
+
+pub(super) fn active_database(dir: &Path) -> Result<Option<Managed>> {
+    let Some(release) = current(dir)? else {
+        return Ok(None);
+    };
+    let path = dir.join(release.filename());
+    let stamp = Managed::stamp(&path)?;
+    Ok(Some(Managed {
+        path,
+        release,
+        stamp,
+    }))
 }
 
 pub(super) async fn run(location: &str, check: bool) -> Result<()> {

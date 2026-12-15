@@ -516,6 +516,43 @@ async fn online_misses_preserve_text_and_reuse_cache_only_after_dictionary_looku
 }
 
 #[tokio::test]
+async fn c09_modified_managed_database_never_submits_a_false_miss() {
+    use crate::desktop::dictionary_update::active_database;
+    use Expected::*;
+    use glosel_engine::package::Release;
+
+    let servers = Endpoints::bind().await;
+    let dir = Sandbox::new();
+    let root = dir.path();
+    drop(install(&dir));
+    let release = Release::for_database(1, &root.join(FILE)).unwrap();
+    let path = root.join(release.filename());
+    fs::rename(root.join(FILE), &path).unwrap();
+    fs::write(root.join("active.json"), release.encode()).unwrap();
+
+    let plan = plan("google-web");
+    let resolve = query::resolver_with_updates(&plan, || panic!(), || active_database(root));
+    let mut q = Queries::new(&plan, &servers, &resolve);
+    q.hotkey("running", Entry("跑步")).await;
+    // 模拟安装后意外覆盖。数据库仍可读，只有内容和摘要已不符合激活清单。
+    let writer = Connection::open(&path).unwrap();
+    writer
+        .execute_batch("DELETE FROM entries; CREATE TABLE extra(n INTEGER)")
+        .unwrap();
+    drop(writer);
+    q.hotkey("running", Failed(Failure::DictionaryUnavailable))
+        .await;
+    q.click(PARAGRAPH);
+    q.finish(Failed(Failure::DictionaryUnavailable)).await;
+    let cold = query::resolver_with_updates(&plan, || panic!(), || active_database(root));
+    let mut restarted = Queries::new(&plan, &servers, &cold);
+    restarted
+        .hotkey("running", Failed(Failure::DictionaryUnavailable))
+        .await;
+    servers.assert_idle().await;
+}
+
+#[tokio::test]
 async fn missing_dictionary_allows_online_only_but_broken_files_and_query_errors_stop() {
     use Expected::*;
     let servers = Endpoints::bind().await;

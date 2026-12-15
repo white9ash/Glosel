@@ -124,9 +124,10 @@ pub(super) fn resolver(
 pub(super) fn resolver_with_updates(
     plan: &LaunchPlan,
     open: impl FnOnce() -> LocalDb,
-    installed: impl Fn() -> Result<Option<std::path::PathBuf>>,
+    installed: impl Fn() -> Result<Option<super::dictionary_update::Managed>>,
 ) -> impl Fn(String, bool) -> Lookup {
     let managed = std::cell::RefCell::new(None);
+    let seen_manifest = std::cell::Cell::new(false);
     let db = LazyCell::new(|| {
         let db = open();
         tracing::info!(available = matches!(db, Ok(Some(_))), "本地 ECDICT");
@@ -137,21 +138,33 @@ pub(super) fn resolver_with_updates(
             return Lookup::Text(text);
         }
         match installed() {
-            Ok(Some(path)) => {
+            Ok(Some(version)) => {
+                seen_manifest.set(true);
                 let mut slot = managed.borrow_mut();
-                if !matches!(&*slot, Some((active, _)) if active == &path) {
-                    let Ok(dictionary) = Dictionary::open(&path) else {
+                if !matches!(&*slot, Some((active, _)) if active == &version) {
+                    *slot = None;
+                    let Ok(dictionary) = version.open() else {
                         return Lookup::Failed(Failure::DictionaryUnavailable);
                     };
-                    *slot = Some((path, Ok(Some(dictionary))));
+                    *slot = Some((version, Ok(Some(dictionary))));
                 }
-                match &*slot {
-                    Some((_, active)) => lookup(active, only_local, text),
-                    None => Lookup::Failed(Failure::DictionaryUnavailable),
+                let Some((version, active)) = &*slot else {
+                    return Lookup::Failed(Failure::DictionaryUnavailable);
+                };
+                let result = lookup(active, only_local, text);
+                // 查询期间文件被改写时，不能把异常造成的未命中提交给在线服务。
+                if matches!(result, Lookup::Text(_)) && !version.unchanged() {
+                    *slot = None;
+                    return Lookup::Failed(Failure::DictionaryUnavailable);
                 }
+                result
             }
-            Ok(None) if managed.borrow().is_none() => lookup(&db, only_local, text),
-            _ => Lookup::Failed(Failure::DictionaryUnavailable),
+            Ok(None) if !seen_manifest.get() => lookup(&db, only_local, text),
+            _ => {
+                seen_manifest.set(true);
+                *managed.borrow_mut() = None;
+                Lookup::Failed(Failure::DictionaryUnavailable)
+            }
         }
     }
 }
@@ -173,7 +186,7 @@ pub(super) fn lookup(db: &LocalDb, only_local: bool, text: String) -> Lookup {
 
 pub(super) fn check_dictionary() -> Result<()> {
     let db = match super::dictionary_update::installed()? {
-        Some(path) => Ok(Some(Dictionary::open(&path)?)),
+        Some(version) => Ok(Some(version.open()?)),
         None => local_dictionary(),
     };
     validate_samples(&db)?;

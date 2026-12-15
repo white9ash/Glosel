@@ -36,7 +36,7 @@ async fn b04_activate_only_complete_versions_and_refresh_the_reader() {
     let dir = target.path();
     let store = local(&source);
     let plan = RunMode::Service(Provider::GoogleWeb).plan(None).unwrap();
-    let resolve = query::resolver_with_updates(&plan, || Ok(None), || active_path(dir));
+    let resolve = query::resolver_with_updates(&plan, || Ok(None), || active_database(dir));
     let check = |expected| {
         let Lookup::Local(entry) = resolve("bilingual".into(), false) else {
             panic!()
@@ -76,6 +76,43 @@ async fn b04_activate_only_complete_versions_and_refresh_the_reader() {
 }
 
 #[tokio::test]
+async fn c09_same_size_damage_stops_routing_until_a_valid_update() {
+    let source = Sandbox::new();
+    let target = Sandbox::new();
+    let dir = target.path();
+    let store = local(&source);
+    let v1 = package(source.path(), 1);
+    install(dir, &store, &v1).await.unwrap();
+    let file = dir.join(v1.filename());
+    let size = fs::metadata(&file).unwrap().len();
+    Connection::open(&file)
+        .unwrap()
+        .execute("DELETE FROM entries WHERE word='bilingual'", [])
+        .unwrap();
+    assert_eq!(fs::metadata(&file).unwrap().len(), size);
+    assert!(
+        Dictionary::open(&file)
+            .unwrap()
+            .lookup("bilingual")
+            .unwrap()
+            .is_none()
+    );
+
+    let plan = RunMode::Service(Provider::GoogleWeb).plan(None).unwrap();
+    let resolve = query::resolver_with_updates(&plan, || panic!(), || active_database(dir));
+    let blocked = Lookup::Failed(Failure::DictionaryUnavailable);
+    assert_eq!(resolve("bilingual".into(), false), blocked);
+    fs::remove_file(dir.join(ACTIVE)).unwrap();
+    assert_eq!(resolve("bilingual".into(), false), blocked);
+    let v2 = package(source.path(), 2);
+    install(dir, &store, &v2).await.unwrap();
+    let Lookup::Local(entry) = resolve("bilingual".into(), false) else {
+        panic!("合法更新后应恢复本地命中")
+    };
+    assert_eq!(entry.senses[0].meaning, "双语的2");
+}
+
+#[tokio::test]
 async fn b04_queries_keep_old_version_during_partial_download() {
     let source = Sandbox::new();
     let target = Sandbox::new();
@@ -83,7 +120,7 @@ async fn b04_queries_keep_old_version_during_partial_download() {
     let v1 = package(source.path(), 1);
     install(dir, &local(&source), &v1).await.unwrap();
     let plan = RunMode::Service(Provider::Offline).plan(None).unwrap();
-    let resolve = query::resolver_with_updates(&plan, || Ok(None), || active_path(dir));
+    let resolve = query::resolver_with_updates(&plan, || Ok(None), || active_database(dir));
     let check = |version| {
         let Lookup::Local(entry) = resolve("bilingual".into(), true) else {
             panic!("更新期间丢失了可用词库")

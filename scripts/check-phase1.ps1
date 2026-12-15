@@ -140,6 +140,8 @@ $required = [ordered]@{
     '大字号与弹窗最小高度' = 'popup::tests::c06_minimum_height_tracks_wrapped_header_and_large_text'
     '引导安装失败后跳过' = 'desktop::welcome::tests::c07_skip_after_failed_install_keeps_offline_choices_on_restart'
     '设置预览与测试权限' = 'desktop::preferences::tests::c07_preview_separates_resident_queries_from_explicit_probes'
+    '托管库改写阻止外发' = 'desktop::work::queries::c09_modified_managed_database_never_submits_a_false_miss'
+    '等长损坏与更新恢复' = 'desktop::dictionary_update::tests::c09_same_size_damage_stops_routing_until_a_valid_update'
 }
 
 # 每个 B 编号至少关联一个真实通过的测试。仅代表可离线验证的部分。
