@@ -580,6 +580,44 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "B19 已录制并预览后运行，临时占用 Ctrl+Shift+9 60 秒，验证保存冲突与释放"]
+    fn hotkey_conflict_on_desktop() {
+        use super::*;
+        let old = Hotkeys::default();
+        let key = Shortcut::new(true, false, true, "9").unwrap();
+        let new = Hotkeys {
+            vocabulary: Some(key),
+            ..old
+        };
+        assert!(register(null_mut(), SELECT, key), "组合已被其他程序占用");
+        // 由另一线程模拟设置页的保存检查，不消费全局热键消息或用户按键。
+        let blocked = thread::spawn(move || check_hotkeys(old, new)).join();
+        if matches!(blocked, Ok(Err(conflict)) if conflict == key) {
+            eprintln!("已占用 Ctrl+Shift+9，请在 60 秒内点击确认保存，核对提示及原绑定。");
+            thread::sleep(std::time::Duration::from_secs(60));
+        }
+        // SAFETY: 仅在注册成功的同一线程撤销本次测试持有的编号。
+        assert_ne!(unsafe { UnregisterHotKey(null_mut(), SELECT) }, 0);
+        assert!(matches!(blocked, Ok(Err(conflict)) if conflict == key));
+        assert!(check_hotkeys(old, new).is_ok());
+    }
+
+    #[test]
+    #[ignore = "B19 退出隔离验收实例后运行，短暂试注册本轮两个组合"]
+    fn hotkeys_released_on_desktop() {
+        use super::*;
+        let keys = Hotkeys {
+            vocabulary: Some(Shortcut::new(true, false, true, "8").unwrap()),
+            ..Hotkeys::default()
+        };
+        for key in [keys.translate, keys.vocabulary.unwrap()] {
+            assert!(register(null_mut(), SELECT, key), "仍被占用 {key}");
+            // SAFETY: 上一步在本线程成功注册，立即撤销相同的编号。
+            assert_ne!(unsafe { UnregisterHotKey(null_mut(), SELECT) }, 0);
+        }
+    }
+
+    #[test]
     #[ignore = "托盘交互验收。需先退出 Glosel，临时注册 Alt+Q，不读写剪贴板"]
     fn clipboard_warning_on_desktop() {
         use super::*;

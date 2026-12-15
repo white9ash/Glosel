@@ -14,6 +14,8 @@ $manual = @(
     'desktop::popup_check::copy_loopback_result_on_desktop'
     'dictionary::tests::verify_local_p03_dictionary'
     'desktop::tests::clipboard_warning_on_desktop'
+    'desktop::tests::hotkey_conflict_on_desktop'
+    'desktop::tests::hotkeys_released_on_desktop'
     'copy::snapshot::probe::guarded_desktop'
     'copy::snapshot::probe::notepad_rewrite'
     'copy::snapshot::station::isolated_clipboard'
