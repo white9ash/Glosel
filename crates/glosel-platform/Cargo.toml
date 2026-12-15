@@ -2,6 +2,7 @@
 name = "glosel-platform"
 edition.workspace = true
 version.workspace = true
+license.workspace = true
 publish.workspace = true
 
 [[example]]
