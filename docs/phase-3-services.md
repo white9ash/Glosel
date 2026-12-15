@@ -35,3 +35,28 @@
 - [弹窗](../crates/glosel/src/popup.rs)把“机器翻译”和白底 Google 标识放在标题栏，复制仍只取正文。本地注入 Google 长文，连同原有三类内容，在 125% 单屏四角以浅色 16、深色 20 复跑窗口专项，32/32 通过，80 次定位未发现越界或尺寸偏差，焦点保持。该项检查几何和焦点，未逐像素核验标识。测试程序 SHA-256 前缀 `F09AD2B18961`。
 
 未使用真实选区、密钥、Cloud 或兼容服务。网页成功路径、分时稳定性与其他端点的连接、常驻查询、流式显示、改选和切窗取消仍需分开验收。不得以回环结果推断公开服务可用。
+
+## P3-3.4 发音与设备实听
+
+**C11 本机公开样例实听通过。** 用户确认两次 `apple` 口音可辨，短语和整句正确，长句中途停止。用户另行确认 Windows 回退的 `apple` 和 `It works.` 均能听到，内容正确。测试后只读核对到 Windows 默认输出为耳机，未记录设备标识，未改音量或录制系统音频。听感只对应本轮设备和样例。
+
+**桌面播放**　基于 `4e79c3d`，release 语音子进程 SHA-256 为 `57E86FCF176651F82A1040FC91AE62D2D9BDD69783347E939669CF2A0E1707B4`，专项程序摘要前缀为 `43A1324BA223`。[弹窗专项](../crates/glosel/src/desktop/popup_check.rs)注入公开词条和译文，通过按钮共用的请求校验及播放队列逐步触发。沿用[此前桌面点击验证](phase-2-voice-sources.md)，本轮没有模拟鼠标点击。只为两个单词口音访问 Free Dictionary 和 Wikimedia。
+
+| 样例 | 已核对的来源和行为 | 提交至收到完成回执 |
+| --- | --- | ---: |
+| [英式 apple](https://commons.wikimedia.org/wiki/File:En-uk-apple.ogg) | 9014262，Association Shtooka、Judith Franck，CC BY 3.0 US | 4,379 ms |
+| [美式 apple](https://commons.wikimedia.org/wiki/File:En-us-apple.ogg) | 718877，Dvortygirl，CC BY-SA 3.0 | 2,313 ms |
+| take into account | Piper，核对原短语，权限仅限本机 | 2,860 ms |
+| It works. | Piper，正文仅显示中文，核对送入队列的英文原句，权限仅限本机 | 2,398 ms |
+
+耗时含下载或合成、播放和状态轮询，不能据此推算开始出声的延迟。自动验证文件编号、作者关键字、许可及播放成功。回退或错误均不能代替主音源通过。
+
+**回退与停止**　向 [Release 子进程](../crates/glosel/src/speech_worker.rs)提供无效 MP3，另在测试进程内取消模型目录设置，两项都收到 Windows 回退成功回执。未删除模型。Piper 长句请求在第 5 秒触发取消，5,231 ms 时返回，未回退系统音色。三项有声专项结束 500 ms 后，未发现 Glosel 或 Piper 进程。该计时包含进程回收，未量化设备停声延迟。
+
+**静音合成与回归**　WinRT 的 Huihui、Yaoyao、Kangkang 三个中文音色通过缓存隔离检查。桌面 SAPI 有 Zira 美式音色，英语原文合成、取消和缓存复用通过。本机缺少 en-GB 系统音色，英式录音可用，缺失时不得用美式替代。Piper 的 `en_US-ljspeech-medium` 模型生成 186,412 字节音频，用时 1,493 ms，另一次取消用时 451 ms。[队列测试](../crates/glosel/src/popup/speech.rs)模拟在朗读中改选或销毁弹窗，确认旧请求取消、迟到事件无效。未在其他应用中边播放边改选或强退常驻进程。
+
+**复现**　按[音源准备和专项命令](phase-2-voice-sources.md#专项命令)构建 Release 并配置本机 Piper。经授权后，可用下列命令替代最后的四次手动点击。该命令会联网并播放声音，`--offline` 仅约束 Cargo。CI 默认跳过。
+
+```powershell
+cargo test --locked --offline -p glosel --bin glosel desktop::popup_check::c11_public_playback_from_popup -- --ignored --exact --nocapture
+```

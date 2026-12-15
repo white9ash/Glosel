@@ -2,7 +2,7 @@
 
 2026-12-15 · 8 个专项，33 项实施任务，25 项验收用例 · [开发计划](phase-3.md) · [路线图](roadmap.md) · [Phase 2 移交](phase-2-acceptance.md#后续复测与移交条件)
 
-**当前进度**　7/33。C01 和 [C07 首次使用与设置](phase-3-ui.md#p3-23-设置与生词本)在 [Windows 11 单屏 125% 基线](phase-3-baseline.md)范围内通过。C02 [编辑器与 PDF](phase-3-selection.md)、C03 [Word 预览与复核](phase-3-word.md)、C04 [五类应用权限](phase-3-compatibility.md)、C05 [受限复制](phase-3-compatibility.md#p3-15-受限复制离线对照)、C06、C08 和 C16 的[界面与数据验证](phase-3-ui.md)部分通过。实施进度和验收结论分别维护，见[完成判定](#完成判定)。
+**当前进度**　8/33。C01 和 [C07 首次使用与设置](phase-3-ui.md#p3-23-设置与生词本)在 [Windows 11 单屏 125% 基线](phase-3-baseline.md)范围内通过。[服务验收](phase-3-services.md)中 C09 本机与回环、C11 本机公开样例实听通过，C10 首条网页请求限流后停止。C02 [编辑器与 PDF](phase-3-selection.md)、C03 [Word 预览与复核](phase-3-word.md)、C04 [五类应用权限](phase-3-compatibility.md)、C05 [受限复制](phase-3-compatibility.md#p3-15-受限复制离线对照)、C06、C08 和 C16 的[界面与数据验证](phase-3-ui.md)部分通过。实施进度和验收结论分别维护，见[完成判定](#完成判定)。
 
 ## 开发顺序
 
@@ -73,7 +73,7 @@ Get-FileHash .\target\release\glosel.exe -Algorithm SHA256
 | [x] | P3-3.1 | Phase 2 | 已在[来源与交付清单](source-acceptance.md#p3-31-来源与交付清单)记录词典、翻译、录音、Piper 和系统音色的来源、许可、费用、缓存、收藏、导出、署名和分发缺口。随包文件仍须在 C23 复核 | C09、C23 |
 | [x] | P3-3.2 | P3-3.1 | [本机安装与分流](phase-3-services.md#p3-32-本机词库与分流)已复测，修复安装后库被改写造成的错误外发。公开词库源和真实 Collins 未获准，保持关闭，分别使用本机包及回环模拟 | C09 |
 | [ ] | P3-3.3 | P3-1.1、P3-3.1 | [首条网页请求限流后停止](phase-3-services.md#p3-33-网页限流与翻译回环)，回环和本机标识布局已测。待分时复测英日样例，按授权分别验证 Cloud、兼容服务连接、真实流式显示和取消 | C10、C15 |
-| [ ] | P3-3.4 | P3-1.1、P3-3.1 | 按[语音移交](phase-2-acceptance.md#语音实施与待验边界)核对英美录音、Piper、Windows 音色与来源。实听原文、切换、停声和缺失回退，记录设备与音色 | C11 |
+| [x] | P3-3.4 | P3-1.1、P3-3.1 | [发音与设备实听](phase-3-services.md#p3-34-发音与设备实听)已核对英美录音、Piper、Windows 音色与署名。用户确认口音、原文、停声及两项回退。改选和销毁时取消由离线回归覆盖 | C11 |
 
 ## P3-4　性能与长期运行
 

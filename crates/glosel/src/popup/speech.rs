@@ -103,6 +103,33 @@ fn speech_message(action: Action, language: &Language, error: SpeechError) -> St
 }
 
 impl Popup {
+    // 有声专项复用按钮的请求校验和真实队列，提交前核实原文及外发权限。
+    #[cfg(test)]
+    pub(crate) fn play_sample(&mut self, action: Action, original: &str, cx: &mut Context<Self>) {
+        let request = self
+            .speech
+            .as_ref()
+            .unwrap()
+            .request(self.id, action)
+            .unwrap();
+        assert_eq!(request.original.as_ref(), original);
+        assert!(self.pending.is_none());
+        if action == Action::Read {
+            assert_eq!(request.access, glosel_core::speech::Access::LocalOnly);
+            if self.entry.is_none() {
+                assert!(!self.body().contains(original));
+            }
+        } else {
+            assert_eq!(original, "apple");
+        }
+        self.speak(request, cx);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn sample_failed(&self) -> bool {
+        self.speech_error.is_some()
+    }
+
     // 每次点击独享回复通道，同一结果切换口音后，旧的停止按钮和异步回复都应失效。
     fn finish_speech(&mut self, result: &Receiver<Event>, error: Option<String>) -> bool {
         if !self
@@ -305,6 +332,56 @@ mod tests {
         speech::{Access, Language, Offer},
     };
     use std::{sync::mpsc, time::Duration};
+
+    #[test]
+    fn c11_selection_change_and_popup_drop_cancel_inflight_speech() {
+        let mut session = Session::default();
+        for change_selection in [true, false] {
+            let id = session.begin();
+            let offer = Offer::translation(
+                id,
+                "It works.",
+                Language::parse("en").unwrap(),
+                Access::LocalOnly,
+            )
+            .unwrap();
+            let (queue, rx) = bounded(1);
+            let player = Player {
+                queue,
+                generation: 0,
+            };
+            let pending = player
+                .submit(offer.request(Some(id), Action::Read).unwrap())
+                .unwrap();
+            let old = pending.0.clone();
+            let mut popup = Some(Popup {
+                id: Some(id),
+                player: Some(player),
+                pending: Some(pending),
+                ..Default::default()
+            });
+            // 在已经开始处理请求、尚未产生终态的时刻复用或销毁窗口。
+            let mut calls = 0;
+            serve(rx, |req, cancelled, report| {
+                calls += 1;
+                assert_eq!(req.unwrap().id, id);
+                assert!(!cancelled());
+                let mut view = popup.take().unwrap();
+                if change_selection {
+                    view.reset(Some(session.begin()), super::super::Source::Fixture);
+                    assert!(cancelled());
+                    assert!(!view.finish_speech(&old, Some("迟到错误".into())));
+                    assert!(view.speech_error.is_none());
+                }
+                drop(view);
+                assert!(cancelled());
+                report(Source::Piper);
+                Err(SpeechError::Cancelled)
+            });
+            assert_eq!(calls, 1);
+            assert!(old.is_closed() && old.is_empty());
+        }
+    }
 
     #[test]
     fn b09_reopening_before_release_is_consumed_still_drops_audio() {

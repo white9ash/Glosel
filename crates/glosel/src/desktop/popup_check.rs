@@ -8,11 +8,21 @@ use anyhow::ensure;
 #[test]
 #[ignore = "联网及有声专项。仅点击 apple 英式、美式，再分别朗读短语和整句。需 Release 和 Piper"]
 fn b07_to_b09_public_playback() -> Result<()> {
+    public_playback(false)
+}
+
+#[test]
+#[ignore = "C11 联网及有声专项。自动播放 apple 英美录音和两条本地原文。需 Release 和 Piper"]
+fn c11_public_playback_from_popup() -> Result<()> {
+    public_playback(true)
+}
+
+fn public_playback(scripted: bool) -> Result<()> {
     use crate::speech_worker::{Settings, Source as Audio};
     use glosel_core::{
         Session,
         config::Speech,
-        speech::{Access, Language},
+        speech::{Access, Action, Language},
     };
     run_window(async move |cx| {
         cx.update(|cx| {
@@ -35,6 +45,7 @@ fn b07_to_b09_public_playback() -> Result<()> {
             measure,
         )
         .await?;
+        let mut failures = 0;
         for (step, word, meaning) in [
             (0, "apple", "苹果"),
             (1, "apple", "苹果"),
@@ -68,6 +79,16 @@ fn b07_to_b09_public_playback() -> Result<()> {
                     cx.notify();
                 })?;
             }
+            if scripted {
+                let action = match step {
+                    0 => Action::British,
+                    1 => Action::American,
+                    _ => Action::Read,
+                };
+                popup
+                    .window
+                    .update(cx, |view, _, cx| view.play_sample(action, word, cx))?;
+            }
             let start = Instant::now();
             loop {
                 let timer = cx.background_executor().timer(Duration::from_millis(100));
@@ -80,22 +101,39 @@ fn b07_to_b09_public_playback() -> Result<()> {
                     start.elapsed() < Duration::from_secs(150),
                     "等待语音步骤 {step} 超时"
                 );
-                if popup
-                    .window
-                    .read_with(cx, |view, _| match view.completed_speech() {
-                        Some(Audio::Recording(credit)) if step < 2 => credit
-                            .source
-                            .ends_with(if step == 0 { "=9014262" } else { "=718877" }),
-                        Some(Audio::Piper) => step >= 2,
+                let completed = popup.window.read_with(cx, |view, _| {
+                    if view.sample_failed() {
+                        return Some(false);
+                    }
+                    Some(match view.completed_speech()? {
+                        Audio::Recording(credit) if step == 0 => {
+                            credit.source.ends_with("=9014262")
+                                && credit.author.contains("Judith Franck")
+                                && credit.license == "CC BY 3.0 US"
+                        }
+                        Audio::Recording(credit) if step == 1 => {
+                            credit.source.ends_with("=718877")
+                                && credit.author.contains("Dvortygirl")
+                                && credit.license == "CC BY-SA 3.0"
+                        }
+                        Audio::Piper => step >= 2,
                         _ => false,
-                    })?
+                    })
+                })?;
+                if let Some(matched) = completed
+                    && (scripted || matched)
                 {
+                    failures += usize::from(!matched);
+                    println!(
+                        "speech_step={step} matched={matched} elapsed_ms={}",
+                        start.elapsed().as_millis()
+                    );
                     break;
                 }
             }
-            println!("speech_step={step} completed");
         }
         popup.window.update(cx, |_, w, _| w.remove_window())?;
+        ensure!(failures == 0, "{failures} 项播放失败或来源不符");
         Ok(())
     })
 }

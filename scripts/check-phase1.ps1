@@ -13,6 +13,7 @@ $manual = @(
     'desktop::popup_check::drag_before_async_resize'
     'desktop::popup_check::c06_corners_reuse_one_popup_for_each_layout_and_font'
     'desktop::popup_check::b07_to_b09_public_playback'
+    'desktop::popup_check::c11_public_playback_from_popup'
     'speech_worker::tests::b08_missing_model_and_bad_recording_use_system'
     'speech_worker::tests::b09_stop_local_model_does_not_restart_with_system'
     'desktop::popup_check::copy_loopback_result_on_desktop'
@@ -143,6 +144,7 @@ $required = [ordered]@{
     '托管库改写阻止外发' = 'desktop::work::queries::c09_modified_managed_database_never_submits_a_false_miss'
     '等长损坏与更新恢复' = 'desktop::dictionary_update::tests::c09_same_size_damage_stops_routing_until_a_valid_update'
     '网页限流停止样例' = 'desktop::loopback::c10_web_limit_stops_before_second_public_sample'
+    '改选与销毁撤销朗读' = 'popup::speech::tests::c11_selection_change_and_popup_drop_cancel_inflight_speech'
 }
 
 # 每个 B 编号至少关联一个真实通过的测试。仅代表可离线验证的部分。
