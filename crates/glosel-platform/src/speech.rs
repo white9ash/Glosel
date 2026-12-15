@@ -1,5 +1,6 @@
 //! Windows 系统语音。仅在后台线程按需枚举音色、合成和播放，不访问在线服务。
 mod cache;
+mod sapi;
 use cache::{Audio, AudioCache, Key};
 use glosel_core::speech::{Action, Language, Request};
 use std::{
@@ -77,15 +78,22 @@ fn matches_voice(action: Action, lang: &Language, installed: &str) -> bool {
     }
 }
 
-fn select_voice(action: Action, lang: &Language) -> Result<VoiceInformation, SpeechError> {
+enum Voice {
+    Winrt(VoiceInformation),
+    Desktop(String),
+}
+
+fn select_voice(action: Action, lang: &Language) -> Result<Voice, SpeechError> {
     let voices = SpeechSynthesizer::AllVoices()?;
     for index in 0..voices.Size()? {
         let voice = voices.GetAt(index)?;
         if matches_voice(action, lang, &voice.Language()?.to_string()) {
-            return Ok(voice);
+            return Ok(Voice::Winrt(voice));
         }
     }
-    Err(SpeechError::MissingVoice)
+    sapi::select(action, lang)
+        .map(Voice::Desktop)
+        .ok_or(SpeechError::MissingVoice)
 }
 
 impl SpeechSession {
@@ -112,7 +120,7 @@ impl SpeechSession {
 
     fn with_voice<T>(
         &mut self,
-        voice: &VoiceInformation,
+        voice: &Voice,
         action: Action,
         language: &Language,
         text: &str,
@@ -124,20 +132,24 @@ impl SpeechSession {
             text: text.to_owned(),
             language: language.clone(),
             action,
-            voice: voice.Id()?.to_string(),
+            voice: match voice {
+                Voice::Winrt(voice) => format!("winrt:{}", voice.Id()?),
+                Voice::Desktop(token) => format!("sapi:{token}"),
+            },
         };
         if let Some(audio) = cache.take(&key)
             && let Ok(stream) = audio.open()
         {
-            let result = if cancelled() {
-                Err(SpeechError::Cancelled)
-            } else {
-                consume(&stream, &audio.content_type, true)
-            };
-            let _ = stream.Close();
-            cache.finish(key, Some(audio), result.is_ok() && !cancelled());
-            return result;
+            return Self::consume_audio(cache, key, audio, stream, true, cancelled, consume);
         }
+        let voice = match voice {
+            Voice::Desktop(token) => {
+                let audio = sapi::synthesize(token, text, cancelled)?;
+                let stream = audio.open()?;
+                return Self::consume_audio(cache, key, audio, stream, false, cancelled, consume);
+            }
+            Voice::Winrt(voice) => voice,
+        };
         let synth = SpeechSynthesizer::new()?;
         synth.SetVoice(voice)?;
         let op = synth.SynthesizeTextToStreamAsync(&HSTRING::from(text))?;
@@ -173,6 +185,25 @@ impl SpeechSession {
         };
         let _ = stream.Close();
         let _ = synth.Close();
+        result
+    }
+
+    fn consume_audio<T>(
+        cache: &mut AudioCache,
+        key: Key,
+        audio: Audio,
+        stream: IRandomAccessStream,
+        hit: bool,
+        cancelled: &impl Fn() -> bool,
+        consume: impl FnOnce(&IRandomAccessStream, &str, bool) -> Result<T, SpeechError>,
+    ) -> Result<T, SpeechError> {
+        let result = if cancelled() {
+            Err(SpeechError::Cancelled)
+        } else {
+            consume(&stream, &audio.content_type, hit)
+        };
+        let _ = stream.Close();
+        cache.finish(key, Some(audio), result.is_ok() && !cancelled());
         result
     }
 
@@ -269,6 +300,63 @@ mod tests {
     use super::*;
 
     #[test]
+    #[ignore = "需要 Windows 桌面美式英语音色，使用内存流，不播放或保存音频"]
+    fn b08_desktop_english_synthesis_and_cancellation() {
+        let mut speech = SpeechSession::default();
+        let en = Language::parse("en").unwrap();
+        let (bytes, hit) = speech
+            .check_synthesis(Action::American, &en, "bilingual")
+            .unwrap();
+        assert!(bytes > 44 && hit);
+        let token = sapi::select(Action::American, &en).unwrap();
+        let calls = std::cell::Cell::new(0);
+        let cancelled = || {
+            calls.set(calls.get() + 1);
+            calls.get() > 1
+        };
+        assert!(matches!(
+            sapi::synthesize(&token, "It works.", &cancelled),
+            Err(SpeechError::Cancelled)
+        ));
+        let voice = Voice::Desktop(token);
+        speech.clear_cache();
+        for (action, text) in [
+            (Action::American, "bilingual"),
+            (Action::Read, "take into account"),
+            (Action::Read, "It works."),
+        ] {
+            let mut audio = None;
+            for expected in [false, true] {
+                speech
+                    .with_voice(
+                        &voice,
+                        action,
+                        &en,
+                        text,
+                        &|| false,
+                        |stream, content, hit| {
+                            assert_eq!(hit, expected);
+                            let current = Audio::capture(stream, content.to_owned()).unwrap();
+                            assert!(
+                                current.bytes[44..]
+                                    .as_chunks::<2>()
+                                    .0
+                                    .iter()
+                                    .any(|p| i16::from_le_bytes(*p).unsigned_abs() > 256)
+                            );
+                            if let Some(previous) = &audio {
+                                assert!(previous == &current);
+                            }
+                            audio = Some(current);
+                            Ok(())
+                        },
+                    )
+                    .unwrap();
+            }
+        }
+    }
+
+    #[test]
     #[ignore = "需要 Windows zh-CN 音色。连续枚举、合成和读取缓存，不播放或保存音频"]
     fn b08_windows_session_recovers_and_reuses_complete_audio() {
         let mut speech = SpeechSession::default();
@@ -319,7 +407,7 @@ mod tests {
     ) -> Result<(), SpeechError> {
         let voices = SpeechSynthesizer::AllVoices()?;
         let mut saved = Vec::new();
-        let mut capture = |voice: &VoiceInformation, expected_hit| {
+        let mut capture = |voice: &Voice, expected_hit| {
             speech.with_voice(
                 voice,
                 Action::Read,
@@ -336,8 +424,10 @@ mod tests {
         for index in 0..voices.Size()? {
             let voice = voices.GetAt(index)?;
             if matches_voice(Action::Read, language, &voice.Language()?.to_string()) {
+                let name = voice.DisplayName()?;
+                let voice = Voice::Winrt(voice);
                 let audio = capture(&voice, false)?;
-                println!("voice={} bytes={}", voice.DisplayName()?, audio.bytes.len());
+                println!("voice={name} bytes={}", audio.bytes.len());
                 saved.push((voice, audio));
                 if saved.len() == 3 {
                     break;

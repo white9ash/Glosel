@@ -22,6 +22,8 @@ sha2 = "0.11"
 windows = { version = "0.62", features = [
     "Win32_System_Com", "Win32_UI_Accessibility", "Win32_UI_WindowsAndMessaging", "Security_EnterpriseData",
     "Media_SpeechSynthesis", "Media_Core", "Media_Playback", "Storage_Streams", "Win32_System_WinRT",
+    # 复用 Windows 内置的桌面英语音色，合成结果仅写入 SAPI 内存流。
+    "Win32_Media_Speech",
 ] }
 # 与 windows 0.62 共用已锁定的 WinRT 异步状态类型，用于中止过期的系统合成。
 windows-future = "0.3"

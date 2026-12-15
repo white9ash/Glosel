@@ -97,6 +97,8 @@ Google 与 AI 复用[内存 LRU](../crates/glosel-engine/src/cache.rs)，每个�
 
 Windows 系统语音使用同一 EXE 的 `--speech-worker` 入口。后台队列串行提交原文、语言和操作，子进程仅初始化本机合成和播放组件，回复固定状态码。原文只通过匿名管道传递。收起弹窗、失败或取消时关闭管道，等待子进程退出，再处理下一条请求。若主进程退出，子进程读到 EOF 后取消当前播放。每个语音子进程由同一线程持有一个 [SpeechSession](../crates/glosel-platform/src/speech.rs)。首次有效请求时初始化 WinRT，跨枚举、合成、缓存重放保留到会话结束，在原线程配对释放。音频缓存随会话释放，清空缓存不反初始化 WinRT。
 
+WinRT 缺少匹配音色时，尝试 [SAPI 桌面英语音色](../crates/glosel-platform/src/speech/sapi.rs)。只读检查本机 Microsoft Hazel、Zira、David 令牌和语言属性，英美按钮不互相替代。复用已锁定的 `windows`，仅在 Windows 增加 `Win32_Media_Speech` 功能。SAPI 按纯文本异步合成到内存，使用 22,050 Hz 单声道 16 位 PCM，封装为 WAV 后复用同一播放器。缓存按 WinRT 或 SAPI、音色、原文、语言、操作分开。未安装对应音色时仍提示缺失。
+
 仅向当前操作所需的服务发送必要文本。默认不记录原文、译文、剪贴板内容、音频或凭据。日志和连接测试错误中避免输出带敏感信息的请求头、请求体和完整 URL。导出仅包含生词本数据。
 
 ## 4. 资源管理与工程约定
