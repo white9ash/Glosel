@@ -47,7 +47,11 @@ while (-not $process.HasExited) {
         }
     }
     $stage = Get-Content -LiteralPath $marker
-    $memory = Get-CimInstance -ClassName $counter -Filter "IDProcess=$($process.Id)"
+    $family = @(Get-CimInstance -ClassName $counter -Filter "IDProcess=$($process.Id) OR CreatingProcessID=$($process.Id)")
+    $memory = $family | Where-Object IDProcess -eq $process.Id
+    $workers = @($family | Where-Object { $_.CreatingProcessID -eq $process.Id -and $_.Name -like 'glosel*' })
+    $workerBytes = [long]0
+    foreach ($worker in $workers) { $workerBytes += $worker.WorkingSetPrivate }
     if (!$stage -or $null -eq $memory -or $stage -ne (Get-Content -LiteralPath $marker) -or $process.HasExited) { continue }
     $process.Refresh()
     [pscustomobject]@{
@@ -56,6 +60,9 @@ while (-not $process.HasExited) {
         CpuSeconds = $process.CPU
         LogicalProcessors = [Environment]::ProcessorCount
         PrivateWorkingSetBytes = $memory.WorkingSetPrivate
+        SpeechWorkers = $workers.Count
+        SpeechWorkingSetBytes = $workerBytes
+        CombinedWorkingSetBytes = $memory.WorkingSetPrivate + $workerBytes
         PrivateBytes = $memory.PrivateBytes
         Handles = $memory.HandleCount
         Threads = $memory.ThreadCount

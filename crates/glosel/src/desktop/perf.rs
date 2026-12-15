@@ -22,6 +22,7 @@ pub(super) fn validate(config: Option<&Config>) -> anyhow::Result<()> {
 }
 
 pub(super) const ORIGINAL: &str = "按自己的节奏阅读。";
+pub(super) const LONG: &str = "这是离线朗读测试。请按自己的节奏阅读。你可以在播放时点击停止，也可以按退出键关闭窗口。第一段，观察湖边的树木。第二段，听一听风吹树叶的声音。第三段，回到书桌前，记下今天的阅读笔记。";
 pub(super) struct Fixture;
 impl Translator for Fixture {
     async fn translate(
@@ -29,6 +30,15 @@ impl Translator for Fixture {
         text: &str,
         mut emit: impl FnMut(&str) + Send,
     ) -> Result<Option<Language>, Failure> {
+        if text == LONG {
+            for page in 1..=20 {
+                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                emit(&format!(
+                    "Paragraph {page}. Read at your own pace. Watch the trees by the lake and listen to the wind.\n\n"
+                ));
+            }
+            return Ok(Language::parse("zh-CN"));
+        }
         if text != ORIGINAL {
             return Err(Failure::Denied);
         }

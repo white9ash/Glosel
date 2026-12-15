@@ -395,6 +395,7 @@ fn start_session(
             tracing::debug!(target: "glosel_perf", stage = "ready", elapsed_us = startup.elapsed().as_micros());
             loop {
                 let icon_due = flow.icon_deadline();
+                let mut sample = perf::ORIGINAL;
                 let deadline = icon_due.or_else(|| flow.reading().map(|(id, start)| (id, start + READ_LIMIT)));
                 let timer = deadline.map(|(_, due)| {
                     cx.background_executor().timer(due.saturating_duration_since(Instant::now()))
@@ -452,6 +453,11 @@ fn start_session(
                             Err(_) | Ok(Command::Quit) => break,
                             Ok(Command::Close) => Input::Close,
                             Ok(Command::Demo) => Input::Demo,
+                            Ok(Command::LongDemo) if phase2 => {
+                                sample = perf::LONG;
+                                Input::Demo
+                            }
+                            Ok(Command::LongDemo) => continue,
                             Ok(Command::Input(input)) => input,
                         };
                         let visible = flow.popup_id().is_some();
@@ -462,6 +468,19 @@ fn start_session(
                             if visible && matches!(action, Action::Clear | Action::Preview(..)) {
                                 tracing::debug!(target: "glosel_perf", stage = "dismissed");
                             }
+                        }
+                        if phase2 && icon.visible() {
+                            let reason = match input {
+                                Input::Click(..) => "click",
+                                Input::CancelIcon(_) => "cancel",
+                                Input::Key => "key",
+                                Input::Switch => "switch",
+                                Input::Away => "away",
+                                Input::Press => "press",
+                                Input::Wheel => "wheel",
+                                _ => "other",
+                            };
+                            tracing::debug!(target:"glosel_perf",stage="icon_hide",reason);
                         }
                         icon.hide(cx);
                         sample_start = None;
@@ -501,7 +520,7 @@ fn start_session(
                             }
                             Action::Query(id, ..) => (id, PopupTrigger::Query(source, anchor)),
                             Action::Demo(id) if phase2=>{
-                                flow.session.submit(id,perf::ORIGINAL,vec![perf::Fixture],Duration::from_secs(3),&handle,events.clone());
+                                flow.session.submit(id,sample,vec![perf::Fixture],Duration::from_secs(5),&handle,events.clone());
                                 (id,PopupTrigger::Query(Source::Fixture,None))
                             }
                             Action::Demo(id) => {
@@ -635,7 +654,7 @@ fn start_session(
                 match show_popup(cx, cached, close_tx.clone(), id, trigger, inspect, measure_tx.clone()).await {
                     Ok(window) => {
                         if fixture {
-                            let _=window.window.update(cx,|view,_,_|view.remember_query(id,glosel_core::speech::Access::LocalOnly,Some(perf::ORIGINAL)));
+                            let _=window.window.update(cx,|view,_,_|view.remember_query(id,glosel_core::speech::Access::LocalOnly,Some(sample)));
                         }
                         if cached.is_none() { created += 1; }
                         let focus_unchanged = original.is_current();

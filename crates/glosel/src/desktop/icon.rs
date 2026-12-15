@@ -73,6 +73,10 @@ pub(super) struct IconWindow {
 }
 
 impl IconWindow {
+    pub(super) fn visible(&self) -> bool {
+        self.visible
+    }
+
     // 首次创建会让出界面线程。保持隐藏，调用方恢复后先检查排队中的失效事件。
     pub async fn prepare(&mut self, cx: &mut AsyncApp, tx: Sender<Command>) -> Result<()> {
         if self.window.is_none() {

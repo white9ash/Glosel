@@ -1,7 +1,61 @@
-//! P0-3 的 Windows 合成探针。只使用内置样例，不播放、不落盘、不更改默认音色。
+//! Windows 系统语音探针。仅显式指定 --measure-playback 时播放公开中文短句。
+#[cfg(windows)]
+fn measure_playback() -> Result<(), glosel_platform::speech::SpeechError> {
+    use glosel_core::speech::{Access, Action, Language, Request};
+    use glosel_platform::speech::{AudioCache, SpeechError, check_synthesis, play};
+    use std::{
+        thread::sleep,
+        time::{Duration, Instant},
+    };
+
+    let sample = "按自己的节奏阅读。";
+    let language = Language::parse("zh-CN").ok_or(SpeechError::Unavailable)?;
+    let idle = |stage: &str, seconds| {
+        println!("stage={stage}");
+        sleep(Duration::from_secs(seconds));
+    };
+    idle("baseline", 15);
+    println!("stage=synthesis");
+    let (bytes, hit) = check_synthesis(&language, sample)?;
+    println!("bytes={bytes} cache_hit={hit}");
+    idle("synth_idle", 20);
+    let request = Request {
+        id: glosel_core::Session::default().begin(),
+        original: sample.into(),
+        language,
+        action: Action::Read,
+        access: Access::LocalOnly,
+    };
+    let mut cache = AudioCache::default();
+    println!("stage=playback");
+    for _ in 0..3 {
+        let start = Instant::now();
+        play(&mut cache, &request, || false)?;
+        println!("play_ms={}", start.elapsed().as_millis());
+    }
+    idle("play_idle", 70);
+    println!("stage=cancel");
+    let start = Instant::now();
+    if play(&mut cache, &request, || {
+        start.elapsed() >= Duration::from_millis(750)
+    }) != Err(SpeechError::Cancelled)
+    {
+        return Err(SpeechError::Unavailable);
+    }
+    println!("cancel_ms={}", start.elapsed().as_millis());
+    drop(cache);
+    idle("cancel_idle", 20);
+    Ok(())
+}
+
 #[cfg(windows)]
 fn main() -> windows::core::Result<()> {
     use windows::Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize, RoUninitialize};
+    if std::env::args().nth(1).as_deref() == Some("--measure-playback") {
+        return measure_playback().map_err(|e| {
+            windows::core::Error::new(windows::Win32::Foundation::E_FAIL, e.to_string())
+        });
+    }
     if std::env::args().nth(1).as_deref() == Some("--runtime") {
         use glosel_core::speech::Language;
         use glosel_platform::speech::{SpeechError, check_synthesis};

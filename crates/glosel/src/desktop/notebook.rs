@@ -521,6 +521,7 @@ impl Render for Notebook {
                                         (|| Command::Preferences) as fn() -> Command,
                                     ),
                                     ("sample", "流式样例", || Command::Demo),
+                                    ("long", "长文样例", || Command::LongDemo),
                                     ("quit", "退出验收", || Command::Quit),
                                 ]
                                 .into_iter()

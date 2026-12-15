@@ -150,6 +150,8 @@ pub enum Command {
     Input(Input<Foreground>),
     /// 左击托盘，打开可滚动的离线样例。
     Demo,
+    /// 仅离线交互验收使用的长文本和播放取消样例。
+    LongDemo,
     /// 打开或激活生词本。
     Vocabulary,
     /// 打开或激活设置。
