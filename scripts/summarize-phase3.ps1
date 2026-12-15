@@ -34,14 +34,28 @@ switch ($info.Scenario) {
         $idle = 'idle_05','idle_15','idle_30'
         $order = 'startup','batch_1','idle_05','batch_2','idle_15','batch_3','idle_30','exit'
         $longText = $idle
+        if ($info.SpeechCompleted -ne 0 -or $info.WorkersStarted -ne 9) {
+            throw '长期朗读应启动并释放九个语音子进程，全部中途取消'
+        }
         if ($info.SpeechCancelled -ne 9 -or $info.Completed -ne 39 -or $info.Batches.Count -ne 3 -or
             $hits -ne 30 -or $demos -ne 9) {
             throw '未完成三轮等量操作'
         }
+        # 忽略只显示图标的行，另用请求归档核对各轮的成功顺序。
+        $completed = @($queries | Where-Object Ok -eq 'true')
+        if ($completed.Count -ne 39) { throw '长期成功请求计数不符' }
         for ($i = 0; $i -lt 3; $i++) {
             $batch = $info.Batches[$i]
             if ($batch.Stage -cne $idle[$i] -or $batch.Hits -ne 10 -or $batch.Demos -ne 3 -or
                 $batch.Completed -ne 13 -or $batch.Cancelled -ne 3) { throw "长期操作数量不符 $($idle[$i])" }
+            for ($j = 0; $j -lt 13; $j++) {
+                $q = $completed[13 * $i + $j]
+                if (!$q.BodyLayoutUs -or !$q.AfterTerminalUs -or !$q.TerminalUs -or
+                    ($j -lt 10 -and ($q.Hit -ne 'true' -or $q.Via -notin 'hotkey','icon')) -or
+                    ($j -ge 10 -and ($q.Via -ne 'demo' -or !$q.FirstChunkUs))) {
+                    throw "长期请求顺序或排版不符 $($idle[$i])"
+                }
+            }
         }
     }
     default { throw '未知采样方案' }

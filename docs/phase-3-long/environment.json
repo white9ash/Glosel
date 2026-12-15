@@ -1,0 +1,56 @@
+{
+  "RunId": "6d6295ff91684cd88d75121da5ede39c",
+  "Scenario": "Long",
+  "Commit": "bcb0470c98023aecd94860a23b99d68e89c70750",
+  "Rust": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "PowerShell": "7.6.9",
+  "Windows": "26H2 26300.10251",
+  "Architecture": "X64",
+  "Cpu": "Intel(R) Core(TM) Ultra 7 258V",
+  "LogicalProcessors": 8,
+  "Display": [
+    {
+      "Name": "Intel(R) Arc(TM) 140V GPU (16GB)",
+      "CurrentHorizontalResolution": 2560,
+      "CurrentVerticalResolution": 1440,
+      "CurrentRefreshRate": 119
+    }
+  ],
+  "ExeBytes": 22216704,
+  "ExeSha256": "352E808326580C5FB29C10558C98E582B022F3560BBD22C4950820BFAAD32714",
+  "DictionarySha256": "4AD2A79AF211272D71BAF0E1D267FD3BC3643C6AAC9FBDFA75A3FE73E9A6A05C",
+  "StartedUtc": "2026-12-15T12:45:09.4600850Z",
+  "ReadyUs": 192310,
+  "Dpi": [
+    120
+  ],
+  "Completed": 39,
+  "EndSeconds": 1955.822,
+  "SpeechCompleted": 0,
+  "SpeechCancelled": 9,
+  "WorkersStarted": 9,
+  "WorkersReleased": 9,
+  "Batches": [
+    {
+      "Stage": "idle_05",
+      "Hits": 10,
+      "Demos": 3,
+      "Completed": 13,
+      "Cancelled": 3
+    },
+    {
+      "Stage": "idle_15",
+      "Hits": 10,
+      "Demos": 3,
+      "Completed": 13,
+      "Cancelled": 3
+    },
+    {
+      "Stage": "idle_30",
+      "Hits": 10,
+      "Demos": 3,
+      "Completed": 13,
+      "Cancelled": 3
+    }
+  ]
+}

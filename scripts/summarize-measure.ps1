@@ -93,6 +93,8 @@ foreach ($stage in $stages) {
         LastThreads = [int]$last.Threads
     }
     if ($Phase2) {
+        $result.StartSeconds = [double]$first.Seconds
+        $result.EndSeconds = [double]$last.Seconds
         # 只放宽显式标记的长文组。按原始均值判断，避免展示精度掩盖超限。
         $result.IdleLimitMB = if ($stage -in $LongTextStage) { 55 } else { 50 }
         $result.IdleWithinLimit = $meanBytes -le ($result.IdleLimitMB * 1e6)

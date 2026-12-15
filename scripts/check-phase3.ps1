@@ -1,4 +1,4 @@
-# 离线回放 C12、C13 实测与 C13、C14 合成数据。不启动 Glosel，不查询本机计数器。
+# 离线回放 C12–C14 实测与 C13、C14 合成数据。不启动 Glosel，不查询本机计数器。
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $archive = Join-Path $PSScriptRoot '../docs/phase-3-probe'
@@ -49,6 +49,25 @@ if ($measured.Samples -ne 802 -or $measured.Groups.Count -ne 11 -or
     throw 'C13 同进程空闲实测复算不符'
 }
 Write-Output "C13 实测归档 11 组，$($over[0].Stage) 平均专用工作集 $($over[0].MeanPrivateMB) MB，超出 50 MB 上限"
+$longArchive = Join-Path $PSScriptRoot '../docs/phase-3-long'
+$resources = Join-Path $PSScriptRoot 'summarize-measure.ps1'
+$book = & $resources -Path "$longArchive/book.csv" -Phase2 -Phase2Stage control_idle
+$settings = & $resources -Path "$longArchive/settings.csv" -Phase2 -Phase2Stage control_idle,repeat_idle,more_idle
+if ($book.MeanPrivateMB -ne 46.66 -or $settings[0].MeanPrivateMB -ne 47.35 -or
+    $settings[1].MeanPrivateMB -ne 52.99 -or $settings[2].MeanPrivateMB -ne 53.22 -or
+    $settings[1].IdleLimitMB -ne 50 -or $settings[1].IdleWithinLimit -or $settings[2].IdleWithinLimit) {
+    throw '设置窗口对照组复算不符'
+}
+$run = & $summary $longArchive
+if ($run.Scenario -ne 'Long' -or $run.Samples -ne 1271 -or $run.Groups.Count -ne 3 -or
+    $run.Groups[0].MeanPrivateMB -ne 49.57 -or $run.Groups[1].MeanPrivateMB -ne 49.69 -or
+    $run.Groups[2].MeanPrivateMB -ne 49.75 -or $run.Groups[2].MachineCpuPercent -ne 0.039 -or
+    $run.Groups[2].EndSeconds -ne 1925.542 -or $run.Groups[2].LastHandles -ne 471 -or
+    ($run.Peaks | Where-Object Stage -eq 'batch_3').CombinedWorkingSetBytes -ne 67780608 -or
+    ($run.Timings | Where-Object { $_.Via -eq 'hotkey' -and $_.Metric -eq 'LookupUs' }).Samples -ne 30) {
+    throw 'C14 长期运行实测复算不符'
+}
+Write-Output 'C14 设置对照和三轮长期实测复算通过'
 $dir = Join-Path $PSScriptRoot ("../target/check-phase3-" + [guid]::NewGuid().ToString('N'))
 $null = New-Item -ItemType Directory -Path $dir
 $csv = Join-Path $dir 'samples.csv'
@@ -145,11 +164,18 @@ try {
     $info.Scenario = 'Long'
     $info.Completed = 39
     $info.SpeechCancelled = 9
+    $info.SpeechCompleted = 0
+    $info.WorkersStarted = $info.WorkersReleased = 9
     $batches = @(foreach ($stage in 'idle_05','idle_15','idle_30') {
         [pscustomobject]@{Stage=$stage; Hits=10; Demos=3; Completed=13; Cancelled=3}
     })
     $info | Add-Member -NotePropertyName Batches -NotePropertyValue $batches
-    foreach ($q in $requests[3..29]) { $q.Via = 'icon'; $q.Hit = 'true'; $q.LookupUs = '40' }
+    foreach ($i in 0..38) {
+        if ($i % 13 -ge 10) { continue }
+        $requests[$i].Via = 'icon'
+        $requests[$i].Hit = 'true'
+        $requests[$i].LookupUs = '40'
+    }
     $requests[0..38] | Export-Csv -LiteralPath $timing -NoTypeInformation
     New-GloselSamples startup 2
     New-GloselSamples batch_1 148
@@ -160,7 +186,16 @@ try {
     New-GloselSamples idle_30 32
     New-GloselSamples exit 1
     $long = Invoke-GloselReplay
-    if ($long.Groups.Count -ne 3 -or $long.Groups[-1].DurationSeconds -ne 60) { throw 'C14 时长复算异常' }
+    if ($long.Groups.Count -ne 3 -or $long.Groups[-1].DurationSeconds -ne 60 -or
+        $long.Groups[-1].StartSeconds -ne 1804 -or $long.Groups[-1].EndSeconds -ne 1864) { throw 'C14 时长复算异常' }
+    $info.WorkersStarted = $info.WorkersReleased = 8
+    Invoke-GloselReplay '长期朗读应启动'
+    $info.WorkersStarted = $info.WorkersReleased = 9
+    $requests[9], $requests[10] = $requests[10], $requests[9]
+    $requests[0..38] | Export-Csv -LiteralPath $timing -NoTypeInformation
+    Invoke-GloselReplay '长期请求顺序'
+    $requests[9], $requests[10] = $requests[10], $requests[9]
+    $requests[0..38] | Export-Csv -LiteralPath $timing -NoTypeInformation
     $batches[1].Hits = 9
     Invoke-GloselReplay '长期操作数量不符'
     Write-Output 'C12 探针、双入口、流式与 C13、C14 合成归档复算通过'

@@ -2,7 +2,7 @@
 
 2026-12-15 · 8 个专项，33 项实施任务，25 项验收用例 · [开发计划](phase-3.md) · [路线图](roadmap.md) · [Phase 2 移交](phase-2-acceptance.md#后续复测与移交条件)
 
-**当前进度**　10/33。[C12 托管库预开复测](phase-3-performance.md#托管库预开复测)中，常驻首查与热查达标，独立重开 P95 仍超标。[流式短句复测](phase-3-performance.md#流式短句复测)两组各 20 次已完成，屏幕首帧待测。[C13 同进程空闲](phase-3-performance.md#p3-43-同进程空闲实测)已测，设置关闭后 51.47 MB 超限，其余 10 组达标。C14 长期运行待测。C01 和 [C07 首次使用与设置](phase-3-ui.md#p3-23-设置与生词本)在 [Windows 11 单屏 125% 基线](phase-3-baseline.md)范围内通过。[服务验收](phase-3-services.md)中 C09 本机与回环、C11 本机公开样例实听通过，C10 首条网页请求限流后停止。C02 [编辑器与 PDF](phase-3-selection.md)、C03 [Word 预览与复核](phase-3-word.md)、C04 [五类应用权限](phase-3-compatibility.md)、C05 [受限复制](phase-3-compatibility.md#p3-15-受限复制离线对照)、C06、C08 和 C16 的[界面与数据验证](phase-3-ui.md)部分通过。实施进度和验收结论分别维护，见[完成判定](#完成判定)。
+**当前进度**　11/33。[C12 托管库预开复测](phase-3-performance.md#托管库预开复测)中，常驻首查与热查达标，独立重开 P95 仍超标。[流式短句复测](phase-3-performance.md#流式短句复测)两组各 20 次已完成，屏幕首帧待测。[C13 同进程空闲](phase-3-performance.md#p3-43-同进程空闲实测)已测，设置关闭后 51.47 MB 超限，其余 10 组达标。[C14 三轮实测](phase-3-performance.md#c14-三轮实测)通过，9 次朗读取消后子进程均释放。C01 和 [C07 首次使用与设置](phase-3-ui.md#p3-23-设置与生词本)在 [Windows 11 单屏 125% 基线](phase-3-baseline.md)范围内通过。[服务验收](phase-3-services.md)中 C09 本机与回环、C11 本机公开样例实听通过，C10 首条网页请求限流后停止。C02 [编辑器与 PDF](phase-3-selection.md)、C03 [Word 预览与复核](phase-3-word.md)、C04 [五类应用权限](phase-3-compatibility.md)、C05 [受限复制](phase-3-compatibility.md#p3-15-受限复制离线对照)、C06、C08 和 C16 的[界面与数据验证](phase-3-ui.md)部分通过。实施进度和验收结论分别维护，见[完成判定](#完成判定)。
 
 ## 开发顺序
 
@@ -82,7 +82,7 @@ Get-FileHash .\target\release\glosel.exe -Algorithm SHA256
 | [x] | P3-4.1 | P3-1.1 | [采样方案](phase-3-performance.md)已确定阶段、屏幕观察方法和三轮长期操作。已扩展[采样脚本](../scripts/measure-phase2.ps1)，归档环境、19 条资源采样和 40 次离线演示计时并复算 | C12–C14 |
 | [ ] | P3-4.2 | P3-4.1 | 已测本地重开、热查询和记事本双入口，托管库预开后首查 20/20 达标。内置与 HTTP 回环流式各 20/20 有效。继续跟踪独立重开与交互长尾，补排版与屏幕首帧对照 | C12 |
 | [x] | P3-4.3 | P3-4.1 | [同进程 11 组实测](phase-3-performance.md#p3-43-同进程空闲实测)完成，已按[统一口径](roadmap.md#性能目标与测量建议)核算内存、CPU、峰值及长文增量。C13 设置组超限，验收未通过 | C13 |
-| [ ] | P3-4.4 | P3-4.2、P3-4.3 | 重复查词、开关窗口和取消朗读，跟踪长期资源。对照生词本与设置关闭后的驻留，定位超限或持续增长，比较修复前后数据和独立程序大小，保留未达标原因 | C14 |
+| [x] | P3-4.4 | P3-4.2、P3-4.3 | [设置窗口对照](phase-3-performance.md#设置窗口对照)复现超过 50 MB 的情况。[三轮长期实测](phase-3-performance.md#c14-三轮实测)完成 30 次查词、9 次长文及取消，核对 5、15、30 分钟资源和独立程序大小 | C14 |
 
 ## P3-5　稳定性与隐私回归
 

@@ -92,7 +92,7 @@ $result.Peaks | Format-Table
 | 首次正文排版 | 40 | 134,731.5 | 143,874 |
 | 终态至终态排版 | 40 | 2,144 | 5,976 |
 
-[离线检查](../scripts/check-phase3.ps1)复算短探针和下列 C12、C13 实测，并用合成数据验证常规和长文阈值、混用轮次、采样中断、空闲残留及长期操作次数。C14 长期运行待测。
+[离线检查](../scripts/check-phase3.ps1)复算短探针和下列 C12–C14 实测，并用合成数据验证常规和长文阈值、混用轮次、采样中断、空闲残留、长期操作次数和顺序。
 
 ## P3-4.2 本地词库、双入口与流式响应
 
@@ -263,5 +263,54 @@ HTTP 组首片段、首次正文排版和终态的中位数分别比内置组晚
 ```powershell
 $result = ./scripts/summarize-phase3.ps1 -Directory docs/phase-3-idle
 $result.Groups | Select-Object Stage, Samples, DurationSeconds, MeanPrivateMB, MachineCpuPercent, IdleWithinLimit, DeltaFromStreamMB | Format-Table -AutoSize
+$result.Peaks | Format-Table -AutoSize
+```
+
+## P3-4.4 设置对照与长期运行
+
+### 设置窗口对照
+
+2026-12-15，沿用 C13 的 Windows 11 设备、单屏 125% 和相同 Release 文件。通过 Computer Use 操作，使用独立 APPDATA，关闭联网与模拟复制。两次启动前后核对主程序和开发词库摘要，均与 [C13 环境记录](phase-3-idle/environment.json)一致。两组都在记事本双击 bilingual，按 Alt + Q 查词并收藏，收起弹窗后打开生词本。两组均在结束时从生词本正常退出。
+
+- [仅生词本](phase-3-long/book.csv)直接关闭窗口。[设置组](phase-3-long/settings.csv)另起进程，从生词本进入设置，依次查看全部五页，再关闭两个窗口。此后在该进程中重复两次打开生词本、遍历设置并关闭，不重复查词。
+- 对照使用 `measure-phase2.ps1` 的默认场景，运行标签为 `c14book` 和 `c14settings`。仅复算表中阶段，均按常规组判定。设置组的 `repeat_idle` 指第二次关闭设置，未展示长文。该组的 `exit` 标记后追加了第三次操作，最终退出标记为 `finish`。两段均不计入空闲均值。
+
+| 操作 | 阶段 | 有效样本 | 秒 | 空闲均值 MB | 整机 CPU | 末次私有提交 MB | 末次句柄 / 线程 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 仅生词本 | control_idle | 43 | 64.460 | 46.66 | 0.045% | 64.76 | 473 / 24 |
+| 设置第 1 次 | control_idle | 42 | 63.028 | 47.35 | 0.037% | 65.34 | 476 / 23 |
+| 设置第 2 次 | repeat_idle | 42 | 63.041 | 52.99 | 0.037% | 71.12 | 480 / 24 |
+| 设置第 3 次 | more_idle | 42 | 63.021 | 53.22 | 0.040% | 71.38 | 480 / 25 |
+
+首次浏览设置后的空闲均值比独立生词本组高 0.69 MB。同一进程中第二次比第一次增加约 5.64 MB，第三次再增加约 0.23 MB，末次句柄数没有继续增加。超过 50 MB 的情况可以复现，增量没有按相同幅度累积。首次对照跨进程，重复组同时重开了两个窗口，不能从这些计数确定哪个对象保留了内存。
+
+```powershell
+./scripts/summarize-measure.ps1 -Path docs/phase-3-long/book.csv -Phase2 -Phase2Stage control_idle
+./scripts/summarize-measure.ps1 -Path docs/phase-3-long/settings.csv -Phase2 -Phase2Stage control_idle,repeat_idle,more_idle
+```
+
+### C14 三轮实测
+
+**本机 C14 通过。** 2026-12-15，`bcb0470`，同一台 Windows 11 设备和同一份 Release，使用[长期方案](#c14-长期运行)的 `long01`。主程序 22,216,704 字节，与 C13 完全相同，低于 30 MB 目标。测量期间未更换程序或词库。共 1955.822 秒、1271 条采样，最长同阶段间隔 2.914 秒，跨阶段 4.447 秒。退出码为零。
+
+经授权使用 Computer Use，每轮在记事本中交替选择 bilingual、actioned，各按 Alt + Q 查询 5 次，每次按 Esc 收起。随后从空生词本额外打开设置首页一次并关闭，三轮均相同。再从生词本完整接收 3 次长文，逐次朗读、中途点击停止并收起，最后关闭生词本。30 次词典命中、9 次长文均成功完成排版，9 次取消均核对到对应语音子进程正常退出。计时表还包含 29 条仅显示图标的记录，首次查询沿用已选中的 bilingual。
+
+下表起止秒数从启动计，已剔除各空闲组首条。峰值取各自 batch 阶段的主进程 / 含语音子进程的专用工作集。CPU 为有效区间内主进程占整机的平均比例。
+
+| 时点 | 有效起止秒 | 样本 | 峰值 MB | 空闲均值 MB | 整机 CPU | 末次私有提交 MB | 末次句柄 / 线程 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 5 分钟 | 305.578–375.835 | 47 | 55.886 / 67.772 | 49.565 | 0.031% | 67.863 | 473 / 23 |
+| 15 分钟 | 907.032–977.144 | 46 | 59.007 / 66.728 | 49.693 | 0.042% | 68.035 | 473 / 23 |
+| 30 分钟 | 1805.269–1925.542 | 78 | 59.138 / 67.781 | 49.750 | 0.039% | 68.092 | 471 / 23 |
+
+三轮空闲均值依次增加约 0.128 和 0.057 MB，末次私有提交累计增加 0.229 MB。为区分时点差异与持续增长，另看第 1320 秒至最后一组末条之间的 390 条记录。此段跨越等待和正式空闲，事件计数始终为 805，无语音子进程。工作集在 49.652–49.840 MB 间波动，最高值后回落到最低值。前后各 40 条均值相差约 0.011 MB。同期句柄为 469–473，线程为 21–23，三个正式空闲组均有多次相邻采样的累计 CPU 时间不变。
+
+本轮未见静置时持续增长、持续高 CPU 或子进程残留。不能据此排除更长时间的缓慢增长。设置对照组与三轮混合操作的前置条件不同，分别保留。此次未改动生产代码，没有修复前后的二进制差异。
+
+可离线复算[环境与分轮计数](phase-3-long/environment.json)、[时间序列](phase-3-long/samples.csv)和[请求计时](phase-3-long/timing.csv)。
+
+```powershell
+$result = ./scripts/summarize-phase3.ps1 -Directory docs/phase-3-long
+$result.Groups | Format-List
 $result.Peaks | Format-Table -AutoSize
 ```
