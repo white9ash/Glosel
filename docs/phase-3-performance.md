@@ -107,7 +107,7 @@ $result.Peaks | Format-Table
 | glosel.exe | 22,173,184 | `574FD2E38801E9F6E1B77622B3E7305CF6C660389B18B4CFADF6D37E3046D097` |
 | 手动库和托管库 v1 | 45,789,184 | `4AD2A79AF211272D71BAF0E1D267FD3BC3643C6AAC9FBDFA75A3FE73E9A6A05C` |
 
-两项验收入口都要求进程内设置 `GLOSEL_PERF=1`。使用隔离 APPDATA 和同一份本机精简库。手动库放在开发目录 `target/p03`，托管库按[更新步骤](../README.md#手动检查和更新本地词库)安装到另一隔离目录。
+两项验收入口都要求进程内设置 `GLOSEL_PERF=1`。使用隔离 APPDATA 和同一份本机精简库。手动库放在开发目录 `target/p03`，托管库按[更新步骤](usage.md#手动检查和更新本地词库)安装到另一隔离目录。
 
 - `--measure-dictionary` 无窗口，不注册热键。按 [常驻解析路径](../crates/glosel/src/desktop/query.rs)交替查 bilingual 和 actioned，每次重建解析器并按需打开连接，共 30 次，随后复用最后一个连接 100 次。耗时从提交给解析器到返回结果。计时外验证词头、原形标记及非空释义。托管库单列 database_verified，计入首次解析。索引从 0 开始，偶数为精确词，奇数为原形。
 - `--measure-latency` 使用与 `--measure-phase2` 相同的离线配置检查、真实取词流程和可交互窗口。验收人员操作公开样例，四次成功并收到末次终态排版后自动退出，最长等待 300 秒。逐次核对 latency_sample、lookup_return、终态和正文排版。第一条为新进程首次命中，后面三条复用同一连接。计时命令不生成鼠标或键盘输入。

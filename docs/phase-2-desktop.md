@@ -78,7 +78,7 @@ B07–B09。实际点击「朗读原文」三次，Windows 中文系统播放调
 
 ## 离线复测
 
-按 [README](../README.md#本地英文单词和短语) 准备 `target/p03/ecdict-p03.sqlite`，确认 `target/release` 下没有优先加载的同名库。退出其他 Glosel 实例，在工程根目录用 PowerShell 7.4 或更高版本执行以下命令，使用未占用的运行标签。采样脚本会启动可交互的离线验收进程并注册本轮快捷键。
+按 [建库说明](usage.md#准备离线词库) 准备 `target/p03/ecdict-p03.sqlite`，确认 `target/release` 下没有优先加载的同名库。退出其他 Glosel 实例，在工程根目录用 PowerShell 7.4 或更高版本执行以下命令，使用未占用的运行标签。采样脚本会启动可交互的离线验收进程并注册本轮快捷键。
 
 ```powershell
 cargo build --locked --offline --release -p glosel

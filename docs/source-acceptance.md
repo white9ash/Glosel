@@ -134,6 +134,8 @@ cargo run --locked --release -p glosel-platform --example speech_probe
 
 前四项本机通过，45 项常规测试通过，11 项专项测试跳过。已在 Windows CI 加入[离线归档复算](../scripts/check-p03.ps1)，未在 GitHub 远程执行。复算无需真实词库或密钥，故意改错词形路径的副本会被拒绝。在线样例不进入 CI。
 
+### 生成本地 ECDICT 精简库
+
 以下步骤显式下载上游公开数据并在本机生成验证库。已有文件时跳过下载和重复构建。首次构建会校验 CSV，LICENSE 可与上表哈希核对。复测仅写入 `target/p03`，不会改动归档。
 
 ```powershell

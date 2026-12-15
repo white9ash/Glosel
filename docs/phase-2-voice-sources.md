@@ -1,6 +1,6 @@
 # Phase 2 发音与朗读验收
 
-2026-12-15 · [设置说明](../README.md#windows-系统朗读) · [系统语音前次记录](phase-2-windows-speech.md) · [验收矩阵](phase-2-tasks.md#验收矩阵)
+2026-12-15 · [设置说明](usage.md#windows-系统朗读) · [系统语音前次记录](phase-2-windows-speech.md) · [验收矩阵](phase-2-tasks.md#验收矩阵)
 
 **P2-2.2、P2-2.3、P2-2.5 按本轮确认的音源完成。** 单词使用 Free Dictionary API 查找英美录音，英语短语和整句使用本机 Piper。两项独立选择，默认关闭，失败时尝试匹配的 Windows 音色。本轮不接入有道、Edge 在线服务或 Kokoro。三种布局均已验证实际播放回执，B07–B09 的设备实听仍保留。
 

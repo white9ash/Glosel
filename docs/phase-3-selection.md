@@ -1,6 +1,6 @@
 # P3-1.2　VS Code 与 Edge PDF 取词边界
 
-2026-12-15 · [基线](phase-3-baseline.md) · [C02 验收矩阵](phase-3-tasks.md#验收矩阵) · [使用说明](../README.md#vs-code-与-edge-pdf-取词)
+2026-12-15 · [基线](phase-3-baseline.md) · [C02 验收矩阵](phase-3-tasks.md#验收矩阵) · [使用说明](usage.md#vs-code-与-edge-pdf-取词)
 
 **C02 部分通过。** VS Code 在受限模式下开启读屏优化后，两词均能逐字读取。默认配置仍可能读空。Edge PDF 单栏首词可读，末词及跨行选区无法可靠确认，继续拒绝提交。不能据此声称对所有 PDF 或编辑器版本兼容。
 
