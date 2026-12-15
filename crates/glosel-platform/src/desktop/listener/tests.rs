@@ -249,6 +249,20 @@ fn popup_interactions_preserve_query_and_external_input_closes_it() {
 }
 
 #[test]
+fn only_icon_recheck_forwards_the_window_and_keeps_key_cancellation() {
+    let (mut state, rx) = listener(true);
+    state.foreground(7);
+    assert!(matches!(rx.try_recv(), Ok(Command::Input(Input::Switch))));
+    state.gesture.verifying = true;
+    state.foreground(7);
+    assert!(matches!(rx.try_recv(), Ok(Command::IconForeground(7))));
+    state.cancel(Input::Key);
+    assert!(matches!(rx.try_recv(), Ok(Command::Input(Input::Key))));
+    state.foreground(8);
+    assert!(matches!(rx.try_recv(), Ok(Command::Input(Input::Switch))));
+}
+
+#[test]
 fn overload_abandons_partial_gestures_and_preserves_control_commands() {
     let (mut state, rx) = listener(true);
     for _ in 0..INPUT_LIMIT {

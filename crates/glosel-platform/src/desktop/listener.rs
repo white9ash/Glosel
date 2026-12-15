@@ -146,6 +146,10 @@ const INPUT_LIMIT: usize = 64;
 
 impl Listener {
     fn send(&mut self, input: Input<Foreground>) {
+        self.enqueue(Command::Input(input));
+    }
+
+    fn enqueue(&mut self, command: Command) {
         if self.tx.len() >= INPUT_LIMIT {
             self.gesture = Gesture::default();
             if !self.overflow {
@@ -155,7 +159,16 @@ impl Listener {
             return;
         }
         self.overflow = false;
-        let _ = self.tx.try_send(Command::Input(input));
+        let _ = self.tx.try_send(command);
+    }
+
+    fn foreground(&mut self, window: isize) {
+        if self.gesture.verifying {
+            // 等待界面判断是否正好回到原窗口，期间按键仍须使复核失效。
+            self.enqueue(Command::IconForeground(window));
+        } else {
+            self.cancel(Input::Switch);
+        }
     }
 
     fn cancel(&mut self, input: Input<Foreground>) {
@@ -293,13 +306,13 @@ unsafe extern "system" fn keyboard(code: i32, w: usize, l: isize) -> isize {
 unsafe extern "system" fn switched(
     _: HWINEVENTHOOK,
     _: u32,
-    _: HWND,
+    hwnd: HWND,
     _: i32,
     _: i32,
     _: u32,
     _: u32,
 ) {
-    with_listener(|listener| listener.cancel(Input::Switch));
+    with_listener(|listener| listener.foreground(hwnd as isize));
 }
 
 #[derive(Default)]

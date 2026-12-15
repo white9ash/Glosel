@@ -366,6 +366,11 @@ impl Foreground {
         self.active != 0 && self.process != 0 && self == Self::capture()
     }
 
+    /// 前台事件必须来自触发窗口，且当前进程和焦点仍须完全一致。
+    pub fn resumed(self, window: isize) -> bool {
+        self.active == window && self.is_current()
+    }
+
     /// 从后台 MTA 线程读取选区。失败时不读取剪贴板。
     pub fn read(self) -> Result<String, SelectionError> {
         self.read_with_source().map(|(text, _)| text)

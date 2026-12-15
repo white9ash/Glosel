@@ -256,6 +256,7 @@ pub(super) struct Coordinator<T> {
     input: Interaction,
     ticket: Option<Arc<()>>,
     candidate: Option<Candidate<T>>,
+    pending_verify: Option<Job<T>>,
     jobs: Sender<Job<T>>,
 }
 
@@ -266,15 +267,25 @@ impl<T: Copy + PartialEq> Coordinator<T> {
             input: Interaction::default(),
             ticket: None,
             candidate: None,
+            pending_verify: None,
             jobs,
         }
     }
 
     pub fn apply(&mut self, event: Input<T>) -> Action<T> {
+        self.apply_with_hide(event, || false)
+    }
+
+    pub fn apply_with_hide(
+        &mut self,
+        event: Input<T>,
+        hide_icon: impl FnOnce() -> bool,
+    ) -> Action<T> {
         let action = self.input.apply(&mut self.session, event);
         if matches!(action, Action::Ignore) {
             return action;
         }
+        self.pending_verify = None;
         self.ticket = None;
         if !matches!(action, Action::Verify(..)) {
             self.candidate = None;
@@ -300,7 +311,11 @@ impl<T: Copy + PartialEq> Coordinator<T> {
             ticket: Arc::downgrade(&guard),
         };
         self.ticket = Some(guard);
-        if self.jobs.force_send(job).is_err() {
+        // 先确认点击属于当前图标，再收起图标。被激活时保留原点击时限，等待一次前台事件。
+        if matches!(action, Action::Verify(..)) && hide_icon() {
+            tracing::debug!(target:"glosel_perf", stage="verify_wait");
+            self.pending_verify = Some(job);
+        } else if self.jobs.force_send(job).is_err() {
             return self.apply(Input::Close);
         }
         action
@@ -308,6 +323,14 @@ impl<T: Copy + PartialEq> Coordinator<T> {
 
     pub fn popup_id(&self) -> Option<RequestId> {
         self.input.popup_id()
+    }
+
+    // 只有这一次匹配的回切能继续。其余切换仍走正常的取消路径。
+    pub fn resume_verify(&mut self, matches: impl FnOnce(T) -> bool) -> bool {
+        let Some(job) = self.pending_verify.take() else {
+            return false;
+        };
+        job.live() && matches(job.target) && self.jobs.force_send(job).is_ok()
     }
 
     pub fn icon_deadline(&self) -> Option<(RequestId, Instant)> {
@@ -328,6 +351,7 @@ impl<T: Copy + PartialEq> Coordinator<T> {
 
     pub fn expire(&mut self, now: Instant) -> Option<RequestId> {
         let id = self.input.expire(&mut self.session, now)?;
+        self.pending_verify = None;
         self.ticket = None;
         self.candidate = None;
         self.session.accepts(id).then_some(id)
@@ -472,6 +496,66 @@ mod tests {
         assert!(flow.icon_deadline().is_none());
         assert!(rx.is_empty());
         (flow, rx, id)
+    }
+
+    #[test]
+    fn activated_icon_waits_for_one_matching_return_before_rechecking() {
+        let plan = online_plan();
+        for activated in [false, true] {
+            let (mut flow, rx, id) = visible(&plan);
+            let at = Instant::now();
+            let click = Input::Click(id, at);
+            assert_eq!(
+                flow.apply_with_hide(click, || {
+                    assert!(rx.is_empty());
+                    activated
+                }),
+                Action::Verify(id, at)
+            );
+            assert_eq!(flow.apply_with_hide(click, || panic!()), Action::Ignore);
+            if activated {
+                assert!(rx.is_empty());
+                assert!(flow.resume_verify(|target| target == 7));
+            }
+            assert!(!flow.resume_verify(|_| panic!()));
+            let job = rx.try_recv().unwrap();
+            assert_eq!((job.id, job.triggered), (id, at));
+            assert!(matches!(job.work, Work::Verify));
+            assert!(
+                flow.deliver((job, Ok(Output::Read(snapshot("changed")))), |_| true)
+                    .is_none()
+            );
+            assert!(rx.is_empty());
+            assert!(flow.popup_id().is_none());
+        }
+    }
+
+    #[test]
+    fn unrelated_switch_cancellation_and_timeout_discard_waiting_click() {
+        let plan = online_plan();
+        for stop in [
+            Input::Key,
+            Input::Press,
+            Input::Overflow,
+            Input::Close,
+            Input::Switch,
+        ] {
+            let (mut flow, rx, id) = visible(&plan);
+            flow.apply_with_hide(Input::Click(id, Instant::now()), || true);
+            if stop == Input::Switch {
+                assert!(!flow.resume_verify(|target| target == 8));
+            }
+            assert_eq!(flow.apply(stop), Action::Clear);
+            assert!(!flow.resume_verify(|_| true));
+            assert!(rx.is_empty());
+        }
+        let (mut flow, rx, id) = visible(&plan);
+        let at = Instant::now();
+        flow.apply_with_hide(Input::Click(id, at), || true);
+        assert_eq!(flow.expire(at + READ_LIMIT), None);
+        assert!(!flow.resume_verify(|_| true));
+        assert!(rx.is_empty());
+        assert!(!flow.session.accepts(id));
     }
 
     #[test]

@@ -106,6 +106,23 @@ unsafe extern "system" fn icon_proc(
     unsafe { DefSubclassProc(hwnd, message, w, l) }
 }
 
+/// 收起本线程的图标。仅在图标被外部激活时让 Windows 自行选择下一前台窗口。
+/// 返回 true 表示点击复核必须等待系统的前台变更通知。
+pub fn hide_icon(handle: isize) -> io::Result<bool> {
+    let hwnd = handle as HWND;
+    // SAFETY: 只操作调用方刚取得的本线程图标句柄，在 GPUI 更新回调外同步隐藏。
+    unsafe {
+        if !hwnd.is_null() && GetForegroundWindow() == hwnd {
+            ShowWindow(hwnd, SW_HIDE);
+            if IsWindowVisible(hwnd) != 0 {
+                return Err(io::Error::other("图标仍然可见"));
+            }
+            return Ok(true);
+        }
+    }
+    super::hide_popup(handle).map(|()| false)
+}
+
 /// 在松开点所在工作区显示不激活的 GPUI 图标。须在原窗口线程、GPUI 更新回调外调用。
 pub fn show_icon(handle: isize, anchor: Anchor) -> io::Result<()> {
     show_icon_with_check(handle, anchor, super::WindowCheck::Off)

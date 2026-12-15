@@ -458,10 +458,18 @@ fn start_session(
                                 Input::Demo
                             }
                             Ok(Command::LongDemo) => continue,
+                            Ok(Command::IconForeground(window)) => {
+                                if flow.resume_verify(|target| target.resumed(window)) {
+                                    tracing::debug!(target:"glosel_perf",stage="verify_resume");
+                                    continue;
+                                }
+                                Input::Switch
+                            }
                             Ok(Command::Input(input)) => input,
                         };
                         let visible = flow.popup_id().is_some();
-                        let action = flow.apply(input);
+                        let icon_visible = icon.visible();
+                        let action = flow.apply_with_hide(input, || icon.hide(cx));
                         if matches!(action, Action::Ignore) { continue; }
                         if profiling {
                             timeline.start(&action);
@@ -469,7 +477,7 @@ fn start_session(
                                 tracing::debug!(target: "glosel_perf", stage = "dismissed");
                             }
                         }
-                        if phase2 && icon.visible() {
+                        if phase2 && icon_visible {
                             let reason = match input {
                                 Input::Click(..) => "click",
                                 Input::CancelIcon(_) => "cancel",

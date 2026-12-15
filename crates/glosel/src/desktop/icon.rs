@@ -6,7 +6,7 @@ use glosel_core::{
     RequestId,
     interaction::{Anchor, Input},
 };
-use glosel_platform::{Command, WindowCheck, hide_popup, show_icon_with_check};
+use glosel_platform::{Command, WindowCheck, hide_icon, show_icon_with_check};
 use gpui::{prelude::*, *};
 use std::time::Instant;
 
@@ -137,9 +137,9 @@ impl IconWindow {
         Ok(())
     }
 
-    pub fn hide(&mut self, cx: &mut AsyncApp) {
+    pub fn hide(&mut self, cx: &mut AsyncApp) -> bool {
         if !std::mem::take(&mut self.visible) {
-            return;
+            return false;
         }
         if let Some(window) = self.window {
             let result = window
@@ -148,11 +148,13 @@ impl IconWindow {
                     icon.pressed = None;
                     native(w)
                 })
-                .and_then(|handle| hide_popup(handle?).map_err(Into::into));
-            if result.is_err() {
-                self.destroy(cx);
+                .and_then(|handle| hide_icon(handle?).map_err(Into::into));
+            match result {
+                Ok(activated) => return activated,
+                Err(_) => self.destroy(cx),
             }
         }
+        false
     }
 
     pub fn destroy(&mut self, cx: &mut AsyncApp) {

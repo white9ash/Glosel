@@ -22,7 +22,7 @@ pub use startup::{
 mod timing;
 #[cfg(windows)]
 pub use desktop::{
-    Command, Listening, PopupPlacement, Tray, WindowCheck, check_hotkeys, hide_popup,
+    Command, Listening, PopupPlacement, Tray, WindowCheck, check_hotkeys, hide_icon, hide_popup,
     position_popup, position_popup_at, shifted_digit, show_icon, show_icon_with_check,
 };
 #[cfg(windows)]

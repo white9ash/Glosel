@@ -13,7 +13,7 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 mod popup;
-pub use icon::{show_icon, show_icon_with_check};
+pub use icon::{hide_icon, show_icon, show_icon_with_check};
 use listener::Hooks;
 pub use listener::Listening;
 pub use popup::{PopupPlacement, position_popup, position_popup_at};
@@ -175,6 +175,8 @@ pub enum Command {
     Hotkey(Foreground, std::time::Instant, Anchor),
     /// 外部手势、取消事件或窗口回调。
     Input(Input<Foreground>),
+    /// 点击图标后发生的外部前台切换，句柄仅用于比对事件来源。
+    IconForeground(isize),
     /// 左击托盘，打开可滚动的离线样例。
     Demo,
     /// 仅离线交互验收使用的长文本和播放取消样例。
