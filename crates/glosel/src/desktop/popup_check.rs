@@ -1,4 +1,5 @@
 //! 单独运行的交互回归，只用公开样例和本地数据，不启动托盘或取词监听。
+mod stream;
 use super::{
     Anchor, AsyncApp, Duration, Instant, PopupTrigger, QuitMode, Result, SAMPLE, Source, Update,
     WindowCheck, bail, px, show_popup,

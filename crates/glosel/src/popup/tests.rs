@@ -8,6 +8,11 @@ const CLOUD: Source = Source::Google("Google Cloud · BYOK");
 
 // 由常驻查询联测复用，仅在测试构建中检查私有显示状态与复制输出。
 impl Popup {
+    // 流式计时只读当前版本的正文，不触发复制反馈或额外重绘。
+    pub(crate) fn matches_stream(&self, source: Source, text: &str, ended: bool) -> bool {
+        self.visible_source() == Some(source) && self.body() == text && self.can_copy() == ended
+    }
+
     pub(crate) fn assert_layout(&self, original: &str, kind: Option<super::EntryKind>) {
         if let Some(kind) = kind {
             assert_eq!(self.mode, DisplayMode::Ready(BodyKind::Entry(kind)));

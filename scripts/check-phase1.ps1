@@ -14,6 +14,8 @@ $manual = @(
     'desktop::popup_check::c06_corners_reuse_one_popup_for_each_layout_and_font'
     'desktop::popup_check::b07_to_b09_public_playback'
     'desktop::popup_check::c11_public_playback_from_popup'
+    'desktop::popup_check::stream::c12_builtin_stream'
+    'desktop::popup_check::stream::c12_http_stream'
     'speech_worker::tests::b08_missing_model_and_bad_recording_use_system'
     'speech_worker::tests::b09_stop_local_model_does_not_restart_with_system'
     'desktop::popup_check::copy_loopback_result_on_desktop'
@@ -148,6 +150,7 @@ $required = [ordered]@{
     '正文排版排除提示' = 'popup::tests::c12_body_layout_excludes_prompts_errors_and_cleared_chunks'
     '延迟样例命中核验' = 'desktop::perf::tests::c12_accepts_only_the_expected_dictionary_paths'
     '托管库预开后复核' = 'desktop::dictionary_update::tests::c12_preopen_rechecks_manifest_before_first_lookup'
+    '流式回环三片段' = 'desktop::popup_check::stream::c12_loopback_matches_fixture_without_cache'
 }
 
 # 每个 B 编号至少关联一个真实通过的测试。仅代表可离线验证的部分。

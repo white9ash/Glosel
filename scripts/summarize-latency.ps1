@@ -1,15 +1,11 @@
-# 复算 C12 本地词库归档。只检查记录完整性，超出目标的测量仍保留。
+# 复算 C12 词库或流式归档。只检查记录完整性，超出目标的测量仍保留。
 param(
     [string]$Directory = (Join-Path $PSScriptRoot '../docs/phase-3-latency'),
-    [switch]$Preopened
+    [switch]$Preopened,
+    [switch]$Stream
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-if ($Preopened) { $Directory = Join-Path $Directory 'preopen' }
-$probe = @(Import-Csv -LiteralPath (Join-Path $Directory 'probe.csv'))
-$desktop = @(Import-Csv -LiteralPath (Join-Path $Directory 'desktop.csv'))
-$expectedDesktop = if ($Preopened) { 80 } else { 160 }
-if ($probe.Count -ne 260 -or $desktop.Count -ne $expectedDesktop) { throw 'C12 归档行数不符' }
 
 function Test-GloselDurations($row, [bool]$verified, [bool]$desktopRow) {
     $fields = @('ResolveUs')
@@ -48,6 +44,41 @@ function Measure-GloselLatency($group, $values, [bool]$lookup = $false) {
     }
 }
 
+if ($Stream) {
+    if ($Preopened) { throw '请分开复算流式和预开归档' }
+    $series = @(Import-Csv -LiteralPath (Join-Path $Directory 'stream.csv'))
+    if ($series.Count -ne 40) { throw '流式归档行数不符' }
+    $fields = 'StartUs','FirstLayoutUs','FirstChunkUs','BodyLayoutUs','TerminalUs','AfterTerminalUs'
+    foreach ($kind in 'builtin','http') {
+        $rows = @($series | Where-Object Mode -CEQ $kind)
+        if ($rows.Count -ne 20) { throw "$kind 样本数不符" }
+        for ($i = 0; $i -lt 20; $i++) {
+            $row = $rows[$i]
+            if ($row.Query -ne "$($i+1)") { throw "$kind 请求序号不连续" }
+            foreach ($field in $fields) {
+                if ($row.$field -notmatch '^[0-9]+$') { throw "缺失或非法流式耗时 $field" }
+            }
+            if ([long]$row.StartUs -gt [long]$row.FirstLayoutUs -or
+                [long]$row.StartUs -gt [long]$row.FirstChunkUs -or
+                [long]$row.FirstLayoutUs -gt [long]$row.BodyLayoutUs -or
+                [long]$row.FirstChunkUs -gt [long]$row.BodyLayoutUs -or
+                [long]$row.BodyLayoutUs -ge [long]$row.TerminalUs) {
+                throw "$kind 请求 $($row.Query) 缺少有效的流式排版时序"
+            }
+        }
+        foreach ($field in $fields) { Measure-GloselLatency "$kind $field" $rows.$field }
+        # 对每次请求先求差或和，再排序。分位数不能直接相减或相加。
+        Measure-GloselLatency "$kind ChunkToBodyUs" ($rows | ForEach-Object { [long]$_.BodyLayoutUs - [long]$_.FirstChunkUs })
+        Measure-GloselLatency "$kind FinalLayoutUs" ($rows | ForEach-Object { [long]$_.TerminalUs + [long]$_.AfterTerminalUs })
+    }
+    return
+}
+
+if ($Preopened) { $Directory = Join-Path $Directory 'preopen' }
+$probe = @(Import-Csv -LiteralPath (Join-Path $Directory 'probe.csv'))
+$desktop = @(Import-Csv -LiteralPath (Join-Path $Directory 'desktop.csv'))
+$expectedDesktop = if ($Preopened) { 80 } else { 160 }
+if ($probe.Count -ne 260 -or $desktop.Count -ne $expectedDesktop) { throw 'C12 归档行数不符' }
 if ($Preopened) {
     $startup = @(Import-Csv -LiteralPath (Join-Path $Directory 'startup.csv'))
     if ($startup.Count -ne 20) { throw '预开进程数不符' }
