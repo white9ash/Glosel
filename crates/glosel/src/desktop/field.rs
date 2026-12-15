@@ -200,6 +200,14 @@ impl Render for Field {
         field.layout = Some(layout.clone());
         let cursor = field.selection.end;
         div()
+            .id(ElementId::View(entity.entity_id()))
+            .role(if self.is_search {
+                Role::SearchInput
+            } else {
+                Role::TextInput
+            })
+            .aria_label(self.placeholder)
+            .aria_placeholder(self.placeholder)
             .flex_1()
             .min_w_0()
             .border_1()

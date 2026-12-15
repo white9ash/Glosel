@@ -350,48 +350,95 @@ impl Preferences {
     }
 
     fn summary(&self, p: crate::theme::Palette, config: &Config, cx: &mut Context<Self>) -> Div {
-        let order = config.services().map(|s| s.id()).collect::<Vec<_>>();
-        let route = if order.is_empty() {
-            "仅查本地词典"
-        } else if config.allows_fallback() {
-            "允许把同一份原文依次交给以下服务，可能产生多次费用。"
-        } else if config.provider() == glosel_core::config::Provider::Offline {
-            "首位为 AI 但未授权顺序调用，常驻查询只查本地词典。"
-        } else {
-            "只调用首位 Google 服务，不转交其他服务。网页请求 URL 包含原文，Cloud 可能计费。"
-        };
+        let (route, probe) = service_notice(config);
         let draft = config.draft();
-        section(p,).child(title("核对设置")).child(shortcuts::describe(config.hotkeys())).child(format!("外观　{}　{}　{} px",theme_name(draft.appearance.theme),if draft.appearance.font_family.is_empty() {"系统字体"}else{&draft.appearance.font_family},draft.appearance.font_size))
-            .child(format!("自动图标{}　排除 {} 个程序　应用规则 {} 条　模拟复制{}　允许复制外发 {} 条",
-                yes(draft.icon),draft.excluded.len(),draft.apps.len(),yes(draft.copy),config.upload_rule_count()))
-            .children(draft.apps.iter().map(|app|div().text_xs().child(format!("{}　{}　复制 {:?}　外发{}",app.path,if app.deny {"禁止取词"}else{"UIA"},app.copy,yes(app.upload)))))
+        section(p)
+            .child(title("核对设置"))
+            .child(shortcuts::describe(config.hotkeys()))
+            .child(format!(
+                "外观　{}　{}　{} px",
+                theme_name(draft.appearance.theme),
+                if draft.appearance.font_family.is_empty() {
+                    "系统字体"
+                } else {
+                    &draft.appearance.font_family
+                },
+                draft.appearance.font_size
+            ))
+            .child(format!(
+                "自动图标{}　排除 {} 个程序　应用规则 {} 条　模拟复制{}　允许复制外发 {} 条",
+                yes(draft.icon),
+                draft.excluded.len(),
+                draft.apps.len(),
+                yes(draft.copy),
+                config.upload_rule_count()
+            ))
+            .children(draft.apps.iter().map(|app| {
+                div().text_xs().child(format!(
+                    "{}　{}　复制 {:?}　外发{}",
+                    app.path,
+                    if app.deny { "禁止取词" } else { "UIA" },
+                    app.copy,
+                    yes(app.upload)
+                ))
+            }))
             .child(div().text_color(p.warn).child(route))
-            .child("测试只向所选服务发送一次公开样例，不使用选区，不回退。请先核对地址，个人密钥服务可能计费。")
-            .children(config.services().enumerate().map(|(index,service)|{
-                let id=service.id().to_owned();
-                let address=match service {
-                    TranslationService::GoogleWeb=>"Google 网页翻译".to_owned(),
-                    TranslationService::GoogleCloud=>"Google Cloud".to_owned(),
-                    TranslationService::OpenAi(ai)=>format!("{}　{}",ai.base_url(),ai.model()),
+            .when_some(probe, |summary, note| summary.child(note))
+            .children(config.services().enumerate().map(|(index, service)| {
+                let id = service.id().to_owned();
+                let address = match service {
+                    TranslationService::GoogleWeb => "Google 网页翻译".to_owned(),
+                    TranslationService::GoogleCloud => "Google Cloud".to_owned(),
+                    TranslationService::OpenAi(ai) => format!("{}　{}", ai.base_url(), ai.model()),
                 };
-                let target=CredentialTarget::for_service(service);
-                section(p,).bg(p.bg)
-                    .child(row().child(format!("{}. {id}",index+1))
-                    .child(button(p,("test",index),"测试连接",false).on_click(cx.listener(move |this,_,_,cx|this.probe(id.clone(),cx)))))
+                let target = CredentialTarget::for_service(service);
+                section(p)
+                    .bg(p.bg)
+                    .child(row().child(format!("{}. {id}", index + 1)).child(
+                        button(p, ("test", index), "测试连接", false).on_click(
+                            cx.listener(move |this, _, _, cx| this.probe(id.clone(), cx)),
+                        ),
+                    ))
                     .child(address)
-                    .when_some(target, |card,target| {
-                        let name=target.name().to_owned();
-                        card.child(div().text_xs().child(format!("Windows 普通凭据地址　{name}")))
-                            .child(button(p,("target",index),"复制凭据地址",false)
-                                .on_click(cx.listener(move |this,_,_,cx| {
+                    .when_some(target, |card, target| {
+                        let name = target.name().to_owned();
+                        card.child(
+                            div()
+                                .text_xs()
+                                .child(format!("Windows 普通凭据地址　{name}")),
+                        )
+                        .child(
+                            button(p, ("target", index), "复制凭据地址", false).on_click(
+                                cx.listener(move |this, _, _, cx| {
                                     cx.write_to_clipboard(ClipboardItem::new_string(name.clone()));
-                                    this.message=Some("已复制凭据地址，未读取密码".into());
+                                    this.message = Some("已复制凭据地址，未读取密码".into());
                                     cx.notify();
-                                })))
+                                }),
+                            ),
+                        )
                     })
             }))
             .child("保存仅写配置，不写入凭据。配置将按统一格式保存，原文件注释可能丢失。")
     }
+}
+
+// 常驻查询和手动测试的授权范围不同。AI 排首位但未开启顺序调用时仍可手动测试。
+fn service_notice(config: &Config) -> (&'static str, Option<&'static str>) {
+    let route = match config.services().next() {
+        None => return ("仅查本地词典，未配置在线翻译服务。", None),
+        Some(_) if config.allows_fallback() => {
+            "允许把同一份原文依次交给以下服务，可能产生多次费用。"
+        }
+        Some(TranslationService::OpenAi(_)) => "首位为 AI 但未授权顺序调用，常驻查询只查本地词典。",
+        Some(TranslationService::GoogleWeb) => "仅调用 Google 网页翻译，请求 URL 包含原文。",
+        Some(TranslationService::GoogleCloud) => "仅调用 Google Cloud，可能产生费用。",
+    };
+    (
+        route,
+        Some(
+            "测试连接只向所选服务发送一次公开样例，不使用选区，不回退。请先核对地址，个人密钥服务可能计费。",
+        ),
+    )
 }
 
 fn theme_name(mode: glosel_core::config::Theme) -> &'static str {
@@ -480,6 +527,13 @@ impl Render for Preferences {
             }),
         );
         div()
+            .id("settings")
+            .role(Role::Group)
+            .aria_label(match self.recording {
+                Some(shortcuts::Binding::Book) => "正在录制生词本快捷键",
+                Some(shortcuts::Binding::Translate) => "正在录制翻译快捷键",
+                None => "Glosel 设置",
+            })
             .track_focus(&self.recorder)
             .on_key_down(cx.listener(Self::record))
             .size_full()
@@ -550,5 +604,46 @@ impl Render for Preferences {
                         )
                     }),
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Config, service_notice};
+
+    #[test]
+    fn c07_preview_separates_resident_queries_from_explicit_probes() {
+        for settings in ["", "provider='offline'", "order=[]"] {
+            let config = Config::parse(&format!("version=1\n[translation]\n{settings}")).unwrap();
+            let (route, probe) = service_notice(&config);
+            assert!(route.contains("仅查本地词典"));
+            assert!(probe.is_none());
+        }
+        for (first, expected) in [("google-web", "URL"), ("google-cloud", "费用")] {
+            let config =
+                Config::parse(&format!("version=1\ntranslation.provider='{first}'")).unwrap();
+            let (route, probe) = service_notice(&config);
+            assert!(route.contains(expected));
+            assert!(probe.is_some());
+        }
+        for fallback in [false, true] {
+            let config = Config::parse(&format!(
+                r#"version=1
+translation.order=['local','google-web']
+translation.allow_fallback={fallback}
+[[translation.openai]]
+id='local'
+base_url='http://127.0.0.1:8080/v1'
+model='example'"#
+            ))
+            .unwrap();
+            let (route, probe) = service_notice(&config);
+            assert!(route.contains(if fallback {
+                "依次"
+            } else {
+                "只查本地词典"
+            }));
+            assert!(probe.is_some());
+        }
     }
 }
