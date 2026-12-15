@@ -1,6 +1,6 @@
 # Glosel 开发路线
 
-Phase 0 已完成[本机原型总体验收](phase-0-acceptance.md)。Phase 1 已完成 [MVP 本机验收与移交](phase-1-acceptance.md)，[Phase 2](phase-2.md) 已推进到设置、托盘与集成回归。当前试用范围为 Windows 11 x86_64 单屏 125% 的已测场景。详见 [MVP 任务清单](phase-1-tasks.md)、[产品需求](requirements.md)和[技术架构](architecture.md)。
+Phase 0 已完成[本机原型总体验收](phase-0-acceptance.md)。Phase 1 已完成 [MVP 本机验收与移交](phase-1-acceptance.md)，[Phase 2](phase-2.md) 已完成[阶段汇总与移交](phase-2-acceptance.md)，仍有 6 项实施任务待补。当前试用范围为 Windows 11 x86_64 单屏 125% 的已测场景。详见 [MVP 任务清单](phase-1-tasks.md)、[产品需求](requirements.md)和[技术架构](architecture.md)。
 
 ## Phase 0　技术原型
 
@@ -64,7 +64,7 @@ Phase 0 已完成[本机原型总体验收](phase-0-acceptance.md)。Phase 1 已
 
 ## Phase 2　功能迭代
 
-[本机验收进度](phase-2-acceptance.md)已记录 25/32 项实施任务、B01–B22 的证据和复测条件。v0.4 使用本机 ECDICT 和回环词典，v0.5 只接 Windows 系统语音。真人与在线语音暂缓，[同版桌面补测](phase-2-focus.md)覆盖五类应用和六组空闲，VS Code 和 Edge PDF 仍受限，短句播放后平均专用工作集 49.04 MB，此前[混合长文组](phase-2-speech.md) 50.43 MB，分别满足常规和[长文空闲目标](phase-2-retention.md)。下表保留规划目标，每项补充对应的单元测试、集成测试和手动验收记录。版本号是规划标记。[开发计划](phase-2.md)说明各版本的实现范围与待定项，[任务与验收清单](phase-2-tasks.md)记录依赖、进度和 B01–B22 的验收条件。
+[阶段验收报告](phase-2-acceptance.md)记录 B01–B22 的证据和复测条件。实施任务完成 26/32，剩余[三种布局、词典联测与语音](phase-2-acceptance.md#未完成的实施任务)。v0.4 使用本机 ECDICT 和回环词典，v0.5 只接 Windows 系统语音。真人与在线语音暂缓，[同版桌面补测](phase-2-focus.md)覆盖五类应用和六组空闲，VS Code 和 Edge PDF 仍受限，短句播放后平均专用工作集 49.04 MB，此前[混合长文组](phase-2-speech.md) 50.43 MB，分别满足常规和[长文空闲目标](phase-2-retention.md)。下表保留规划目标，每项补充对应的单元测试、集成测试和手动验收记录。版本号是规划标记。[开发计划](phase-2.md)说明各版本的实现范围与待定项，[任务与验收清单](phase-2-tasks.md)记录依赖、进度和 B01–B22 的验收条件。
 
 | 里程碑 | 交付内容 | 重点验收 |
 | --- | --- | --- |
@@ -75,6 +75,8 @@ Phase 0 已完成[本机原型总体验收](phase-0-acceptance.md)。Phase 1 已
 | v0.8 设置与引导 | 首次引导、主题字体、自启动、快捷键录制、应用策略、托盘菜单 | 引导可跳过词典，快捷键冲突有提示，自启动可关闭，后续启动静默 |
 
 ## Phase 3　优化与发布
+
+按[移交清单](phase-2-acceptance.md#后续复测与移交条件)先复现 Windows 11 基线，再扩大平台范围。现有交付物为源码、测试与本机归档。独立 EXE 体积和本机词库联测不能证明安装包体积、数据再分发许可或升级安全。
 
 - **v0.9**　回归目标应用和操作系统。测试不同显示缩放、剪贴板并发变化及长期运行。复测性能，记录未达到目标的项目及原因。
 - **v1.0**　发布 Windows x86_64 的 ZIP 便携版和 EXE 安装包。验证配置目录隔离、升级保留生词本、手动检查更新并跳转发布页面。补齐使用说明、第三方声明和许可证。
