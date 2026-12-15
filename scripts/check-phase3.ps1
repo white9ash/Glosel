@@ -1,4 +1,4 @@
-# 离线回放真实短探针和合成的 C13、C14 数据。不启动 Glosel，不查询本机计数器。
+# 离线回放真实 C12 和合成的 C13、C14 数据。不启动 Glosel，不查询本机计数器。
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $archive = Join-Path $PSScriptRoot '../docs/phase-3-probe'
@@ -8,6 +8,16 @@ $body = $probe.Timings | Where-Object Metric -eq 'BodyLayoutUs'
 if ($probe.Samples -ne 19 -or $body.Samples -ne 40 -or $body.MedianUs -ne 134731.5 -or
     $body.P95Us -ne 143874 -or ($probe.Peaks | Where-Object Stage -eq 'load1').PrivateWorkingSetBytes -ne 43171840) {
     throw 'C12 探针复算不符'
+}
+$latency = & "$PSScriptRoot/summarize-latency.ps1"
+$reopen = $latency | Where-Object Group -eq 'managed reopen probe'
+$first = $latency | Where-Object Group -eq 'managed icon first lookup'
+$warm = $latency | Where-Object Group -eq 'manual hotkey warm BodyLayoutUs'
+if ($reopen.MedianUs -ne 25213.5 -or $reopen.Over30ms -ne 1 -or
+    $first.P95DeltaUs -ne 14593 -or $first.Over30ms -ne 10 -or
+    $warm.P95Us -ne 51269 -or $warm.MaxUs -ne 127601 -or
+    ($latency | Where-Object Group -eq 'icon').Samples -ne 80) {
+    throw 'C12 词库与双入口复算不符'
 }
 $dir = Join-Path $PSScriptRoot ("../target/check-phase3-" + [guid]::NewGuid().ToString('N'))
 $null = New-Item -ItemType Directory -Path $dir
@@ -113,7 +123,7 @@ try {
     if ($long.Groups.Count -ne 3 -or $long.Groups[-1].DurationSeconds -ne 60) { throw 'C14 时长复算异常' }
     $batches[1].Hits = 9
     Invoke-GloselReplay '长期操作数量不符'
-    Write-Output 'C12 探针与 C13、C14 合成归档复算通过'
+    Write-Output 'C12 探针、双入口与 C13、C14 合成归档复算通过'
 } finally {
     foreach ($path in $csv,$timing,$envFile,$log) {
         if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path }
