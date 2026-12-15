@@ -6,7 +6,7 @@
 
 在仓库根目录按[验证步骤](../README.md#验证)准备依赖并运行检查。日常开发可用 `./scripts/check-phase1.ps1` 复测工作区。该脚本沿用早期名称，当前也覆盖后续阶段。
 
-脚本检查格式、Clippy 和工作区测试，逐项核对 A01–A13、B01–B21、C01–C12、C15–C16、C18、C21–C22 的离线代表用例，复算 Phase 0 至 Phase 3 的历史归档。网络测试仅使用本机回环服务和模拟凭据。桌面、系统剪贴板、外部词库及设备专项默认跳过。详见[稳定性与隐私回归](phase-3-stability.md)。
+脚本检查格式、Clippy 和工作区测试，逐项核对 A01–A13、B01–B21、C01–C12、C15–C16、C18、C21–C23 的离线代表用例，复算 Phase 0 至 Phase 3 的历史归档。网络测试仅使用本机回环服务和模拟凭据。桌面、系统剪贴板、外部词库及设备专项默认跳过。详见[稳定性与隐私回归](phase-3-stability.md)。
 
 只复核 MVP 数据可运行 `./scripts/check-mvp.ps1`。它读取 [55 条桌面记录](phase-1-desktop.csv)和[性能归档](phase-1-performance.md)，无需 Rust、联网或真实词库。A14 的三组查询后空闲平均专用工作集为 36.17–38.40 MB。分钟级采样未覆盖全天运行。
 
@@ -14,7 +14,7 @@
 
 | 阶段 | 记录 |
 | --- | --- |
-| 发布准备 | [当前进度](phase-3-tasks.md) · [兼容性](phase-3-compatibility.md) · [性能与长期运行](phase-3-performance.md) · [分发](phase-3-distribution.md) · [手动更新](phase-3-releases.md) |
+| 发布准备 | [当前进度](phase-3-tasks.md) · [兼容性](phase-3-compatibility.md) · [性能与长期运行](phase-3-performance.md) · [分发](phase-3-distribution.md) · [手动更新](phase-3-releases.md) · [第三方声明核对](phase-3-notices.md) |
 | 功能迭代 | [Phase 2 移交](phase-2-acceptance.md) · [弹窗布局](phase-2-layouts.md) · [焦点与取词](phase-2-focus.md) · [发音与朗读](phase-2-voice-sources.md) · [长文驻留](phase-2-retention.md) |
 | MVP | [Phase 1 移交](phase-1-acceptance.md) · [应用矩阵](phase-1-tasks.md#p1-72-跨应用桌面验收矩阵) · [查询与空闲资源](phase-1-performance.md) |
 | 技术原型 | [Phase 0 总体验收](phase-0-acceptance.md) · [原型记录](phase-0.md) |

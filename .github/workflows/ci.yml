@@ -17,7 +17,7 @@ jobs:
         run: rustup show active-toolchain
       - name: 按锁文件准备 Windows x64 依赖
         run: cargo fetch --locked --target x86_64-pc-windows-msvc
-      - name: 检查 C21 发布标签和两种 Windows 产物名称
+      - name: 检查 C21 发布标签、Windows 产物名称和 C23 许可清单规则
         run: python -I -X utf8 scripts/test_windows_package.py
       - name: 离线检查格式、Clippy、工作区测试、A/B/C 代表用例及历史归档
         run: ./scripts/check-phase1.ps1

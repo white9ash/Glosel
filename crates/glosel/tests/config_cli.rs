@@ -14,6 +14,22 @@ impl Profile {
 }
 
 #[test]
+fn c23_licenses_are_embedded_and_do_not_initialize_a_profile() {
+    let profile = Profile::new();
+    let output = profile
+        .run()
+        .current_dir(profile.path())
+        .arg("--licenses")
+        .output()
+        .unwrap();
+    assert!(output.status.success() && output.stderr.is_empty());
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(text.starts_with(include_str!("../../../LICENSE")));
+    assert!(text.contains("第三方声明"));
+    assert!(fs::read_dir(profile.path()).unwrap().next().is_none());
+}
+
+#[test]
 fn c21_version_matches_about_and_never_initializes_a_profile() {
     let profile = Profile::new();
     assert_eq!(glosel_core::release::VERSION, env!("CARGO_PKG_VERSION"));

@@ -1,6 +1,7 @@
 """两种 Windows 分发格式共用的离线构建与检查。"""
 
 import argparse
+import csv
 from contextlib import closing
 from dataclasses import dataclass
 import hashlib
@@ -10,7 +11,12 @@ from pathlib import Path
 import re
 import sqlite3
 import subprocess
+import sys
 import time
+
+if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+import windows_notices as notices
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -108,6 +114,9 @@ def verify_updates(app: Path, profile: Path, source: Path, release: WindowsRelea
 
     version = f"Glosel {release.version}"
     require(run("--version").strip() == version.encode("ascii"), "程序版本与包名不一致")
+    expected = (ROOT / "LICENSE").read_bytes() + b"\n" + (BUILD / "THIRD-PARTY-NOTICES.txt").read_bytes()
+    require(run("--licenses") == expected, "分发后的程序许可文本不符")
+    print(f"C23 portable={portable} 许可导出一致 {digest(expected)}", flush=True)
     require(f"portable={str(portable).lower()}".encode() in run("--check-config"),
             "未使用预期的数据目录")
     run("--check-dictionary-update", str(source))
@@ -135,30 +144,65 @@ def release_info(metadata: dict, tag: str | None) -> WindowsRelease:
     return release
 
 
-def build(tag: str | None) -> tuple[bytes, WindowsRelease]:
-    metadata = json.loads(subprocess.check_output(
-        ["cargo", "metadata", "--no-deps", "--offline", "--locked", "--format-version=1"],
+def metadata_for_windows() -> dict:
+    return json.loads(subprocess.check_output(
+        ["cargo", "metadata", "--filter-platform", TARGET, "--offline", "--locked", "--format-version=1"],
         cwd=ROOT,
     ))
-    release = release_info(metadata, tag)
+
+
+def remapped_paths() -> dict[Path, str]:
     # 独立构建缓存，避免把 Cargo、工具链和工作区的本机路径打入原型。
     paths = {Path(os.environ["USERPROFILE"]): "/user", ROOT: "/glosel"}
     for key in ("CARGO_HOME", "RUSTUP_HOME"):
         if os.environ.get(key):
             paths[Path(os.environ[key]).resolve()] = "/" + key.lower()
-    flags = "\x1f".join(f"--remap-path-prefix={k}={v}" for k, v in paths.items())
-    subprocess.run(
+    return paths
+
+
+def compile_windows(metadata: dict, notice_path: Path | None) -> dict[str, str]:
+    flags = "\x1f".join(f"--remap-path-prefix={k}={v}" for k, v in remapped_paths().items())
+    env = dict(os.environ, CARGO_ENCODED_RUSTFLAGS=flags)
+    env.pop("GLOSEL_WINDOWS_NOTICES", None)
+    if notice_path:
+        env["GLOSEL_WINDOWS_NOTICES"] = str(notice_path)
+    output = subprocess.check_output(
         ["cargo", "build", "--locked", "--offline", "--release", "-p", "glosel",
-         "--bin", "glosel", "--target", TARGET, "--target-dir", BUILD],
-        cwd=ROOT, env=dict(os.environ, CARGO_ENCODED_RUSTFLAGS=flags), check=True,
+         "--bin", "glosel", "--target", TARGET, "--target-dir", BUILD,
+         "--message-format=json-render-diagnostics"],
+        cwd=ROOT, env=env,
     )
+    roles = notices.artifact_roles([json.loads(line) for line in output.splitlines()], TARGET)
+    for key in metadata["workspace_members"]:
+        require(roles.pop(key, None) == "target", "工作区缺少目标构建产物")
+    return roles
+
+
+def build(tag: str | None) -> tuple[bytes, WindowsRelease]:
+    metadata = metadata_for_windows()
+    release = release_info(metadata, tag)
+    reviewed = notices.INVENTORY.read_text(encoding="utf-8")
+    ids = {(p["name"], p["version"]): p["id"] for p in metadata["packages"]}
+    roles = {}
+    for row in csv.DictReader(reviewed.splitlines()):
+        key = (row["name"], row["version"])
+        require(key in ids, f"已记录的依赖 {key} 不在当前构建中，请复核 C23")
+        roles[ids[key]] = row["scope"]
+    inventory, text = notices.generate(metadata, roles)
+    notices.check_inventory(reviewed, inventory)
+    BUILD.mkdir(parents=True, exist_ok=True)
+    notice_path = BUILD / "THIRD-PARTY-NOTICES.txt"
+    if not notice_path.exists() or notice_path.read_bytes() != text.encode():
+        notice_path.write_bytes(text.encode())
+    actual = compile_windows(metadata, notice_path)
+    require(roles == actual, "Windows 构建与第三方清单不一致，请复核 C23")
     path = BUILD / TARGET / "release" / "glosel.exe"
     exe = path.read_bytes()
     offset = int.from_bytes(exe[60:64], "little")
     require(exe[:2] == b"MZ" and exe[offset:offset + 6] == b"PE\0\0\x64\x86",
             "程序不是 Windows AMD64 PE")
     lower = exe.lower()
-    for folder in paths:
+    for folder in remapped_paths():
         for name in (str(folder), folder.as_posix()):
             for encoding in ("utf-8", "utf-16le"):
                 require(name.encode(encoding).lower() not in lower, "程序仍含本机构建路径")
@@ -166,4 +210,18 @@ def build(tag: str | None) -> tuple[bytes, WindowsRelease]:
     require(product.strip() == f"Glosel {release.version}".encode("ascii"),
             "关于窗口与工作区版本不一致")
     print(f"C21 {product.decode('ascii').strip()}  {release.tag}")
+    expected = (ROOT / "LICENSE").read_bytes() + b"\n" + text.encode()
+    require(subprocess.check_output([path, "--licenses"], cwd=ROOT, timeout=15) == expected,
+            "嵌入的项目许可或第三方声明不完整")
+    print(f"C23 {len(actual)} 个依赖，声明 {len(expected)} 字节 SHA-256 {digest(expected)}")
     return exe, release
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--refresh-notices", action="store_true", required=True,
+                        help="按实际构建更新待人工复核的依赖清单，不生成分发包")
+    parser.parse_args()
+    data = metadata_for_windows()
+    inventory, _ = notices.generate(data, compile_windows(data, None))
+    notices.INVENTORY.write_text(inventory, encoding="utf-8", newline="\n")

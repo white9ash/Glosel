@@ -151,6 +151,15 @@ pub fn run() -> Result<()> {
         println!("{}", glosel_core::release::PRODUCT);
         return Ok(());
     }
+    if args == ["--licenses"] {
+        use std::io::Write;
+        // 仅输出编译期文本，在读取配置、加载凭据、创建窗口和注册热键前返回。
+        let mut out = std::io::stdout().lock();
+        out.write_all(include_bytes!("../../../LICENSE"))?;
+        out.write_all(b"\n")?;
+        out.write_all(include_bytes!(env!("GLOSEL_NOTICES_FILE")))?;
+        return Ok(());
+    }
     if args == ["--about"] {
         return notice::run();
     }

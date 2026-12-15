@@ -1,0 +1,322 @@
+name,version,scope,license,source,notices_sha256
+accesskit,0.24.1,target,MIT OR Apache-2.0,https://crates.io/crates/accesskit/0.24.1,4d92e55dfe5c1ea7bf9e6807c80a050bc6e6d7800df5979d2fa584eab05cdb4b
+accesskit_consumer,0.38.0,target,MIT OR Apache-2.0,https://crates.io/crates/accesskit_consumer/0.38.0,4d92e55dfe5c1ea7bf9e6807c80a050bc6e6d7800df5979d2fa584eab05cdb4b
+accesskit_windows,0.34.0,target,MIT OR Apache-2.0,https://crates.io/crates/accesskit_windows/0.34.0,4d92e55dfe5c1ea7bf9e6807c80a050bc6e6d7800df5979d2fa584eab05cdb4b
+adler2,2.0.1,target,0BSD OR MIT OR Apache-2.0,https://crates.io/crates/adler2/2.0.1,d72f9d891338e6f11bb3f1f0cf8b3807998523133390b31bd2b5dabe84d01f6a
+aho-corasick,1.1.5,target,Unlicense OR MIT,https://crates.io/crates/aho-corasick/1.1.5,0b65ba7a67efd3b3a41be81ea8db7163c8f8037945a9ee6e23679016a036307e
+anyhow,1.0.105,target,MIT OR Apache-2.0,https://crates.io/crates/anyhow/1.0.105,afab727273a25cef6410887e44fd398a8b7e11ea4aa7e28e93beb8eb7877aa01
+arrayref,0.3.9,target,BSD-2-Clause,https://crates.io/crates/arrayref/0.3.9,c07dad42f1abd319ef6f31cc5aa80d83b30fd7d1a5927dd53ce84ca9de3aa705
+arrayvec,0.7.9,target,MIT OR Apache-2.0,https://crates.io/crates/arrayvec/0.7.9,8a2d4fa2c96828fc8bf173fef95c383aa8e1548a0dae0e2ffbe6665346702de4
+async-channel,2.5.0,target,Apache-2.0 OR MIT,https://crates.io/crates/async-channel/2.5.0,b973c4e8299f4135c07096e2a479ac196e9d0b9b4a36349663f85c1977427d02
+async-task,4.8.0,target,Apache-2.0 OR MIT,https://crates.io/crates/async-task/4.8.0,b973c4e8299f4135c07096e2a479ac196e9d0b9b4a36349663f85c1977427d02
+atomic-waker,1.1.2,target,Apache-2.0 OR MIT,https://crates.io/crates/atomic-waker/1.1.2,8c301b2166861cd7b6f25e43e945b877c8e4d0a9332a3e326ee85ba3b9da0c20
+autocfg,1.5.1,host,Apache-2.0 OR MIT,https://crates.io/crates/autocfg/1.5.1,3d0272ee7378d1136a9b4aff658d285cd38050ad0907f644dba24f05e2bd790e
+backtrace,0.3.77,target,MIT OR Apache-2.0,https://crates.io/crates/backtrace/0.3.77,b419d67fcf6c1503c1dcf56b3ffe674cd3804be3fe89cff9630feb74cf381b77
+base64,0.22.1,target,MIT OR Apache-2.0,https://crates.io/crates/base64/0.22.1,a1447b46f1354f95834c317b53b4916a73e21368f415e558c221a5cbbffe429e
+base64,0.23.1,target,MIT OR Apache-2.0,https://crates.io/crates/base64/0.23.1,8e6b83083c459afdfd93772aaa73a1045bdcb4fdefdbc3877084cdf3153e4268
+bit_field,0.10.4,target,MIT OR Apache-2.0,https://crates.io/crates/bit_field/0.10.4,1b31cbd6b70177af86b96edcdb40814769f27aeef31093b7bca50025421a73f8
+bitflags,2.13.2,target,MIT OR Apache-2.0,https://crates.io/crates/bitflags/2.13.2,3578b7450867dbcf66351d396627b003f50944fe6bf709350e7fbd5ed3c8f0d2
+block-buffer,0.12.2,target,MIT OR Apache-2.0,https://crates.io/crates/block-buffer/0.12.2,dcba22b6ad451040b2a830c8410592cf6dc05f4b93107a66d546a000ec716194
+bytemuck,1.25.2,target,Zlib OR Apache-2.0 OR MIT,https://crates.io/crates/bytemuck/1.25.2,7511768798ebd70ef0a572cf974da8fe06e9e407784cb8128254ab8308bea12a
+bytemuck_derive,1.12.1,host,Zlib OR Apache-2.0 OR MIT,https://crates.io/crates/bytemuck_derive/1.12.1,7511768798ebd70ef0a572cf974da8fe06e9e407784cb8128254ab8308bea12a
+byteorder,1.5.1,target,Unlicense OR MIT,https://crates.io/crates/byteorder/1.5.1,0b65ba7a67efd3b3a41be81ea8db7163c8f8037945a9ee6e23679016a036307e
+byteorder-lite,0.1.0,target,Unlicense OR MIT,https://crates.io/crates/byteorder-lite/0.1.0,4312ad06cddf7e8837b7d490390c87330c6b01a8b1ac2160a0fcdf5ab9338eae
+bytes,1.12.2,target,MIT,https://crates.io/crates/bytes/1.12.2,bd436cfdeee7981602b24d2f92a12d2f3bd5f34da3b06a612720d97c3a83b4ff
+cc,1.14.0,host,MIT OR Apache-2.0,https://crates.io/crates/cc/1.14.0,b419d67fcf6c1503c1dcf56b3ffe674cd3804be3fe89cff9630feb74cf381b77
+cfg-if,1.0.5,target,MIT OR Apache-2.0,https://crates.io/crates/cfg-if/1.0.5,b419d67fcf6c1503c1dcf56b3ffe674cd3804be3fe89cff9630feb74cf381b77
+color_quant,1.1.0,target,MIT,https://crates.io/crates/color_quant/1.1.0,0250c585c1cffdba4b7ed7175224032e3a60c0f2358ca7ea3756ca85a24e2bcf
+concurrent-queue,2.5.0,target,Apache-2.0 OR MIT,https://crates.io/crates/concurrent-queue/2.5.0,b973c4e8299f4135c07096e2a479ac196e9d0b9b4a36349663f85c1977427d02
+const-oid,0.10.3,target,Apache-2.0 OR MIT,https://crates.io/crates/const-oid/0.10.3,6c5c7d8eae217efc7e08b5a9de7aaf90c0462be0b3d17869bbaec3b4edfb349c
+convert_case,0.10.0,host,MIT,https://crates.io/crates/convert_case/0.10.0,ed6db2bd95bd6a2e2bd154a9de0309e0f6707fb04f9f3794a3c93bb26c3dda1b
+cpufeatures,0.3.2,target,MIT OR Apache-2.0,https://crates.io/crates/cpufeatures/0.3.2,6c5c7d8eae217efc7e08b5a9de7aaf90c0462be0b3d17869bbaec3b4edfb349c
+crc32fast,1.5.6,target,MIT OR Apache-2.0,https://crates.io/crates/crc32fast/1.5.6,0836734874a12a11e4eacb848079379239f64c11bd30630c64d461758efb1f3b
+crossbeam-deque,0.8.8,target,MIT OR Apache-2.0,https://crates.io/crates/crossbeam-deque/0.8.8,e3a96577b8c354106f1e42d73c34eb5d809723ba026e5bf37e5211cb2f135155
+crossbeam-epoch,0.9.21,target,MIT OR Apache-2.0,https://crates.io/crates/crossbeam-epoch/0.9.21,e3a96577b8c354106f1e42d73c34eb5d809723ba026e5bf37e5211cb2f135155
+crossbeam-utils,0.8.23,target,MIT OR Apache-2.0,https://crates.io/crates/crossbeam-utils/0.8.23,e3a96577b8c354106f1e42d73c34eb5d809723ba026e5bf37e5211cb2f135155
+crypto-common,0.2.2,target,MIT OR Apache-2.0,https://crates.io/crates/crypto-common/0.2.2,a5a5ec9ee3f193e8cfca9bf272b29563ee10ee7a25a7ed36b7ebdd8e0eb71228
+csv,1.4.0,target,Unlicense/MIT,https://crates.io/crates/csv/1.4.0,0b65ba7a67efd3b3a41be81ea8db7163c8f8037945a9ee6e23679016a036307e
+csv-core,0.1.13,target,Unlicense/MIT,https://crates.io/crates/csv-core/0.1.13,0b65ba7a67efd3b3a41be81ea8db7163c8f8037945a9ee6e23679016a036307e
+data-url,0.3.2,target,MIT OR Apache-2.0,https://crates.io/crates/data-url/0.3.2,69d2bfe6ee5eb99afc65d7ed1e4e7988a6170d755af83ecb72437a63505b8679
+derive_more,2.1.1,target,MIT,https://crates.io/crates/derive_more/2.1.1,a64fcf32b7e179a6ad72450684c62fbbcf764a2b4f1959f11cf371cfff3249fc
+derive_more-impl,2.1.1,host,MIT,https://crates.io/crates/derive_more-impl/2.1.1,a64fcf32b7e179a6ad72450684c62fbbcf764a2b4f1959f11cf371cfff3249fc
+digest,0.11.3,target,MIT OR Apache-2.0,https://crates.io/crates/digest/0.11.3,d48b6a243cc4f587898b942cc50cc4d1e689b1021bf2412781c09597b7c783e8
+displaydoc,0.2.7,host,MIT OR Apache-2.0,https://crates.io/crates/displaydoc/0.2.7,b973c4e8299f4135c07096e2a479ac196e9d0b9b4a36349663f85c1977427d02
+dunce,1.0.5,target,CC0-1.0 OR MIT-0 OR Apache-2.0,https://crates.io/crates/dunce/1.0.5,0748941ad5af02d8b3e54dec12c6ca9c0e0ff45a2fb7931e8740f6f927bb942e
+dyn-clone,1.0.20,target,MIT OR Apache-2.0,https://crates.io/crates/dyn-clone/1.0.20,afab727273a25cef6410887e44fd398a8b7e11ea4aa7e28e93beb8eb7877aa01
+either,1.19.0,target,MIT OR Apache-2.0,https://crates.io/crates/either/1.19.0,6ccae5a57ceb0420fe38806c6b1304c329d610e2c5d39f8014101c515ab088ad
+embed-resource,3.0.12,host,MIT,https://crates.io/crates/embed-resource/3.0.12,5cfa8550a2b004f02f7c8be596ab95fbb1adc5058cb40e4953c4486414cf6ce2
+enumn,0.1.14,host,MIT OR Apache-2.0,https://crates.io/crates/enumn/0.1.14,afab727273a25cef6410887e44fd398a8b7e11ea4aa7e28e93beb8eb7877aa01
+equivalent,1.0.3,target,Apache-2.0 OR MIT,https://crates.io/crates/equivalent/1.0.3,1404c6e6139a88a73a56f8f20baa1a4958e1c08391f246254a539427ff5dd047
+etagere,0.2.15,target,MIT/Apache-2.0,https://crates.io/crates/etagere/0.2.15,235794bc8225c025681adc2d52e902e717e73de08d7ba554fdc3abfebc2a956e
+euclid,0.22.14,target,MIT OR Apache-2.0,https://crates.io/crates/euclid/0.22.14,53ae3129a07fe313fc47e064d99ae7b211a6b8bafaf156e8c7e38f903ba0588f
+event-listener,5.4.2,target,Apache-2.0 OR MIT,https://crates.io/crates/event-listener/5.4.2,b973c4e8299f4135c07096e2a479ac196e9d0b9b4a36349663f85c1977427d02
+event-listener-strategy,0.5.4,target,Apache-2.0 OR MIT,https://crates.io/crates/event-listener-strategy/0.5.4,b973c4e8299f4135c07096e2a479ac196e9d0b9b4a36349663f85c1977427d02
+exr,1.74.3,target,BSD-3-Clause,https://crates.io/crates/exr/1.74.3,3993ce03ae270d5afce87e934871b6927bc58d7df6dea6167e382027559baad3
+fallible-iterator,0.3.0,target,MIT/Apache-2.0,https://crates.io/crates/fallible-iterator/0.3.0,539a917a09b7f5876ef0e42bc1893d5923f5d061fe2e05c28b76c47b1f2c49cf
+fallible-streaming-iterator,0.1.9,target,MIT/Apache-2.0,https://crates.io/crates/fallible-streaming-iterator/0.1.9,aee28020e0b93b9406b8edfc6d54e90b8d1ceda99ec291851658f99319e3d00b
+fax,0.2.7,target,MIT,https://crates.io/crates/fax/0.2.7,8cc859737bfd637d14f1171c0fc9f7dc272771d4c143d5fe4319893cf2dd9b85
+fdeflate,0.3.7,target,MIT OR Apache-2.0,https://crates.io/crates/fdeflate/0.3.7,7f1ed07de96d6a5988d3c12a2d04696092ac32b6345de2c2fb284b058aeedba8
+find-msvc-tools,0.1.18,host,MIT OR Apache-2.0,https://crates.io/crates/find-msvc-tools/0.1.18,b419d67fcf6c1503c1dcf56b3ffe674cd3804be3fe89cff9630feb74cf381b77
+flate2,1.1.11,target,MIT OR Apache-2.0,https://crates.io/crates/flate2/1.1.11,c5e08511cbec979cf29327399bcfce76c8a212a1d2dfc2db6a8ae75ebb9bcaaa
+float-cmp,0.9.0,target,MIT,https://crates.io/crates/float-cmp/0.9.0,faddf26492e79fbc7602ba295dcb0dffc9a53d35255010c93d15561fb4588154
+flume,0.12.0,target,Apache-2.0/MIT,https://crates.io/crates/flume/0.12.0,c8b51dcedd6bb23fe67657a0609e3e1eff79a76d9cb83716756a61261b50b069
+foldhash,0.2.0,target,Zlib,https://crates.io/crates/foldhash/0.2.0,cf6134820e00b058a280326c9fa84764ed6f72cbd5c1e8170e3c0473041b1099
+font-types,0.12.7,target,MIT OR Apache-2.0,https://crates.io/crates/font-types/0.12.7,f1441c75fb9db28ce0b3d3c6454072437e88e2e9856e9c9a9d74bd566816c032
+fontdb,0.24.0,target,MIT,https://crates.io/crates/fontdb/0.24.0,4798576435f54a76c86236e519e15599e0a7c73eccbb88bc7fe5395ff32b4853
+form_urlencoded,1.2.3,target,MIT OR Apache-2.0,https://crates.io/crates/form_urlencoded/1.2.3,32ca081cb234015273fd952b8ab095b557177fb8ebb63bb4d5106c0a0ddf82b5
+futures,0.3.34,target,MIT OR Apache-2.0,https://crates.io/crates/futures/0.3.34,273cffcb7ab5aec135f67ad18d4cbc7177e512d7f513255f8061da1aebea78be
+futures-channel,0.3.34,target,MIT OR Apache-2.0,https://crates.io/crates/futures-channel/0.3.34,273cffcb7ab5aec135f67ad18d4cbc7177e512d7f513255f8061da1aebea78be
+futures-core,0.3.34,target,MIT OR Apache-2.0,https://crates.io/crates/futures-core/0.3.34,273cffcb7ab5aec135f67ad18d4cbc7177e512d7f513255f8061da1aebea78be
+futures-executor,0.3.34,target,MIT OR Apache-2.0,https://crates.io/crates/futures-executor/0.3.34,273cffcb7ab5aec135f67ad18d4cbc7177e512d7f513255f8061da1aebea78be
+futures-io,0.3.34,target,MIT OR Apache-2.0,https://crates.io/crates/futures-io/0.3.34,273cffcb7ab5aec135f67ad18d4cbc7177e512d7f513255f8061da1aebea78be
+futures-macro,0.3.34,host,MIT OR Apache-2.0,https://crates.io/crates/futures-macro/0.3.34,273cffcb7ab5aec135f67ad18d4cbc7177e512d7f513255f8061da1aebea78be
+futures-sink,0.3.34,target,MIT OR Apache-2.0,https://crates.io/crates/futures-sink/0.3.34,273cffcb7ab5aec135f67ad18d4cbc7177e512d7f513255f8061da1aebea78be
+futures-task,0.3.34,target,MIT OR Apache-2.0,https://crates.io/crates/futures-task/0.3.34,273cffcb7ab5aec135f67ad18d4cbc7177e512d7f513255f8061da1aebea78be
+futures-util,0.3.34,target,MIT OR Apache-2.0,https://crates.io/crates/futures-util/0.3.34,273cffcb7ab5aec135f67ad18d4cbc7177e512d7f513255f8061da1aebea78be
+getrandom,0.2.17,target,MIT OR Apache-2.0,https://crates.io/crates/getrandom/0.2.17,f0a2070185a1b113743f719c71cad698de9b4bcd08f8b5cc431af8aa394bf00f
+getrandom,0.3.4,target,MIT OR Apache-2.0,https://crates.io/crates/getrandom/0.3.4,7b4a16f7e80084066342ea911f3426b403a88777ddba67a116bec4a5c4028a70
+getrandom,0.4.4,target,MIT OR Apache-2.0,https://crates.io/crates/getrandom/0.4.4,4fadd727ca9f2d18fc070e8c4f45bc28dcd2638fe276e50cb315f8a1ad82600e
+gif,0.14.2,target,MIT OR Apache-2.0,https://crates.io/crates/gif/0.14.2,76dbef9bf8ec772c0e9f37827db68e6a1f30cca379dc0821cdae17b2eac58014
+gpui,0.3.0,target,Apache-2.0,https://crates.io/crates/gpui/0.3.0,ac01bac67e8f883c0ca04e06e0243403d25650f0146e89a7a4f5893ee22ed6d7
+gpui-macros,0.3.0,host,Apache-2.0,https://crates.io/crates/gpui-macros/0.3.0,ac01bac67e8f883c0ca04e06e0243403d25650f0146e89a7a4f5893ee22ed6d7
+gpui_derive_refineable,0.3.0,host,Apache-2.0,https://crates.io/crates/gpui_derive_refineable/0.3.0,ac01bac67e8f883c0ca04e06e0243403d25650f0146e89a7a4f5893ee22ed6d7
+gpui_http_client,0.3.0,target,Apache-2.0,https://crates.io/crates/gpui_http_client/0.3.0,ac01bac67e8f883c0ca04e06e0243403d25650f0146e89a7a4f5893ee22ed6d7
+gpui_platform,0.3.0,target,Apache-2.0,https://crates.io/crates/gpui_platform/0.3.0,ac01bac67e8f883c0ca04e06e0243403d25650f0146e89a7a4f5893ee22ed6d7
+gpui_platform_windows,0.3.0,target,Apache-2.0,https://crates.io/crates/gpui_platform_windows/0.3.0,ac01bac67e8f883c0ca04e06e0243403d25650f0146e89a7a4f5893ee22ed6d7
+gpui_refineable,0.3.0,target,Apache-2.0,https://crates.io/crates/gpui_refineable/0.3.0,ac01bac67e8f883c0ca04e06e0243403d25650f0146e89a7a4f5893ee22ed6d7
+gpui_renderer_d3d11,0.3.0,target,Apache-2.0,https://crates.io/crates/gpui_renderer_d3d11/0.3.0,ac01bac67e8f883c0ca04e06e0243403d25650f0146e89a7a4f5893ee22ed6d7
+gpui_scheduler,0.3.0,target,Apache-2.0,https://crates.io/crates/gpui_scheduler/0.3.0,ac01bac67e8f883c0ca04e06e0243403d25650f0146e89a7a4f5893ee22ed6d7
+gpui_shared_string,0.3.0,target,Apache-2.0,https://crates.io/crates/gpui_shared_string/0.3.0,ac01bac67e8f883c0ca04e06e0243403d25650f0146e89a7a4f5893ee22ed6d7
+gpui_sum_tree,0.3.0,target,Apache-2.0,https://crates.io/crates/gpui_sum_tree/0.3.0,ac01bac67e8f883c0ca04e06e0243403d25650f0146e89a7a4f5893ee22ed6d7
+gpui_util,0.3.0,target,Apache-2.0,https://crates.io/crates/gpui_util/0.3.0,ac01bac67e8f883c0ca04e06e0243403d25650f0146e89a7a4f5893ee22ed6d7
+half,2.7.1,target,MIT OR Apache-2.0,https://crates.io/crates/half/2.7.1,f580edfb5deea2e68f46952df960446a5dd08d05e4a5a974ec5962a1efda1402
+harfrust,0.12.0,target,MIT,https://crates.io/crates/harfrust/0.12.0,48c8f34b4833dcd7677c2acddd39c259fa328e12edf80cd0d65ec2be16130ef9
+hash32,0.3.1,target,MIT OR Apache-2.0,https://crates.io/crates/hash32/0.3.1,01b3cdfd92585cb2319c07d1aaae5ab1c1525cf306d409cc16d810cea9cc0693
+hashbrown,0.16.1,target,MIT OR Apache-2.0,https://crates.io/crates/hashbrown/0.16.1,1a318172940b497148d5d38f56cae4386e27f5b5ad25f9743faadd78ca3c0354
+hashbrown,0.17.2,target,MIT OR Apache-2.0,https://crates.io/crates/hashbrown/0.17.2,1a318172940b497148d5d38f56cae4386e27f5b5ad25f9743faadd78ca3c0354
+hashlink,0.12.3,target,MIT OR Apache-2.0,https://crates.io/crates/hashlink/0.12.3,e7893adc8fde54fc2b60906dd4897933b8f5e07ef6c4efc8d7ebe8f5c748d110
+heapless,0.9.4,target,MIT OR Apache-2.0,https://crates.io/crates/heapless/0.9.4,26c3da4dd427dfacf8f7d11c69284090caeda30d359b57369c05bb49e8e38513
+heck,0.5.0,host,MIT OR Apache-2.0,https://crates.io/crates/heck/0.5.0,b884487371b28047f80c19e9936be870b113e7e8169b4b6b8580a4416fa954a4
+http,1.6.0,target,MIT OR Apache-2.0,https://crates.io/crates/http/1.6.0,7d2d9f2b15e29413e27c7ba695a6c1a98b86f8bd71f42c14e08d4ba3942613c1
+http-body,1.1.0,target,MIT,https://crates.io/crates/http-body/1.1.0,8b4a975d35562869acfa20e877a98f9dd4825827203702d47454bf5b1c945b2a
+http-body-util,0.1.5,target,MIT,https://crates.io/crates/http-body-util/0.1.5,8b4a975d35562869acfa20e877a98f9dd4825827203702d47454bf5b1c945b2a
+httparse,1.10.1,target,MIT OR Apache-2.0,https://crates.io/crates/httparse/1.10.1,e71444cbb65f459975f606f40f217b5edb845e879481755aff78c3aedfc45f02
+httpdate,1.0.3,target,MIT OR Apache-2.0,https://crates.io/crates/httpdate/1.0.3,cd6d6030a36e01796ccdd4dc43fde9ea8136610f459f2fa941f70c12210537da
+hybrid-array,0.4.16,target,MIT OR Apache-2.0,https://crates.io/crates/hybrid-array/0.4.16,a1ef087ab12f4b1c91a811c893c64ed98441ccc8f09cba6d43e6eb7836a51c0b
+hyper,1.13.1,target,MIT,https://crates.io/crates/hyper/1.13.1,f3900f2b8b01bdd39f5cedf5d9e74bf8f6ac3633d54515fcee39253b4b70ce62
+hyper-rustls,0.27.10,target,Apache-2.0 OR ISC OR MIT,https://crates.io/crates/hyper-rustls/0.27.10,fd0e240f5ad5768642e09e951dc3210778bd5a603d3a30748ac0faae2a3156f5
+hyper-util,0.1.22,target,MIT,https://crates.io/crates/hyper-util/0.1.22,42970557c87c23abb4af8ad83d66080cae189e8a16694d9ced23c9080daff8c0
+icu_collections,2.4.0,target,Unicode-3.0,https://crates.io/crates/icu_collections/2.4.0,377e50874433a9e84e69d6704c716884dde94f0b63c5a469d1d9722c92ef8cc2
+icu_locale_core,2.4.0,target,Unicode-3.0,https://crates.io/crates/icu_locale_core/2.4.0,377e50874433a9e84e69d6704c716884dde94f0b63c5a469d1d9722c92ef8cc2
+icu_locale_fallback,2.4.0,target,Unicode-3.0,https://crates.io/crates/icu_locale_fallback/2.4.0,377e50874433a9e84e69d6704c716884dde94f0b63c5a469d1d9722c92ef8cc2
+icu_locale_fallback_data,2.4.0,target,Unicode-3.0,https://crates.io/crates/icu_locale_fallback_data/2.4.0,377e50874433a9e84e69d6704c716884dde94f0b63c5a469d1d9722c92ef8cc2
+icu_normalizer,2.4.0,target,Unicode-3.0,https://crates.io/crates/icu_normalizer/2.4.0,377e50874433a9e84e69d6704c716884dde94f0b63c5a469d1d9722c92ef8cc2
+icu_normalizer_data,2.4.0,target,Unicode-3.0,https://crates.io/crates/icu_normalizer_data/2.4.0,377e50874433a9e84e69d6704c716884dde94f0b63c5a469d1d9722c92ef8cc2
+icu_properties,2.4.0,target,Unicode-3.0,https://crates.io/crates/icu_properties/2.4.0,377e50874433a9e84e69d6704c716884dde94f0b63c5a469d1d9722c92ef8cc2
+icu_properties_data,2.4.0,target,Unicode-3.0,https://crates.io/crates/icu_properties_data/2.4.0,377e50874433a9e84e69d6704c716884dde94f0b63c5a469d1d9722c92ef8cc2
+icu_provider,2.4.0,target,Unicode-3.0,https://crates.io/crates/icu_provider/2.4.0,377e50874433a9e84e69d6704c716884dde94f0b63c5a469d1d9722c92ef8cc2
+icu_segmenter,2.4.0,target,Unicode-3.0,https://crates.io/crates/icu_segmenter/2.4.0,377e50874433a9e84e69d6704c716884dde94f0b63c5a469d1d9722c92ef8cc2
+icu_segmenter_data,2.4.0,target,Unicode-3.0,https://crates.io/crates/icu_segmenter_data/2.4.0,377e50874433a9e84e69d6704c716884dde94f0b63c5a469d1d9722c92ef8cc2
+idna,1.1.0,target,MIT OR Apache-2.0,https://crates.io/crates/idna/1.1.0,69d2bfe6ee5eb99afc65d7ed1e4e7988a6170d755af83ecb72437a63505b8679
+idna_adapter,1.2.2,target,Apache-2.0 OR MIT,https://crates.io/crates/idna_adapter/1.2.2,b8a67a3d1bac7455748fa7ab2b51d4b192f4ddedde92a059f594ff7a39b17fc9
+image,0.25.10,target,MIT OR Apache-2.0,https://crates.io/crates/image/0.25.10,7f1ed07de96d6a5988d3c12a2d04696092ac32b6345de2c2fb284b058aeedba8
+image-webp,0.2.5,target,MIT OR Apache-2.0,https://crates.io/crates/image-webp/0.2.5,7f1ed07de96d6a5988d3c12a2d04696092ac32b6345de2c2fb284b058aeedba8
+imagesize,0.15.0,target,MIT,https://crates.io/crates/imagesize/0.15.0,110931082347a90b88528f0071e15bcbc38056dff46788a959b39adb241df96f
+indexmap,2.15.0,target,Apache-2.0 OR MIT,https://crates.io/crates/indexmap/2.15.0,ad72c9e3fd7e21834b172229821246496d88c8895375aa06ed2451233ec16567
+inventory,0.3.25,target,MIT OR Apache-2.0,https://crates.io/crates/inventory/0.3.25,afab727273a25cef6410887e44fd398a8b7e11ea4aa7e28e93beb8eb7877aa01
+ipnet,2.12.3,target,MIT OR Apache-2.0,https://crates.io/crates/ipnet/2.12.3,b3128c1541e443972833143dc27a9cdb45d3b9887206f8ddc4c59b36ea752d08
+itertools,0.14.0,target,MIT OR Apache-2.0,https://crates.io/crates/itertools/0.14.0,6ccae5a57ceb0420fe38806c6b1304c329d610e2c5d39f8014101c515ab088ad
+itoa,1.0.19,target,MIT OR Apache-2.0,https://crates.io/crates/itoa/1.0.19,afab727273a25cef6410887e44fd398a8b7e11ea4aa7e28e93beb8eb7877aa01
+jiff,0.2.46,target,Unlicense OR MIT,https://crates.io/crates/jiff/0.2.46,0b65ba7a67efd3b3a41be81ea8db7163c8f8037945a9ee6e23679016a036307e
+jiff-core,0.1.8,target,Unlicense OR MIT,https://crates.io/crates/jiff-core/0.1.8,0b65ba7a67efd3b3a41be81ea8db7163c8f8037945a9ee6e23679016a036307e
+jiff-tzdb,0.1.10,target,Unlicense OR MIT,https://crates.io/crates/jiff-tzdb/0.1.10,0b65ba7a67efd3b3a41be81ea8db7163c8f8037945a9ee6e23679016a036307e
+jiff-tzdb-platform,0.1.3,target,Unlicense OR MIT,https://crates.io/crates/jiff-tzdb-platform/0.1.3,0b65ba7a67efd3b3a41be81ea8db7163c8f8037945a9ee6e23679016a036307e
+kurbo,0.13.1,target,Apache-2.0 OR MIT,https://crates.io/crates/kurbo/0.13.1,6cb95c1d5b4d1125c8b7e736b12fdcd33dbd33ced86eb5fbdf91d2b2cb700f5d
+lazy_static,1.5.1,target,MIT OR Apache-2.0,https://crates.io/crates/lazy_static/1.5.1,b973c4e8299f4135c07096e2a479ac196e9d0b9b4a36349663f85c1977427d02
+lebe,0.5.3,target,BSD-3-Clause,https://crates.io/crates/lebe/0.5.3,1bce65a2e4e0d11eb3351faae2a86782afa087393ecce458078fe24c3a04f8ad
+libc,0.2.191,target,MIT OR Apache-2.0,https://crates.io/crates/libc/0.2.191,da5fed03108eeb50ae7b6ec4bd7386043a8408891460fd9d93a54bea3eb609b0
+libm,0.2.16,target,MIT,https://crates.io/crates/libm/0.2.16,d7e84e70a47d53714b97e60f48919e5d98dc629348586821dae378c38272312a
+libsqlite3-sys,0.41.0,target,MIT,https://crates.io/crates/libsqlite3-sys/0.41.0,49c8321615606d03ae670ddba8cba0becd6cc919195a85a193c62009b0154885
+litemap,0.8.3,target,Unicode-3.0,https://crates.io/crates/litemap/0.8.3,377e50874433a9e84e69d6704c716884dde94f0b63c5a469d1d9722c92ef8cc2
+lock_api,0.4.14,target,MIT OR Apache-2.0,https://crates.io/crates/lock_api/0.4.14,d62dfb553f1afb7cd637113ed79ebc404cd68263df60a02c3d21248b78b03c33
+log,0.4.35,target,MIT OR Apache-2.0,https://crates.io/crates/log/0.4.35,3578b7450867dbcf66351d396627b003f50944fe6bf709350e7fbd5ed3c8f0d2
+lyon_geom,1.0.20,target,MIT OR Apache-2.0,https://crates.io/crates/lyon_geom/1.0.20,4d92e55dfe5c1ea7bf9e6807c80a050bc6e6d7800df5979d2fa584eab05cdb4b
+lyon_path,1.0.19,target,MIT OR Apache-2.0,https://crates.io/crates/lyon_path/1.0.19,4d92e55dfe5c1ea7bf9e6807c80a050bc6e6d7800df5979d2fa584eab05cdb4b
+memchr,2.8.4,target,Unlicense OR MIT,https://crates.io/crates/memchr/2.8.4,0b65ba7a67efd3b3a41be81ea8db7163c8f8037945a9ee6e23679016a036307e
+memmap2,0.9.12,target,MIT OR Apache-2.0,https://crates.io/crates/memmap2/0.9.12,844b3e5f2a8dfbb581932fda936a6588a82584b6fbfd05261d3e3e0e2fa8aecc
+miniz_oxide,0.8.9,target,MIT OR Zlib OR Apache-2.0,https://crates.io/crates/miniz_oxide/0.8.9,cb582af29e49f93b65a81f8fa036449a1d55ab5dd99662a9a87a8922a8806468
+miniz_oxide,0.9.1,target,MIT OR Zlib OR Apache-2.0,https://crates.io/crates/miniz_oxide/0.9.1,cb582af29e49f93b65a81f8fa036449a1d55ab5dd99662a9a87a8922a8806468
+mio,1.2.6,target,MIT,https://crates.io/crates/mio/1.2.6,b1980dca5c3fc1e102b72053ccd587c312f78eada374d8c6aca65944ffa147ef
+moxcms,0.8.2,target,BSD-3-Clause OR Apache-2.0,https://crates.io/crates/moxcms/0.8.2,247f788fd19e41a2b34f17660e5e1efe91edf618cfc6d61e58c3a3f2629e7cf1
+multiversion,0.8.1,target,MIT OR Apache-2.0,https://crates.io/crates/multiversion/0.8.1,58d528d96640c89ee457ddeafa15d56676aa78041abba92a724eb9d5b6f5cc93
+multiversion-macros,0.8.1,host,MIT OR Apache-2.0,https://crates.io/crates/multiversion-macros/0.8.1,58d528d96640c89ee457ddeafa15d56676aa78041abba92a724eb9d5b6f5cc93
+nu-ansi-term,0.50.3,target,MIT,https://crates.io/crates/nu-ansi-term/0.50.3,ac7ccf71de6363a6eb70309403c7aad4a02dc9d67bac7f0c25b7b72527ac0e48
+num-traits,0.2.19,target,MIT OR Apache-2.0,https://crates.io/crates/num-traits/0.2.19,3578b7450867dbcf66351d396627b003f50944fe6bf709350e7fbd5ed3c8f0d2
+num_cpus,1.17.0,target,MIT OR Apache-2.0,https://crates.io/crates/num_cpus/1.17.0,e71444cbb65f459975f606f40f217b5edb845e879481755aff78c3aedfc45f02
+once_cell,1.21.4,target,MIT OR Apache-2.0,https://crates.io/crates/once_cell/1.21.4,b973c4e8299f4135c07096e2a479ac196e9d0b9b4a36349663f85c1977427d02
+parking,2.2.1,target,Apache-2.0 OR MIT,https://crates.io/crates/parking/2.2.1,a668af1364f019c07f6b2e5ea700abf86750f10b4786dace3fe5cbc7f1a3986b
+parking_lot,0.12.5,target,MIT OR Apache-2.0,https://crates.io/crates/parking_lot/0.12.5,d62dfb553f1afb7cd637113ed79ebc404cd68263df60a02c3d21248b78b03c33
+parking_lot_core,0.9.12,target,MIT OR Apache-2.0,https://crates.io/crates/parking_lot_core/0.9.12,d62dfb553f1afb7cd637113ed79ebc404cd68263df60a02c3d21248b78b03c33
+percent-encoding,2.3.2,target,MIT OR Apache-2.0,https://crates.io/crates/percent-encoding/2.3.2,69d2bfe6ee5eb99afc65d7ed1e4e7988a6170d755af83ecb72437a63505b8679
+pico-args,0.5.0,target,MIT,https://crates.io/crates/pico-args/0.5.0,567a679da5d166305d6decfbf8b49fd84b12b413f2566d87def2a1e7ee1dcd76
+pin-project,1.2.0,target,Apache-2.0 OR MIT,https://crates.io/crates/pin-project/1.2.0,48d1f457422c30f416bd88a8a6f7916ccc466b57d0b9f4d68c2c4235b7d786f3
+pin-project-internal,1.2.0,host,Apache-2.0 OR MIT,https://crates.io/crates/pin-project-internal/1.2.0,48d1f457422c30f416bd88a8a6f7916ccc466b57d0b9f4d68c2c4235b7d786f3
+pin-project-lite,0.2.19,target,Apache-2.0 OR MIT,https://crates.io/crates/pin-project-lite/0.2.19,48d1f457422c30f416bd88a8a6f7916ccc466b57d0b9f4d68c2c4235b7d786f3
+pkg-config,0.3.34,host,MIT OR Apache-2.0,https://crates.io/crates/pkg-config/0.3.34,b419d67fcf6c1503c1dcf56b3ffe674cd3804be3fe89cff9630feb74cf381b77
+png,0.18.1,target,MIT OR Apache-2.0,https://crates.io/crates/png/0.18.1,ddd12169b7b8c21626961d8455d34094f77b63135424d2d7a44e6d25703be212
+pollster,0.4.0,target,Apache-2.0/MIT,https://crates.io/crates/pollster/0.4.0,a4a4364e482780d4b8bc38bc71a26d08009f83090648aecae4ff5292085f9f2a
+polycool,0.4.0,target,MIT OR Apache-2.0,https://crates.io/crates/polycool/0.4.0,6cb95c1d5b4d1125c8b7e736b12fdcd33dbd33ced86eb5fbdf91d2b2cb700f5d
+potential_utf,0.1.6,target,Unicode-3.0,https://crates.io/crates/potential_utf/0.1.6,377e50874433a9e84e69d6704c716884dde94f0b63c5a469d1d9722c92ef8cc2
+ppv-lite86,0.2.21,target,MIT OR Apache-2.0,https://crates.io/crates/ppv-lite86/0.2.21,878e34773a0ac8868d40f3f18744a0825918396dfcbc703e976c2c54eaa606a9
+proc-macro2,1.0.107,host,MIT OR Apache-2.0,https://crates.io/crates/proc-macro2/1.0.107,afab727273a25cef6410887e44fd398a8b7e11ea4aa7e28e93beb8eb7877aa01
+profiling,1.0.18,target,MIT OR Apache-2.0,https://crates.io/crates/profiling/1.0.18,4d92e55dfe5c1ea7bf9e6807c80a050bc6e6d7800df5979d2fa584eab05cdb4b
+profiling-procmacros,1.0.18,host,MIT OR Apache-2.0,https://crates.io/crates/profiling-procmacros/1.0.18,4d92e55dfe5c1ea7bf9e6807c80a050bc6e6d7800df5979d2fa584eab05cdb4b
+pxfm,0.2.1,target,BSD-3-Clause OR Apache-2.0,https://crates.io/crates/pxfm/0.2.1,247f788fd19e41a2b34f17660e5e1efe91edf618cfc6d61e58c3a3f2629e7cf1
+qoi,0.4.1,target,MIT/Apache-2.0,https://crates.io/crates/qoi/0.4.1,19e4b1693d7330801fa379bb5e842eb47cf6c96e353303f57c6dedcb12f450c2
+quick-error,2.0.1,target,MIT/Apache-2.0,https://crates.io/crates/quick-error/2.0.1,7b82d3955bf408f2226ad6f44a8ada6c11de79f29e8aafad0b6238e437b6fc8c
+quote,1.0.47,host,MIT OR Apache-2.0,https://crates.io/crates/quote/1.0.47,afab727273a25cef6410887e44fd398a8b7e11ea4aa7e28e93beb8eb7877aa01
+rand,0.9.5,target,MIT OR Apache-2.0,https://crates.io/crates/rand/0.9.5,ec2fd690a20902e81eb945c193639b1c785504b42e7f5a973e8114399ced69f7
+rand_chacha,0.9.0,target,MIT OR Apache-2.0,https://crates.io/crates/rand_chacha/0.9.0,ec2fd690a20902e81eb945c193639b1c785504b42e7f5a973e8114399ced69f7
+rand_core,0.9.5,target,MIT OR Apache-2.0,https://crates.io/crates/rand_core/0.9.5,e03620a93683054c428006793db994735201591a880affc3717b4fc4c8923b56
+raw-window-handle,0.6.2,target,MIT OR Apache-2.0 OR Zlib,https://crates.io/crates/raw-window-handle/0.6.2,cb896eb7275c2f7bd9b85b52a0b4905ce2e30dc043986ca1cfafd0e31c0ed777
+rayon,1.12.0,target,MIT OR Apache-2.0,https://crates.io/crates/rayon/1.12.0,5d136c636db487ed811a6563eb6168c6197165de8226926014504c9d1ad09fe2
+rayon-core,1.13.0,target,MIT OR Apache-2.0,https://crates.io/crates/rayon-core/1.13.0,5d136c636db487ed811a6563eb6168c6197165de8226926014504c9d1ad09fe2
+read-fonts,0.41.0,target,MIT OR Apache-2.0,https://crates.io/crates/read-fonts/0.41.0,f1441c75fb9db28ce0b3d3c6454072437e88e2e9856e9c9a9d74bd566816c032
+ref-cast,1.0.27,target,MIT OR Apache-2.0,https://crates.io/crates/ref-cast/1.0.27,afab727273a25cef6410887e44fd398a8b7e11ea4aa7e28e93beb8eb7877aa01
+ref-cast-impl,1.0.27,host,MIT OR Apache-2.0,https://crates.io/crates/ref-cast-impl/1.0.27,afab727273a25cef6410887e44fd398a8b7e11ea4aa7e28e93beb8eb7877aa01
+regex,1.13.2,target,MIT OR Apache-2.0,https://crates.io/crates/regex/1.13.2,3578b7450867dbcf66351d396627b003f50944fe6bf709350e7fbd5ed3c8f0d2
+regex-automata,0.4.19,target,MIT OR Apache-2.0,https://crates.io/crates/regex-automata/0.4.19,3578b7450867dbcf66351d396627b003f50944fe6bf709350e7fbd5ed3c8f0d2
+regex-syntax,0.8.12,target,MIT OR Apache-2.0,https://crates.io/crates/regex-syntax/0.8.12,261fec4cea00d95b24d0138c7eacf2039de3511408a481733c8c476af56b0c42
+reqwest,0.12.28,target,MIT OR Apache-2.0,https://crates.io/crates/reqwest/0.12.28,3b74161d75324c10c6a336deb527b7c1c41fc1486612442129665ad98f53a1f0
+resvg,0.49.0,target,Apache-2.0 OR MIT,https://crates.io/crates/resvg/0.49.0,b767d0a70dddf602d957a15fd64740b692f92e5e3f857f9982c7be361c48a35e
+rgb,0.8.53,target,MIT,https://crates.io/crates/rgb/0.8.53,5e798c769f59bfa24728162f5ba29472ba0f0281675b7d4c58fa64b9540857bd
+ring,0.17.14,target,Apache-2.0 AND ISC,https://crates.io/crates/ring/0.17.14,06b0340067bd86e3a89a87a23dcd358028700af6e641e2f848b1e0f8e870875a
+roxmltree,0.21.3,target,MIT OR Apache-2.0,https://crates.io/crates/roxmltree/0.21.3,1d9e0d2672adb5a8fb3f16048738df4dad59bba11303f224d9761271d6b1981a
+rusqlite,0.44.0,target,MIT,https://crates.io/crates/rusqlite/0.44.0,49c8321615606d03ae670ddba8cba0becd6cc919195a85a193c62009b0154885
+rustc-demangle,0.1.28,target,MIT/Apache-2.0,https://crates.io/crates/rustc-demangle/0.1.28,b419d67fcf6c1503c1dcf56b3ffe674cd3804be3fe89cff9630feb74cf381b77
+rustc-hash,2.1.4,target,Apache-2.0 OR MIT,https://crates.io/crates/rustc-hash/2.1.4,afab727273a25cef6410887e44fd398a8b7e11ea4aa7e28e93beb8eb7877aa01
+rustc_version,0.4.1,host,MIT OR Apache-2.0,https://crates.io/crates/rustc_version/0.4.1,d62dfb553f1afb7cd637113ed79ebc404cd68263df60a02c3d21248b78b03c33
+rustls,0.23.49,target,Apache-2.0 OR ISC OR MIT,https://crates.io/crates/rustls/0.23.49,fd0e240f5ad5768642e09e951dc3210778bd5a603d3a30748ac0faae2a3156f5
+rustls-pki-types,1.16.0,target,MIT OR Apache-2.0,https://crates.io/crates/rustls-pki-types/1.16.0,28ec740076718a7465432a859875e57c5da020692188f8d2b8398217fabc4e2d
+rustls-webpki,0.103.17,target,ISC,https://crates.io/crates/rustls-webpki/0.103.17,e8044f2ccacccfd9505cf945ad5239ff8ac48456c47919198fa532a7738019f9
+ryu,1.0.23,target,Apache-2.0 OR BSL-1.0,https://crates.io/crates/ryu/1.0.23,6906a40852e44cc7af6688ab6371d5ce97538ca795648151b07725e03700c236
+schemars,1.2.3,target,MIT,https://crates.io/crates/schemars/1.2.3,a4c7566f1a215495138e0353d8768c51b74124575b0423db9beba90f6f016816
+schemars_derive,1.2.3,host,MIT,https://crates.io/crates/schemars_derive/1.2.3,a4c7566f1a215495138e0353d8768c51b74124575b0423db9beba90f6f016816
+scopeguard,1.2.0,target,MIT OR Apache-2.0,https://crates.io/crates/scopeguard/1.2.0,73f03c010cfe8e8e435c547c2bbdf851b8590bdde5f33d12f88b6916c1b63eab
+seahash,4.1.0,target,MIT,https://crates.io/crates/seahash/4.1.0,3683a2758ee6b7d4ace93e2be3c49d272c6214736dbc73ae4e9964109d55c7f1
+semver,1.0.28,target,MIT OR Apache-2.0,https://crates.io/crates/semver/1.0.28,afab727273a25cef6410887e44fd398a8b7e11ea4aa7e28e93beb8eb7877aa01
+serde,1.0.230,target,MIT OR Apache-2.0,https://crates.io/crates/serde/1.0.230,afab727273a25cef6410887e44fd398a8b7e11ea4aa7e28e93beb8eb7877aa01
+serde_core,1.0.230,target,MIT OR Apache-2.0,https://crates.io/crates/serde_core/1.0.230,afab727273a25cef6410887e44fd398a8b7e11ea4aa7e28e93beb8eb7877aa01
+serde_derive,1.0.230,host,MIT OR Apache-2.0,https://crates.io/crates/serde_derive/1.0.230,afab727273a25cef6410887e44fd398a8b7e11ea4aa7e28e93beb8eb7877aa01
+serde_derive_internals,0.30.0,host,MIT OR Apache-2.0,https://crates.io/crates/serde_derive_internals/0.30.0,afab727273a25cef6410887e44fd398a8b7e11ea4aa7e28e93beb8eb7877aa01
+serde_json,1.0.157,target,MIT OR Apache-2.0,https://crates.io/crates/serde_json/1.0.157,afab727273a25cef6410887e44fd398a8b7e11ea4aa7e28e93beb8eb7877aa01
+serde_spanned,1.1.3,target,MIT OR Apache-2.0,https://crates.io/crates/serde_spanned/1.1.3,b942a4b4ab13913ac8542116414e1b37e750fd7c3da19df5147b6cd0a46a0090
+serde_urlencoded,0.7.1,target,MIT/Apache-2.0,https://crates.io/crates/serde_urlencoded/0.7.1,15177e4011c0d3c810b52b8a76df15d66c21c690de82297760135169aa5693a1
+sha1_smol,1.0.1,target,BSD-3-Clause,https://crates.io/crates/sha1_smol/1.0.1,69f1eb76a1c114571c689167ff7cd207fce11eddd3ae9fe13e214af56886e9d3
+sha2,0.11.3,target,MIT OR Apache-2.0,https://crates.io/crates/sha2/0.11.3,4cf38433e104bedaa2da380de7fe020917b4916823080d094dfd168097c53e6b
+sharded-slab,0.1.7,target,MIT,https://crates.io/crates/sharded-slab/0.1.7,a9395a8af72fe0becb88a203ea235485bf88aa230e9ffed815427b3e391ea2df
+shlex,2.0.1,host,MIT OR Apache-2.0,https://crates.io/crates/shlex/2.0.1,7b58d7e607090d26ef87a0f2f3dcb8778e6b34e996a93e200046b6c43c04cd23
+simd-adler32,0.3.10,target,MIT,https://crates.io/crates/simd-adler32/0.3.10,9b7d568c1f29a8e26ce1af498a42ce0efa275c0bb8ee8300e568a997815e160a
+simplecss,0.2.2,target,Apache-2.0 OR MIT,https://crates.io/crates/simplecss/0.2.2,5719dbb87748e3e33c936f564a8764bcdfaa6c168d2399f4a2d65de1ff9f0e09
+siphasher,1.0.5,target,MIT OR Apache-2.0,https://crates.io/crates/siphasher/1.0.5,ab0d54f84fddd272c52a761209fa429bb801bd00900b56361c616f22da6f8db0
+skrifa,0.44.0,target,MIT OR Apache-2.0,https://crates.io/crates/skrifa/0.44.0,f1441c75fb9db28ce0b3d3c6454072437e88e2e9856e9c9a9d74bd566816c032
+slab,0.4.12,target,MIT,https://crates.io/crates/slab/0.4.12,f9d4c5de1246e52bc964b2944363d40a33184b1ad8122bbee18b5d04c79cb433
+slotmap,1.1.1,target,Zlib,https://crates.io/crates/slotmap/1.1.1,cb4552a9eae93f13227d9739044b7f17b6991350fa5188637bfd168408443b9a
+smallvec,1.16.6,target,MIT OR Apache-2.0,https://crates.io/crates/smallvec/1.16.6,92601d6338830a827077dc36c06b020ea6e3d66b0b468a57834994828473bbff
+smol_str,0.3.7,target,MIT OR Apache-2.0,https://crates.io/crates/smol_str/0.3.7,b973c4e8299f4135c07096e2a479ac196e9d0b9b4a36349663f85c1977427d02
+socket2,0.6.7,target,MIT OR Apache-2.0,https://crates.io/crates/socket2/0.6.7,b419d67fcf6c1503c1dcf56b3ffe674cd3804be3fe89cff9630feb74cf381b77
+spin,0.10.1,target,MIT,https://crates.io/crates/spin/0.10.1,d39b8fb55521c2a04aef76fa6555bc19779299257928a3b884f2f3bdd7cbd28b
+spin,0.9.9,target,MIT,https://crates.io/crates/spin/0.9.9,d39b8fb55521c2a04aef76fa6555bc19779299257928a3b884f2f3bdd7cbd28b
+stable_deref_trait,1.2.1,target,MIT OR Apache-2.0,https://crates.io/crates/stable_deref_trait/1.2.1,5b70cf580ca4f85eb87ebdc22687870d3cfc39fb2ba855a45897170d932161be
+static_assertions,1.1.0,target,MIT OR Apache-2.0,https://crates.io/crates/static_assertions/1.1.0,da1527fb6238c680ff02d1ad96820241a344298f36b34b3fb43a50775636170b
+strict-num,0.1.1,target,MIT,https://crates.io/crates/strict-num/0.1.1,ec7057e9e2fa486e36fc370fed90669a4cac937729ce84d50dcba1384c47cf48
+strum,0.28.0,target,MIT,https://crates.io/crates/strum/0.28.0,fed15551bff9dc8591981784ad2617852ed8e1baf05bb1bcef4b1ab41cbb5c26
+strum_macros,0.28.0,host,MIT,https://crates.io/crates/strum_macros/0.28.0,fed15551bff9dc8591981784ad2617852ed8e1baf05bb1bcef4b1ab41cbb5c26
+subtle,2.6.1,target,BSD-3-Clause,https://crates.io/crates/subtle/2.6.1,52cf939ca3425ed5c66b75b8b29009fc71a1cfa36388ed7af8c5db31cb0c721e
+svg_fmt,0.4.5,target,MIT/Apache-2.0,https://crates.io/crates/svg_fmt/0.4.5,4d92e55dfe5c1ea7bf9e6807c80a050bc6e6d7800df5979d2fa584eab05cdb4b
+svgtypes,0.16.2,target,Apache-2.0 OR MIT,https://crates.io/crates/svgtypes/0.16.2,1145c6cc3b71c41bb73b024787f4593a106c2281936f930a16847c2542b04fc7
+syn,2.0.119,host,MIT OR Apache-2.0,https://crates.io/crates/syn/2.0.119,afab727273a25cef6410887e44fd398a8b7e11ea4aa7e28e93beb8eb7877aa01
+syn,3.0.10,host,MIT OR Apache-2.0,https://crates.io/crates/syn/3.0.10,afab727273a25cef6410887e44fd398a8b7e11ea4aa7e28e93beb8eb7877aa01
+sync_wrapper,1.0.3,target,Apache-2.0,https://crates.io/crates/sync_wrapper/1.0.3,08b3fa65047fa2e909d9fa029ce8b3c1d56202f3382976ad05ba310a38206c4a
+synstructure,0.14.0,host,MIT,https://crates.io/crates/synstructure/0.14.0,31e2f40428ed95687635961b3ea2d130c2a81a30f598a9cd02d8587ac43c18d5
+taffy,0.16.1,target,MIT,https://crates.io/crates/taffy/0.16.1,251b4aabef248c5a4ab9df2d44ca59aeb243e7fa191787a87bd60f7cb78946be
+target-features,0.1.6,target,MIT OR Apache-2.0,https://crates.io/crates/target-features/0.1.6,db0f1ce3cdab09fc138a3f82f8c3d73ebc4e014c68ccd496236237026d7c7862
+thiserror,2.0.21,target,MIT OR Apache-2.0,https://crates.io/crates/thiserror/2.0.21,afab727273a25cef6410887e44fd398a8b7e11ea4aa7e28e93beb8eb7877aa01
+thiserror-impl,2.0.21,host,MIT OR Apache-2.0,https://crates.io/crates/thiserror-impl/2.0.21,afab727273a25cef6410887e44fd398a8b7e11ea4aa7e28e93beb8eb7877aa01
+thread_local,1.1.10,target,MIT OR Apache-2.0,https://crates.io/crates/thread_local/1.1.10,d62dfb553f1afb7cd637113ed79ebc404cd68263df60a02c3d21248b78b03c33
+tiff,0.11.3,target,MIT,https://crates.io/crates/tiff/0.11.3,1749915a6db89b0bec6c0177e0f541584c93576d3c34d9f1b8b5f580a43f00c6
+tiny-skia,0.12.0,target,BSD-3-Clause,https://crates.io/crates/tiny-skia/0.12.0,37401c1b048ab22f11b98be7d2bdaa42bd2560b14a4df9efb798356cdc820833
+tiny-skia-path,0.12.0,target,BSD-3-Clause,https://crates.io/crates/tiny-skia-path/0.12.0,37401c1b048ab22f11b98be7d2bdaa42bd2560b14a4df9efb798356cdc820833
+tinystr,0.8.5,target,Unicode-3.0,https://crates.io/crates/tinystr/0.8.5,377e50874433a9e84e69d6704c716884dde94f0b63c5a469d1d9722c92ef8cc2
+tinyvec,1.13.3,target,Zlib OR Apache-2.0 OR MIT,https://crates.io/crates/tinyvec/1.13.3,357135452b87fa1d2851e4073fb287300e7625cca2b707370234043153cc4861
+tokio,1.54.2,target,MIT,https://crates.io/crates/tokio/1.54.2,bfa746c060273da806aab8d53db6f4ddfb88d14e1796a446409894ec8d8695d4
+tokio-macros,2.7.2,host,MIT,https://crates.io/crates/tokio-macros/2.7.2,48bf7edc204499764b0fb9a0aa89e1f94da9689ab314d037aad8b72c80fe397e
+tokio-rustls,0.26.6,target,MIT OR Apache-2.0,https://crates.io/crates/tokio-rustls/0.26.6,590c83b96f856bddfb393ff397d8147cdddb26f23e7c5f6d28946efb305e6e53
+toml,1.2.3+spec-1.1.0,target,MIT OR Apache-2.0,https://crates.io/crates/toml/1.2.3+spec-1.1.0,b942a4b4ab13913ac8542116414e1b37e750fd7c3da19df5147b6cd0a46a0090
+toml_datetime,1.1.3+spec-1.1.0,target,MIT OR Apache-2.0,https://crates.io/crates/toml_datetime/1.1.3+spec-1.1.0,b942a4b4ab13913ac8542116414e1b37e750fd7c3da19df5147b6cd0a46a0090
+toml_parser,1.1.7+spec-1.1.0,target,MIT OR Apache-2.0,https://crates.io/crates/toml_parser/1.1.7+spec-1.1.0,b942a4b4ab13913ac8542116414e1b37e750fd7c3da19df5147b6cd0a46a0090
+toml_writer,1.2.0+spec-1.1.0,target,MIT OR Apache-2.0,https://crates.io/crates/toml_writer/1.2.0+spec-1.1.0,b942a4b4ab13913ac8542116414e1b37e750fd7c3da19df5147b6cd0a46a0090
+tower,0.5.3,target,MIT,https://crates.io/crates/tower/0.5.3,3d1cfd0394a37a61ffe154d496bd778389499b2a5a142dcc2e8897ce2e474f40
+tower-http,0.6.11,target,MIT,https://crates.io/crates/tower-http/0.6.11,2c905d2bc21bf22bff48411e9d4abc4aca0115b98c1dc2239f564d7ee71c4656
+tower-layer,0.3.3,target,MIT,https://crates.io/crates/tower-layer/0.3.3,3d1cfd0394a37a61ffe154d496bd778389499b2a5a142dcc2e8897ce2e474f40
+tower-service,0.3.3,target,MIT,https://crates.io/crates/tower-service/0.3.3,3d1cfd0394a37a61ffe154d496bd778389499b2a5a142dcc2e8897ce2e474f40
+tracing,0.1.44,target,MIT,https://crates.io/crates/tracing/0.1.44,08d068f139929ca5f34e0c356f1cd313cc28b8f001a4a36bdef3f048adac49a4
+tracing-attributes,0.1.32,host,MIT,https://crates.io/crates/tracing-attributes/0.1.32,08d068f139929ca5f34e0c356f1cd313cc28b8f001a4a36bdef3f048adac49a4
+tracing-core,0.1.37,target,MIT,https://crates.io/crates/tracing-core/0.1.37,849837d7164423490be3722d229df65bfd96e48c2061f1f5806a7d6944f5c155
+tracing-log,0.2.0,target,MIT,https://crates.io/crates/tracing-log/0.2.0,08d068f139929ca5f34e0c356f1cd313cc28b8f001a4a36bdef3f048adac49a4
+tracing-subscriber,0.3.23,target,MIT,https://crates.io/crates/tracing-subscriber/0.3.23,08d068f139929ca5f34e0c356f1cd313cc28b8f001a4a36bdef3f048adac49a4
+try-lock,0.2.5,target,MIT,https://crates.io/crates/try-lock/0.2.5,5268f35baeead9df96cbc5572d4f5507b7cd977112124729942d551febc2c6b1
+ttf-parser,0.25.1,target,MIT OR Apache-2.0,https://crates.io/crates/ttf-parser/0.25.1,27f2f8d63ea131383b87d95d26638ee4631dcad4d0f3dd45cbbc777790c32ada
+typenum,1.20.1,target,MIT OR Apache-2.0,https://crates.io/crates/typenum/1.20.1,aa12cc43b02c0f25596ff8a9bccdd873fa25c42dc3da41507c7a6e78f0a8c8e2
+unicode-bidi,0.3.18,target,MIT OR Apache-2.0,https://crates.io/crates/unicode-bidi/0.3.18,4eb5021a72e4ff64f6fa790ceac2feb763e4530305b466c4a853e326b0882601
+unicode-ident,1.0.27,host,(MIT OR Apache-2.0) AND Unicode-3.0,https://crates.io/crates/unicode-ident/1.0.27,b2fe1c3c3542b5751bb9723a9977a43ff135db093c05e5fd9df0c5c46206aad1
+unicode-script,0.5.9,target,MIT OR Apache-2.0,https://crates.io/crates/unicode-script/0.5.9,85b29c63d271af93de1eaaf213d6ba422b8ad250b60240f60f9a0ac616464c16
+unicode-segmentation,1.14.0,target,MIT OR Apache-2.0,https://crates.io/crates/unicode-segmentation/1.14.0,23e4499f723b3442752979ce741b174d819ca065fb0c9e705ed917307408a4cd
+unicode-vo,0.1.0,target,MIT/Apache-2.0,https://crates.io/crates/unicode-vo/0.1.0,41a9521ca7f61ff52ab2adfbec3f9a1736d57867fd39d3c375746e20695693e6
+untrusted,0.9.0,target,ISC,https://crates.io/crates/untrusted/0.9.0,8b84b4eebc455a464cc3f23e0e2027131b8032b7d29690f30b03514ec38f35da
+url,2.5.9,target,MIT OR Apache-2.0,https://crates.io/crates/url/2.5.9,69d2bfe6ee5eb99afc65d7ed1e4e7988a6170d755af83ecb72437a63505b8679
+usvg,0.49.0,target,Apache-2.0 OR MIT,https://crates.io/crates/usvg/0.49.0,b767d0a70dddf602d957a15fd64740b692f92e5e3f857f9982c7be361c48a35e
+utf8_iter,1.1.0,target,Apache-2.0 OR MIT,https://crates.io/crates/utf8_iter/1.1.0,cd2b5abf8210efdce9ece2b0b6d5748125ddbefc75f03c747e58910da7e91b44
+utf_types,1.0.0,target,Apache-2.0 OR MIT,https://crates.io/crates/utf_types/1.0.0,0874980666238c3b634f1c5bccd75a825c859241a95a7df350844b415f24d6b9
+uuid,1.29.3,target,Apache-2.0 OR MIT,https://crates.io/crates/uuid/1.29.3,d0da9be6342acb95494545ded977427f258deee7cc7b54f4e024f34af2d8bbf6
+vcpkg,0.2.15,host,MIT/Apache-2.0,https://crates.io/crates/vcpkg/0.2.15,ec455e46c5b7b2a3602f354ff640f04cefb6d9194547a4f55a40c858bb786b7a
+version_check,0.9.5,host,MIT/Apache-2.0,https://crates.io/crates/version_check/0.9.5,43157c5eeda57fd5517ec9ac6264385a4fb66adcbfefc157b8ac9548d397a899
+vswhom,0.1.0,host,MIT,https://crates.io/crates/vswhom/0.1.0,38a26aa11056df0c9324b2669e89c1b658029fae642420d1141e5607cc34fe71
+vswhom-sys,0.1.3,host,MIT,https://crates.io/crates/vswhom-sys/0.1.3,38a26aa11056df0c9324b2669e89c1b658029fae642420d1141e5607cc34fe71
+waker-fn,1.2.0,target,Apache-2.0 OR MIT,https://crates.io/crates/waker-fn/1.2.0,b973c4e8299f4135c07096e2a479ac196e9d0b9b4a36349663f85c1977427d02
+want,0.3.2,target,MIT,https://crates.io/crates/want/0.3.2,0be1fa9fc78110221bd0ffcb25ffa8c4b6ba75b62e6a35a7c4500b6eeb74d31c
+web-time,1.1.0,target,MIT OR Apache-2.0,https://crates.io/crates/web-time/1.1.0,a0fdbb11103d73f3a00da1e723732470e90efb720ed82706a60ec7a4fff5ae02
+webpki-roots,1.0.12,target,CDLA-Permissive-2.0,https://crates.io/crates/webpki-roots/1.0.12,747f63c115c9b4ba936a1dd6baf2544f0191a412e787af90b1dcb5435644267a
+weezl,0.1.12,target,MIT OR Apache-2.0,https://crates.io/crates/weezl/0.1.12,a98c1bcd63195adf30e9a8f7383457f6b7b4ecac48be6df45daeceea955053d9
+which,8.0.7,target,MIT,https://crates.io/crates/which/8.0.7,858de108f6def46654f67e440d3d7c818e35ae6c946fe0816352e1d9fab00179
+windows,0.62.2,target,MIT OR Apache-2.0,https://crates.io/crates/windows/0.62.2,2cf92c3e3f504e50d57a193e3f4efe60df3671951f6c787468332431be86969f
+windows-collections,0.3.2,target,MIT OR Apache-2.0,https://crates.io/crates/windows-collections/0.3.2,2cf92c3e3f504e50d57a193e3f4efe60df3671951f6c787468332431be86969f
+windows-core,0.62.2,target,MIT OR Apache-2.0,https://crates.io/crates/windows-core/0.62.2,2cf92c3e3f504e50d57a193e3f4efe60df3671951f6c787468332431be86969f
+windows-future,0.3.2,target,MIT OR Apache-2.0,https://crates.io/crates/windows-future/0.3.2,2cf92c3e3f504e50d57a193e3f4efe60df3671951f6c787468332431be86969f
+windows-implement,0.60.2,host,MIT OR Apache-2.0,https://crates.io/crates/windows-implement/0.60.2,2cf92c3e3f504e50d57a193e3f4efe60df3671951f6c787468332431be86969f
+windows-interface,0.59.3,host,MIT OR Apache-2.0,https://crates.io/crates/windows-interface/0.59.3,2cf92c3e3f504e50d57a193e3f4efe60df3671951f6c787468332431be86969f
+windows-link,0.2.1,target,MIT OR Apache-2.0,https://crates.io/crates/windows-link/0.2.1,2cf92c3e3f504e50d57a193e3f4efe60df3671951f6c787468332431be86969f
+windows-numerics,0.3.1,target,MIT OR Apache-2.0,https://crates.io/crates/windows-numerics/0.3.1,2cf92c3e3f504e50d57a193e3f4efe60df3671951f6c787468332431be86969f
+windows-registry,0.6.1,target,MIT OR Apache-2.0,https://crates.io/crates/windows-registry/0.6.1,2cf92c3e3f504e50d57a193e3f4efe60df3671951f6c787468332431be86969f
+windows-result,0.4.1,target,MIT OR Apache-2.0,https://crates.io/crates/windows-result/0.4.1,2cf92c3e3f504e50d57a193e3f4efe60df3671951f6c787468332431be86969f
+windows-strings,0.5.1,target,MIT OR Apache-2.0,https://crates.io/crates/windows-strings/0.5.1,2cf92c3e3f504e50d57a193e3f4efe60df3671951f6c787468332431be86969f
+windows-sys,0.61.2,target,MIT OR Apache-2.0,https://crates.io/crates/windows-sys/0.61.2,2cf92c3e3f504e50d57a193e3f4efe60df3671951f6c787468332431be86969f
+windows-threading,0.2.1,target,MIT OR Apache-2.0,https://crates.io/crates/windows-threading/0.2.1,2cf92c3e3f504e50d57a193e3f4efe60df3671951f6c787468332431be86969f
+winnow,1.0.5,target,MIT,https://crates.io/crates/winnow/1.0.5,bea41acc26f09dfeb0786bbfd0037203872a442f2f57d4e0b34a6e6421c8dcdf
+winreg,0.56.0,host,MIT,https://crates.io/crates/winreg/0.56.0,bfa8f07f1208876578d3f6ad88f577365ff2c575fb7ee87d0609873a70af1687
+writeable,0.6.4,target,Unicode-3.0,https://crates.io/crates/writeable/0.6.4,377e50874433a9e84e69d6704c716884dde94f0b63c5a469d1d9722c92ef8cc2
+xmlwriter,0.1.0,target,MIT,https://crates.io/crates/xmlwriter/0.1.0,c2f41626ab21a28b56c980cdf7642c4226afaebd1e56b0b53c53282a1f674579
+yoke,0.8.4,target,Unicode-3.0,https://crates.io/crates/yoke/0.8.4,377e50874433a9e84e69d6704c716884dde94f0b63c5a469d1d9722c92ef8cc2
+yoke-derive,0.8.4,host,Unicode-3.0,https://crates.io/crates/yoke-derive/0.8.4,377e50874433a9e84e69d6704c716884dde94f0b63c5a469d1d9722c92ef8cc2
+zerocopy,0.8.66,target,BSD-2-Clause OR Apache-2.0 OR MIT,https://crates.io/crates/zerocopy/0.8.66,116b0e3189cd687b2ad2719297c073d5de3e6dc67f0c7bbba2ff45dfe66c66e8
+zerocopy-derive,0.8.66,host,BSD-2-Clause OR Apache-2.0 OR MIT,https://crates.io/crates/zerocopy-derive/0.8.66,116b0e3189cd687b2ad2719297c073d5de3e6dc67f0c7bbba2ff45dfe66c66e8
+zerofrom,0.1.8,target,Unicode-3.0,https://crates.io/crates/zerofrom/0.1.8,377e50874433a9e84e69d6704c716884dde94f0b63c5a469d1d9722c92ef8cc2
+zerofrom-derive,0.1.8,host,Unicode-3.0,https://crates.io/crates/zerofrom-derive/0.1.8,377e50874433a9e84e69d6704c716884dde94f0b63c5a469d1d9722c92ef8cc2
+zeroize,1.9.2,target,Apache-2.0 OR MIT,https://crates.io/crates/zeroize/1.9.2,55829bfbf1c1af1b8adc77a881be320bdc42781c6033aabad52f69ce960a94c1
+zerotrie,0.2.5,target,Unicode-3.0,https://crates.io/crates/zerotrie/0.2.5,377e50874433a9e84e69d6704c716884dde94f0b63c5a469d1d9722c92ef8cc2
+zerovec,0.11.9,target,Unicode-3.0,https://crates.io/crates/zerovec/0.11.9,377e50874433a9e84e69d6704c716884dde94f0b63c5a469d1d9722c92ef8cc2
+zerovec-derive,0.11.7,host,Unicode-3.0,https://crates.io/crates/zerovec-derive/0.11.7,377e50874433a9e84e69d6704c716884dde94f0b63c5a469d1d9722c92ef8cc2
+zmij,1.0.23,target,MIT,https://crates.io/crates/zmij/1.0.23,a03c27d3d7dd93d0582e6a1b6699ba33cfc64da3bd74d19dcc4547d8de01bcb8
+zune-core,0.5.4,target,MIT OR Apache-2.0 OR Zlib,https://crates.io/crates/zune-core/0.5.4,757f47294aa45ebf60a63abb4b022d3bcae837cd2b3266e69ff5a9166189cb95
+zune-inflate,0.2.54,target,MIT OR Apache-2.0 OR Zlib,https://crates.io/crates/zune-inflate/0.2.54,b30f9f9872b8394a8446b35db212fc98f71b412c7f9db22a0ba373001d3945b7
+zune-jpeg,0.5.15,target,MIT OR Apache-2.0 OR Zlib,https://crates.io/crates/zune-jpeg/0.5.15,757f47294aa45ebf60a63abb4b022d3bcae837cd2b3266e69ff5a9166189cb95

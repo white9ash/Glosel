@@ -12,7 +12,7 @@ import zipfile
 # -I 模式只额外信任本脚本所在目录。
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from windows_package import (
-    DIST, MANUAL, ROOT, add_upgrade_options, build, digest, make_dictionary,
+    BUILD, DIST, MANUAL, ROOT, add_upgrade_options, build, digest, make_dictionary,
     WindowsRelease, move_after_exit, previous_binary, require, snapshot, verify_updates,
 )
 
@@ -21,8 +21,10 @@ MARKER = "glosel.portable"
 
 
 def package(archive: Path, exe: bytes) -> None:
-    # 只加入固定的三项，不能递归复制构建目录或使用过的便携目录。
+    # 声明放在归档根目录，程序自身也嵌入同样的文本，单独替换程序时随版本更新。
     files = {
+        "LICENSE.txt": (ROOT / "LICENSE").read_bytes(),
+        "THIRD-PARTY-NOTICES.txt": (BUILD / "THIRD-PARTY-NOTICES.txt").read_bytes(),
         "Glosel/glosel.exe": exe,
         "Glosel/" + MARKER: b"",
         "Glosel/README.txt": (ROOT / "docs" / "portable-readme.txt").read_bytes(),
@@ -52,6 +54,9 @@ def verify(archive: Path, work: Path, release: WindowsRelease) -> None:
     (cwd / "sample.csv").write_text(csv, encoding="utf-8")
     with zipfile.ZipFile(archive) as zipped:
         zipped.extractall(work)
+    require((work / "LICENSE.txt").read_bytes() == (ROOT / "LICENSE").read_bytes()
+            and (work / "THIRD-PARTY-NOTICES.txt").read_bytes()
+            == (BUILD / "THIRD-PARTY-NOTICES.txt").read_bytes(), "解压后的许可文本不符")
     folder = work / "Glosel"
     data = folder / "GloselData"
 

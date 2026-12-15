@@ -2,7 +2,7 @@
 
 2026-12-15 · [任务清单](phase-3-tasks.md#验收矩阵) · [平台入口](../crates/glosel-platform/src/startup.rs) · [配置读写](../crates/glosel/src/settings.rs)
 
-**P3-6.1、P3-6.2 已完成，C18–C20 部分通过。** 同一程序区分两种布局。现有源码构建和未带标记的旧版目录继续使用安装版规则。本页保留 P3-6 历史产物名称和摘要，当前带版本号的产物见 [P3-7.3 验收记录](phase-3-releases.md#p3-73-双模式验收)。干净账户和两版交替运行仍待验证。
+**P3-6.1、P3-6.2 已完成，C18–C20 部分通过。** 同一程序区分两种布局。现有源码构建和未带标记的旧版目录继续使用安装版规则。本页保留 P3-6 历史产物名称和摘要，当前原型的文件清单、许可与摘要见 [P3-8.1 记录](phase-3-notices.md#本机验收)。干净账户和两版交替运行仍待验证。
 
 ## 目录与实例
 
@@ -52,7 +52,7 @@ Get-FileHash -Algorithm SHA256 -LiteralPath target/dist/Glosel-v0.1.0-windows-x8
 Get-Content -LiteralPath target/dist/Glosel-v0.1.0-windows-x86_64-portable-prototype.zip.sha256
 ```
 
-[打包脚本](../scripts/build-portable.py)只需 Python 3.10+ 标准库。使用独立构建目录和 `--locked --offline --release --target x86_64-pc-windows-msvc`，检查 PE 架构并重映射工作区、用户目录和指定的 Cargo、Rustup 根路径。检查这些路径的 UTF-8 与 UTF-16LE 字节，不据此推断已排除所有敏感信息。ZIP 只允许 `Glosel/glosel.exe`、空的 `Glosel/glosel.portable` 和 [`Glosel/README.txt`](portable-readme.txt)。逐项重读核对后在临时目录验收，通过后才替换输出。未打入配置、凭据、词库、生词本或运行日志。
+[打包脚本](../scripts/build-portable.py)只需 Python 3.10+ 标准库。使用独立构建目录和 `--locked --offline --release --target x86_64-pc-windows-msvc`，检查 PE 架构并重映射工作区、用户目录和指定的 Cargo、Rustup 根路径。检查这些路径的 UTF-8 与 UTF-16LE 字节，不据此推断已排除所有敏感信息。当时的 ZIP 只允许 `Glosel/glosel.exe`、空的 `Glosel/glosel.portable` 和 [`Glosel/README.txt`](portable-readme.txt)。逐项重读核对后在临时目录验收，通过后才替换输出。未打入配置、凭据、词库、生词本或运行日志。
 
 | 本次产物 | 字节数 | SHA-256 |
 | --- | ---: | --- |
@@ -75,7 +75,7 @@ Get-Content -LiteralPath target/dist/Glosel-v0.1.0-windows-x86_64-portable-proto
 
 ## P3-6.3 当前用户安装原型
 
-2026-12-15，Windows 11 x64，基于 `9773fca` 加本轮变更。**C19 部分通过。** 使用 [NSIS 3.13](https://nsis.sourceforge.io/Download) 的 Unicode 安装器和 zlib 压缩。比较过 [Inno Setup](https://jrsoftware.org/inno-setup/downloads)，本轮选择可按摘要解压到临时目录直接编译、可在编译时切换测试路径的方案。工具归档来自第三方打包的 [NSIS-Tool 3.13.0](https://www.nuget.org/packages/NSIS-Tool/3.13.0)。[NSIS 及压缩模块许可](https://nsis.sourceforge.io/License)、插件和图形资源仍需在 P3-8.1 按实际产物核对。构建机需要 Python 和 NSIS，用户不需要安装它们。
+2026-12-15，Windows 11 x64，基于 `9773fca` 加本轮变更。**C19 部分通过。** 使用 [NSIS 3.13](https://nsis.sourceforge.io/Download) 的 Unicode 安装器和 zlib 压缩。比较过 [Inno Setup](https://jrsoftware.org/inno-setup/downloads)，本轮选择可按摘要解压到临时目录直接编译、可在编译时切换测试路径的方案。工具归档来自第三方打包的 [NSIS-Tool 3.13.0](https://www.nuget.org/packages/NSIS-Tool/3.13.0)。[NSIS 及压缩模块许可](https://nsis.sourceforge.io/License)、插件和图形资源见 [P3-8.1 核对记录](phase-3-notices.md#依赖范围)。构建机需要 Python 和 NSIS，用户不需要安装它们。
 
 ### 安装和卸载约定
 

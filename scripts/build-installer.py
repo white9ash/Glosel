@@ -25,6 +25,10 @@ def compile_setup(work: Path, exe: bytes, release: WindowsRelease, test_id: str 
     with PACKAGE.open("rb") as package:
         require(digest(package.read()) == PACKAGE_SHA256, "NSIS 工具包摘要不符")
         with zipfile.ZipFile(package) as archive:
+            copying = archive.read("tools/COPYING").decode("utf-8").replace("\r\n", "\n")
+            require(copying.split("BZIP2 LICENSE")[0].strip()
+                    == (ROOT / "docs/nsis-zlib.txt").read_text(encoding="utf-8").strip(),
+                    "安装组件许可与 NSIS 归档不符")
             archive.extractall(work / "compiler")
     compiler = work / "compiler" / "tools" / "Bin" / "makensis.exe"
     name = release.filename(portable=False)

@@ -46,6 +46,10 @@ cargo run --locked --release -p glosel
 
 ### 安装版与便携版
 
+两个版本都需要 x64 Visual C++ 运行库。若提示缺少 `VCRUNTIME140.dll`，请按[微软说明](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist)安装或修复 x64 v14 运行库。
+
+便携 ZIP 根目录提供 `LICENSE.txt` 和 `THIRD-PARTY-NOTICES.txt`。要查看当前版本的声明，在程序目录运行 `.\glosel.exe --licenses`。分发版包含完整的依赖索引和许可文本，直接用 Cargo 编译的开发版仅含项目许可和[第三方声明摘要](third-party.md)。这个命令不读取个人配置，也不会联网或启动托盘。
+
 **当前用户安装原型**　[构建与验收说明](phase-3-distribution.md#p3-63-当前用户安装原型)给出 NSIS 工具包和校验步骤。程序固定安装到 `%LOCALAPPDATA%\Programs\Glosel`，通过开始菜单打开。安装过程不启用登录启动，首次引导中可关闭默认勾选的登录启动。退出托盘后从 Windows「已安装的应用」卸载，保留设置、收藏、词库和 Windows 凭据。当前仅通过隔离路径测试，未签名，尚待干净账户验证。
 
 安装版升级前请先退出并备份用户数据。升级中断后请用同一目标包重试。最初的 P3-6.3 原型使用旧卸载格式，需要先卸载再安装，详见[安装升级与恢复](phase-3-distribution.md#p3-64-安装升级与恢复)。

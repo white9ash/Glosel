@@ -77,4 +77,4 @@ python -I -X utf8 scripts/test_windows_package.py
 
 ## 许可证
 
-Glosel 源码采用 [MIT 许可证](LICENSE)。第三方词库、录音、语音模型及服务各有其使用条件，详见[第三方资源清单](docs/source-acceptance.md#p3-31-来源与交付清单)。
+Glosel 源码采用 [MIT 许可证](LICENSE)。Windows 分发版可运行 `glosel.exe --licenses` 离线查看完整许可文本。详见[第三方声明](docs/third-party.md)、[依赖清单](docs/windows-dependencies.csv)和[词库、录音与服务的使用条件](docs/source-acceptance.md#p3-31-来源与交付清单)。
