@@ -430,12 +430,13 @@ impl Popup {
     }
 }
 
-struct ActionHint(Flyout, &'static str);
+struct ActionHint(Flyout, SharedString);
 
 impl Render for ActionHint {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let Self(p, label) = *self;
+        let Self(p, label) = self;
         div()
+            .max_w(px(320.))
             .rounded_md()
             .border_1()
             .border_color(p.border)
@@ -444,7 +445,7 @@ impl Render for ActionHint {
             .text_sm()
             .px_2()
             .py_1()
-            .child(label)
+            .child(label.clone())
     }
 }
 
@@ -470,7 +471,6 @@ fn action_icon(
         .line_height(rems(1.25))
         .text_color(p.text)
         .cursor_pointer()
-        .hover(move |s| s.bg(p.hover))
         .active(move |s| s.bg(p.pressed))
         .child(
             div()
@@ -491,11 +491,12 @@ fn toolbar_button(
     label: &'static str,
 ) -> Stateful<Div> {
     action_icon(p, id, glyph, label)
+        .hover(move |s| s.bg(p.hover))
         .size(px(TOOLBAR_BUTTON_SIZE))
         .p_0()
         .justify_center()
         .text_color(p.muted)
-        .tooltip(move |_, cx| cx.new(|_| ActionHint(p, label)).into())
+        .tooltip(move |_, cx| cx.new(|_| ActionHint(p, label.into())).into())
 }
 
 fn action_button(
@@ -504,7 +505,9 @@ fn action_button(
     glyph: &'static str,
     label: &'static str,
 ) -> Stateful<Div> {
-    action_icon(p, id, glyph, label).child(label)
+    action_icon(p, id, glyph, label)
+        .hover(move |s| s.bg(p.hover))
+        .child(label)
 }
 
 impl Popup {
@@ -783,29 +786,35 @@ impl Render for Popup {
 #[cfg(test)]
 mod tests;
 
-fn word_details(entry: &DictionaryEntry, grouped: bool) -> Vec<String> {
+#[derive(Debug, PartialEq, Eq)]
+enum WordDetail<'a> {
+    Text(String),
+    Sound(&'static str, &'a str),
+}
+
+fn word_details(entry: &DictionaryEntry, grouped: bool) -> Vec<WordDetail<'_>> {
     if entry.kind() != EntryKind::Word {
         return Vec::new();
     }
     let mut details = Vec::new();
     if entry.lemmatized {
-        details.push(format!("原形  {}", entry.headword));
+        details.push(WordDetail::Text(format!("原形  {}", entry.headword)));
     }
     let sounds = &entry.phonetics;
     if !grouped && let Some(uk) = &sounds.british {
-        details.push(format!("英 /{uk}/"));
+        details.push(WordDetail::Sound("英 ", uk));
     }
     if !grouped && let Some(us) = &sounds.american {
-        details.push(format!("美 /{us}/"));
+        details.push(WordDetail::Sound("美 ", us));
     }
     if sounds.british.is_none()
         && sounds.american.is_none()
         && let Some(sound) = &sounds.general
     {
-        details.push(format!("/{sound}/"));
+        details.push(WordDetail::Sound("", sound));
     }
     if let Some(pos) = &entry.part_of_speech {
-        details.push(pos.clone());
+        details.push(WordDetail::Text(pos.clone()));
     }
     details
 }
@@ -829,11 +838,14 @@ impl Popup {
             .mt_1()
             .line_height(rems(1.25))
             .text_color(p.muted)
-            .children(
-                word_details(entry, self.speech.is_some())
-                    .into_iter()
-                    .map(|item| div().child(item)),
-            );
+            .children(word_details(entry, self.speech.is_some()).into_iter().map(
+                |item| match item {
+                    WordDetail::Text(text) => div().child(text).into_any_element(),
+                    WordDetail::Sound(prefix, sound) => {
+                        speech::phonetic_label(p, prefix, sound, self.revision).into_any_element()
+                    }
+                },
+            ));
         heading.child(self.speech_bar(details, p, cx))
     }
 }

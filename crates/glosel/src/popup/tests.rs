@@ -344,14 +344,26 @@ fn b06_dictionary_headings_are_separate_from_the_selectable_body() {
     entry.lemmatized = true;
     entry.senses[0].part_of_speech = Some("vi.".into());
     entry.phonetics.general = Some("rʌn".into());
-    assert_eq!(super::word_details(&entry, false), ["原形  run", "/rʌn/"]);
-    assert_eq!(super::word_details(&entry, true), ["原形  run", "/rʌn/"]);
+    use super::WordDetail::{Sound, Text};
+    for grouped in [false, true] {
+        assert_eq!(
+            super::word_details(&entry, grouped),
+            [Text("原形  run".into()), Sound("", "rʌn")]
+        );
+    }
     entry.phonetics.british = Some("rʌn".into());
-    assert_eq!(super::word_details(&entry, true), ["原形  run"]);
+    assert_eq!(
+        super::word_details(&entry, true),
+        [Text("原形  run".into())]
+    );
     entry.phonetics.american = Some("rʌn".into());
     assert_eq!(
         super::word_details(&entry, false),
-        ["原形  run", "英 /rʌn/", "美 /rʌn/"]
+        [
+            Text("原形  run".into()),
+            Sound("英 ", "rʌn"),
+            Sound("美 ", "rʌn")
+        ]
     );
     popup.apply(Update::Dictionary(entry));
     popup.assert_no_write();

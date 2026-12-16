@@ -1,12 +1,13 @@
 //! 仅在一次点击后才创建播放线程。队列最多保留一次待播放请求。
-use super::{Flyout, Popup, action_button, action_icon};
+use super::{ActionHint, Flyout, Popup, action_button, action_icon};
 use crate::speech_worker::{Settings, Source};
 use async_channel::{Receiver, Sender, bounded};
 use glosel_core::config::Speech;
 use glosel_core::dictionary::Phonetics;
 use glosel_core::speech::{Action, Language, Request};
 use glosel_platform::speech::SpeechError;
-use gpui::{Context, Div, div, prelude::*, px, rems};
+use gpui::{Context, Div, SharedString, Stateful, div, prelude::*, px, rems};
+use std::time::Duration;
 
 type Outcome = Result<(), SpeechError>;
 #[derive(Debug, PartialEq, Eq)]
@@ -105,16 +106,55 @@ fn speech_message(action: Action, language: &Language, error: SpeechError) -> St
 }
 
 // 通用音标由词头单独展示，绝不复制到两个口音按钮上。
-fn accent_label(action: Action, sounds: &Phonetics) -> (&'static str, Option<String>) {
+fn accent_label(action: Action, sounds: &Phonetics) -> (&'static str, Option<&str>) {
     let (short, full, ipa) = match action {
         Action::British => ("英", "英式", &sounds.british),
         Action::American => ("美", "美式", &sounds.american),
         Action::Read => return ("朗读原文", None),
     };
     match ipa {
-        Some(sound) => (short, Some(format!("/{sound}/"))),
+        Some(sound) => (short, Some(sound)),
         None => (full, None),
     }
+}
+
+fn readings(sound: &str) -> (&str, Vec<&str>) {
+    // IPA 库用逗号加空格分隔读音。ECDICT 中单独的逗号可能是次重音。
+    let mut parts = sound.split(", ").map(str::trim).filter(|s| !s.is_empty());
+    (parts.next().unwrap_or_default(), parts.collect())
+}
+
+pub(super) fn phonetic_label(
+    p: Flyout,
+    prefix: &'static str,
+    sound: &str,
+    revision: u64,
+) -> Stateful<Div> {
+    let (first, others) = readings(sound);
+    let row = div()
+        .id((prefix, revision))
+        .flex()
+        .min_w_0()
+        .items_center()
+        .gap_1()
+        .child(div().min_w_0().child(format!("{prefix}/{first}/")));
+    if others.is_empty() {
+        return row;
+    }
+    let hint = SharedString::from(format!("/{}/", others.join("/\n/")));
+    row.child(
+        div()
+            .flex_none()
+            .rounded(px(4.))
+            .px_1()
+            .line_height(px(16.))
+            .text_xs()
+            .text_color(p.accent)
+            .bg(p.highlight)
+            .child(format!("+{}", others.len())),
+    )
+    .tooltip(move |_, cx| cx.new(|_| ActionHint(p, hint.clone())).into())
+    .tooltip_show_delay(Duration::from_millis(150))
 }
 
 impl Popup {
@@ -279,11 +319,9 @@ impl Popup {
                     .gap(px(6.))
                     .when_some(ipa, |button, ipa| {
                         button.child(
-                            div()
-                                .min_w_0()
+                            phonetic_label(p, "", ipa, self.revision)
                                 .text_size(rems(0.875))
-                                .text_color(p.text)
-                                .child(ipa),
+                                .text_color(p.text),
                         )
                     })
                     .child(div().flex_none().child(accent));
@@ -292,9 +330,8 @@ impl Popup {
             }
             bar = bar.child(
                 button
-                    .when(active, |b| {
-                        b.bg(p.highlight).hover(move |s| s.bg(p.highlight))
-                    })
+                    .hover(move |s| s.bg(if active { p.highlight } else { p.hover }))
+                    .when(active, |b| b.bg(p.highlight))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if this.id == id
                             && let Some(request) = this
@@ -379,6 +416,21 @@ mod tests {
     use std::{sync::mpsc, time::Duration};
 
     #[test]
+    fn readings_keep_source_order_and_count_only_alternatives() {
+        assert_eq!(
+            readings("ˈskɛdʒuɫ, ˈskɛdʒʊɫ"),
+            ("ˈskɛdʒuɫ", vec!["ˈskɛdʒʊɫ"])
+        );
+        assert_eq!(
+            readings("ˈɹɛkɝd, ɹəˈkɔɹd, ɹɪˈkɔɹd"),
+            ("ˈɹɛkɝd", vec!["ɹəˈkɔɹd", "ɹɪˈkɔɹd"])
+        );
+        assert_eq!(readings(",eɪ bi: 'si:"), (",eɪ bi: 'si:", vec![]));
+        assert_eq!(readings("'ei,bɔm"), ("'ei,bɔm", vec![]));
+        assert_eq!(readings(" rʌn,  "), ("rʌn", vec![]));
+    }
+
+    #[test]
     fn accent_groups_only_use_their_own_phonetics() {
         let mut sounds = Phonetics {
             general: Some("test".into()),
@@ -389,13 +441,13 @@ mod tests {
         sounds.british = Some("ədˈvɑːns".into());
         assert_eq!(
             accent_label(Action::British, &sounds),
-            ("英", Some("/ədˈvɑːns/".into()))
+            ("英", Some("ədˈvɑːns"))
         );
         assert_eq!(accent_label(Action::American, &sounds), ("美式", None));
         sounds.american = Some("ədˈvæns".into());
         assert_eq!(
             accent_label(Action::American, &sounds),
-            ("美", Some("/ədˈvæns/".into()))
+            ("美", Some("ədˈvæns"))
         );
         assert_eq!(accent_label(Action::Read, &sounds), ("朗读原文", None));
     }
