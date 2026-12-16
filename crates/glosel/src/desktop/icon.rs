@@ -124,8 +124,13 @@ impl Render for Icon {
             .bg(background(if pressed { p.pressed } else { p.normal }))
             .shadow(shadows(scale, if pressed { 0.5 } else { 1. }))
             .cursor_pointer()
-            .when(!pressed, |s| {
-                s.hover(|s| s.bg(background(p.hover)).shadow(shadows(scale, 1.15)))
+            // 持续跟踪按钮进出。Windows 离窗时只刷新窗口状态，按钮仍可能保留上次命中。
+            .hover(|s| {
+                if !pressed && window.is_window_hovered() {
+                    s.bg(background(p.hover)).shadow(shadows(scale, 1.15))
+                } else {
+                    s
+                }
             })
             .on_mouse_down(
                 MouseButton::Left,
