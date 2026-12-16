@@ -2,7 +2,7 @@
 
 2026-12-15 · [任务清单](phase-3-tasks.md#验收矩阵) · [平台入口](../../crates/glosel-platform/src/startup.rs) · [配置读写](../../crates/glosel/src/settings.rs)
 
-**P3-6.1、P3-6.2 已完成，C18–C20 部分通过。** 同一程序区分两种布局。现有源码构建和未带标记的旧版目录继续使用安装版规则。本页保留 P3-6 历史产物名称和摘要，当前原型的文件清单、许可与摘要见 [P3-8.1 记录](phase-3-notices.md#本机验收)。干净账户和两版交替运行仍待验证。
+**P3-6.1 至 P3-6.3 已完成。** [Windows 10 虚拟机手测](#windows-10-虚拟机反馈)通过 C19。C18 和 C20 部分通过。同一程序区分两种布局。现有源码构建和未带标记的旧版目录继续使用安装版规则。本页保留 P3-6 历史产物名称和摘要，候选包见[构建记录](phase-3-candidate.md#修复后候选包复测)，许可见 [P3-8.1 记录](phase-3-notices.md#本机验收)。
 
 ## 目录与实例
 
@@ -75,7 +75,7 @@ Get-Content -LiteralPath target/dist/Glosel-v0.1.0-windows-x86_64-portable-proto
 
 ## P3-6.3 当前用户安装原型
 
-2026-12-15，Windows 11 x64，基于 `9773fca` 加本轮变更。**C19 部分通过。** 使用 [NSIS 3.13](https://nsis.sourceforge.io/Download) 的 Unicode 安装器和 zlib 压缩。比较过 [Inno Setup](https://jrsoftware.org/inno-setup/downloads)，本轮选择可按摘要解压到临时目录直接编译、可在编译时切换测试路径的方案。工具归档来自第三方打包的 [NSIS-Tool 3.13.0](https://www.nuget.org/packages/NSIS-Tool/3.13.0)。[NSIS 及压缩模块许可](https://nsis.sourceforge.io/License)、插件和图形资源见 [P3-8.1 核对记录](phase-3-notices.md#依赖范围)。构建机需要 Python 和 NSIS，用户不需要安装它们。
+2026-12-15，Windows 11 x64，基于 `9773fca` 加本轮变更。当时仅完成 C19 隔离验证。 使用 [NSIS 3.13](https://nsis.sourceforge.io/Download) 的 Unicode 安装器和 zlib 压缩。比较过 [Inno Setup](https://jrsoftware.org/inno-setup/downloads)，本轮选择可按摘要解压到临时目录直接编译、可在编译时切换测试路径的方案。工具归档来自第三方打包的 [NSIS-Tool 3.13.0](https://www.nuget.org/packages/NSIS-Tool/3.13.0)。[NSIS 及压缩模块许可](https://nsis.sourceforge.io/License)、插件和图形资源见 [P3-8.1 核对记录](phase-3-notices.md#依赖范围)。构建机需要 Python 和 NSIS，用户不需要安装它们。
 
 ### 安装和卸载约定
 
@@ -142,7 +142,17 @@ Get-Content -LiteralPath target/dist/Glosel-v0.1.0-windows-x86_64-installer-prot
 | 6 同版重装 | 使用同一安装器重装，没有重复快捷方式或卸载条目。重新启动后保留离线配置、词库和收藏 |
 | 7 卸载 | 从系统应用列表卸载后，程序、快捷方式及卸载条目移除，`%APPDATA%\Glosel` 中的配置、收藏和托管词库保留 |
 
-七项手测均有反馈。首次引导时关闭了登录启动，尚未验证卸载器能否移除本安装的真实登录项并保留同名异路径项。独立便携数据也待做卸载前后对照。C19 仍为部分通过。
+### C19 登录项归属与便携数据隔离
+
+**2026-12-16，C19 通过。** 七项常规手测后，用户在同一 Windows 10 虚拟机完成两轮专项，确认 A、B、环境恢复和便携版收藏及查词均正常。专项包使用候选 `63c5ba1` 的安装器和同批主程序。对照程序与安装版路径不同，便携版另有独立数据目录。
+
+| 专项 | 用户按清单验证的结果 |
+| --- | --- |
+| A 本安装的登录项 | 安装版开启登录启动，退出后卸载，指向该安装的登录项随之移除 |
+| B 同名异路径登录项 | 对照程序先开启登录启动。安装版检测到冲突并禁用开关，安装和卸载均保留对照程序的登录项 |
+| 恢复与隔离 | 从对照程序关闭登录启动，恢复测试前状态。两轮均以独立便携目录为对照，最后重开便携版仍有 `action` 收藏，查询 `bilingual` 正常 |
+
+以上为用户手测反馈。未收集虚拟机的注册表内容或逐次文件摘要。登录项归属已验证，注销后重新登录的启动行为仍归 C08，跨版本升级另按 C20 验收。
 
 ## P3-6.4 便携升级与恢复
 

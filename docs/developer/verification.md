@@ -226,7 +226,7 @@ cargo test --locked --offline -p glosel-platform --lib desktop::tests::hotkeys_r
 cargo test --locked --offline -p glosel-platform --lib desktop::tests::c08_tray_drop_releases_both_hotkeys_before_restart -- --ignored --exact --nocapture
 ```
 
-便携版不管理登录项。本轮未修改登录项或注销账户。仍需按[安装验收步骤](phase-3-distribution.md#p3-63-当前用户安装原型)在独立测试账户验证登录开关、重新登录和恢复原设置。
+便携版不管理登录项。本轮未修改登录项或注销账户。后续[Windows 10 用户手测](phase-3-distribution.md#c19-登录项归属与便携数据隔离)已验证非便携版登录开关、同名异路径冲突和环境恢复。仍需分别核对开启和关闭后重新登录 Windows 的启动行为。
 
 ## C10　网页翻译
 
