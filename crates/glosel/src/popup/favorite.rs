@@ -1,9 +1,9 @@
-//! 只有用户点击才提交快照。窗口复用时丢弃旧反馈，不取消用户已经确认的写入。
+//! 完整词条只读核对收藏状态。只有用户点击才写入，窗口复用时丢弃旧回复。
 use super::{BodyKind, DisplayMode, Popup};
 use async_channel::{Receiver, Sender, TrySendError};
 use glosel_core::{
     RequestId,
-    dictionary::DictionarySource,
+    dictionary::{DictionarySource, EntryKind},
     vocabulary::{Record, Vocabulary, VocabularyError as Error},
 };
 use gpui::{Context, Div, Global, div, prelude::*};
@@ -14,12 +14,14 @@ use tokio::sync::oneshot;
 mod tests;
 
 enum Change {
+    Check(EntryKind, String),
     Save(Record),
     Remove(i64),
 }
 
 #[derive(Debug, PartialEq, Eq)]
 enum Outcome {
+    Checked(Option<i64>),
     Saved(i64, bool),
     Removed,
 }
@@ -51,21 +53,40 @@ impl Queue {
     }
 }
 
+async fn writable<'a>(
+    connection: &'a mut Option<Vocabulary>,
+    directory: &impl Fn() -> io::Result<PathBuf>,
+) -> Result<&'a Vocabulary, Error> {
+    Ok(match connection {
+        Some(book) => book,
+        None => {
+            connection.insert(Vocabulary::open(directory().map_err(|_| Error::Storage)?).await?)
+        }
+    })
+}
+
 pub(crate) async fn serve(rx: Receiver<Job>, directory: impl Fn() -> io::Result<PathBuf>) {
     let mut connection = None;
     while let Ok(Job(change, reply)) = rx.recv().await {
+        // 与增删共用队列，快速改选回来时，先前提交的收藏已完成。
         let result = async {
-            let book = match &connection {
-                Some(book) => book,
-                None => connection
-                    .insert(Vocabulary::open(directory().map_err(|_| Error::Storage)?).await?),
-            };
             match change {
-                Change::Save(record) => book
+                Change::Check(kind, original) => {
+                    let path = directory().map_err(|_| Error::Storage)?;
+                    Vocabulary::existing_id(path, kind, original)
+                        .await
+                        .map(Outcome::Checked)
+                }
+                Change::Save(record) => writable(&mut connection, &directory)
+                    .await?
                     .save(record)
                     .await
                     .map(|(id, added)| Outcome::Saved(id, added)),
-                Change::Remove(id) => book.remove(id).await.map(|_| Outcome::Removed),
+                Change::Remove(id) => writable(&mut connection, &directory)
+                    .await?
+                    .remove(id)
+                    .await
+                    .map(|_| Outcome::Removed),
             }
         }
         .await;
@@ -82,15 +103,34 @@ pub(crate) async fn serve(rx: Receiver<Job>, directory: impl Fn() -> io::Result<
     }
 }
 
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+enum Membership {
+    #[default]
+    Unknown,
+    Absent,
+    Saved(i64),
+}
+
 #[derive(Default)]
 pub(super) struct State {
-    saved: Option<i64>,
+    membership: Membership,
     pending: Option<RequestId>,
     message: Option<String>,
     failed: bool,
 }
 
 impl State {
+    fn label(&self) -> &'static str {
+        match (self.membership, self.pending.is_some()) {
+            (Membership::Unknown, true) => "核对中…",
+            (Membership::Unknown, false) => "重试核对",
+            (Membership::Absent, false) => "收藏",
+            (Membership::Absent, true) => "收藏中…",
+            (Membership::Saved(_), false) => "取消收藏",
+            (Membership::Saved(_), true) => "移除中…",
+        }
+    }
+
     pub(super) fn feedback(&self, p: crate::theme::Palette) -> Option<Div> {
         let text = self.message.clone()?;
         Some(
@@ -109,22 +149,28 @@ impl State {
         }
         self.pending = None;
         self.failed = result.is_err();
-        self.message = Some(match result {
+        self.message = match result {
+            Ok(Outcome::Checked(number)) => {
+                self.membership = number.map_or(Membership::Absent, Membership::Saved);
+                None
+            }
             Ok(Outcome::Saved(number, added)) => {
-                self.saved = Some(number);
-                if added {
-                    "已加入生词本"
-                } else {
-                    "已收藏，保留原有释义和时间"
-                }
-                .into()
+                self.membership = Membership::Saved(number);
+                Some(
+                    if added {
+                        "已加入生词本"
+                    } else {
+                        "已收藏，保留原有释义和时间"
+                    }
+                    .into(),
+                )
             }
             Ok(Outcome::Removed) => {
-                self.saved = None;
-                "已从生词本移除".into()
+                self.membership = Membership::Absent;
+                Some("已从生词本移除".into())
             }
-            Err(error) => error.to_string(),
-        });
+            Err(error) => Some(error.to_string()),
+        };
         true
     }
 }
@@ -152,9 +198,11 @@ impl Popup {
         {
             return None;
         }
-        let change = match self.favorite.saved {
-            Some(number) => Ok(Change::Remove(number)),
-            None => Record::from_entry(self.entry.as_deref()?, SystemTime::now()).map(Change::Save),
+        let entry = self.entry.as_deref()?;
+        let change = match self.favorite.membership {
+            Membership::Unknown => Ok(Change::Check(entry.kind(), entry.original.clone())),
+            Membership::Saved(number) => Ok(Change::Remove(number)),
+            Membership::Absent => Record::from_entry(entry, SystemTime::now()).map(Change::Save),
         };
         self.revision += 1;
         self.favorite.pending = Some(id);
@@ -168,6 +216,38 @@ impl Popup {
         }
     }
 
+    pub(crate) fn check_favorite(&mut self, cx: &mut Context<Self>) {
+        if self.favorite.membership == Membership::Unknown
+            && let Some(id) = self.favorite_target()
+            && let Some(queue) = cx.try_global::<Queue>().cloned()
+        {
+            self.run_favorite(id, self.revision, &queue, cx);
+        }
+    }
+
+    fn run_favorite(
+        &mut self,
+        id: RequestId,
+        revision: u64,
+        queue: &Queue,
+        cx: &mut Context<Self>,
+    ) {
+        let reply = self.submit_favorite(id, revision, queue);
+        cx.notify();
+        if let Some(reply) = reply {
+            cx.spawn(async move |this, cx| {
+                let result = reply.await.unwrap_or(Err(Error::Stopped));
+                let _ = this.update(cx, |popup, cx| {
+                    if popup.favorite.finish(id, result) {
+                        popup.revision += 1;
+                        cx.notify();
+                    }
+                });
+            })
+            .detach();
+        }
+    }
+
     pub(super) fn favorite_button(
         &self,
         p: crate::theme::Palette,
@@ -177,19 +257,13 @@ impl Popup {
         let queue = cx.try_global::<Queue>()?.clone();
         let revision = self.revision;
         let pending = self.favorite.pending.is_some();
-        let saved = self.favorite.saved.is_some();
-        let label = match (saved, pending) {
-            (false, false) => "收藏",
-            (false, true) => "收藏中…",
-            (true, false) => "取消收藏",
-            (true, true) => "移除中…",
-        };
+        let label = self.favorite.label();
         Some(
             div()
-                .id(if saved {
-                    "remove-favorite"
-                } else {
-                    "save-favorite"
+                .id(match self.favorite.membership {
+                    Membership::Unknown => "check-favorite",
+                    Membership::Absent => "save-favorite",
+                    Membership::Saved(_) => "remove-favorite",
                 })
                 .mr_1()
                 .px_2()
@@ -203,20 +277,7 @@ impl Popup {
                         .cursor_pointer()
                         .hover(move |s| s.bg(p.favorite_hover))
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            let reply = this.submit_favorite(id, revision, &queue);
-                            cx.notify();
-                            if let Some(reply) = reply {
-                                cx.spawn(async move |this, cx| {
-                                    let result = reply.await.unwrap_or(Err(Error::Stopped));
-                                    let _ = this.update(cx, |popup, cx| {
-                                        if popup.favorite.finish(id, result) {
-                                            popup.revision += 1;
-                                            cx.notify();
-                                        }
-                                    });
-                                })
-                                .detach();
-                            }
+                            this.run_favorite(id, revision, &queue, cx);
                         }))
                 })
                 .child(label),

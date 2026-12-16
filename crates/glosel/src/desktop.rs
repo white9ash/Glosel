@@ -726,6 +726,9 @@ fn start_session(
                         if window.update(cx, |view, _, cx| {
                             if view.id != Some(id) { return; }
                             view.apply_service(&service, attempt, update);
+                            if end == Some(Ok(())) {
+                                view.check_favorite(cx);
+                            }
                             if let Some(result) = end && matches!(mode, RunMode::Resident) {
                                 // 来源只含固定标签，结果只含成功或错误类别，不记录选区和译文。
                                 tracing::info!(stage = "result", source = ?view.visible_source(), ?result);

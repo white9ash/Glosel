@@ -32,6 +32,7 @@ const INSERT: &str = "INSERT INTO favorites
     ON CONFLICT(kind, normalized) DO NOTHING";
 const FIND: &str = "SELECT id, original, definition, source, created_at_ms, kind FROM favorites
     WHERE kind=? AND normalized=?";
+const FIND_ID: &str = "SELECT id FROM favorites WHERE kind=? AND normalized=?";
 
 impl From<rusqlite::Error> for Error {
     fn from(error: rusqlite::Error) -> Self {
@@ -51,6 +52,44 @@ fn file_error(error: io::Error) -> Error {
     }
 }
 
+fn connect(path: &Path, flags: OpenFlags) -> Result<Connection, Error> {
+    let db = Connection::open_with_flags(path, flags)?;
+    db.busy_timeout(Duration::from_millis(250))?;
+    db.execute_batch("PRAGMA trusted_schema=OFF;")?;
+    Ok(db)
+}
+
+pub(super) fn existing_id(
+    directory: &Path,
+    kind: EntryKind,
+    original: &str,
+) -> Result<Option<i64>, Error> {
+    let path = directory.join("vocabulary.sqlite");
+    match fs::symlink_metadata(&path) {
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(err) => return Err(file_error(err)),
+        Ok(meta) if !meta.is_file() => return Err(Error::Incompatible),
+        Ok(_) => {}
+    }
+    let mut db = connect(&path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    let tx = db.transaction()?;
+    // 空文件仍可在首次主动收藏时初始化，未知版本不能当成未收藏。
+    match version(&tx)? {
+        0 => return Ok(None),
+        v if v == MIGRATIONS.len() => validate(&tx)?,
+        _ => return Err(Error::Incompatible),
+    }
+    let id = tx
+        .query_row(
+            FIND_ID,
+            params![kind_name(kind), normalize(original)],
+            |row| row.get(0),
+        )
+        .optional()?;
+    tx.commit()?;
+    Ok(id)
+}
+
 pub(super) fn open(directory: &Path) -> Result<Connection, Error> {
     fs::create_dir_all(directory).map_err(file_error)?;
     let path = directory.join("vocabulary.sqlite");
@@ -63,9 +102,7 @@ pub(super) fn open(directory: &Path) -> Result<Connection, Error> {
         }
         Err(err) => return Err(file_error(err)),
     };
-    let mut db = Connection::open_with_flags(path, flags)?;
-    db.busy_timeout(Duration::from_millis(250))?;
-    db.execute_batch("PRAGMA trusted_schema=OFF;")?;
+    let mut db = connect(&path, flags)?;
     migrate(&mut db, MIGRATIONS)?;
     Ok(db)
 }
@@ -162,7 +199,7 @@ pub(super) fn save(db: &mut Connection, record: &Record) -> Result<(i64, bool), 
         tx.last_insert_rowid()
     } else {
         tx.query_row(
-            "SELECT id FROM favorites WHERE kind=? AND normalized=?",
+            FIND_ID,
             params![kind_name(record.kind), normalize(&record.original)],
             |row| row.get(0),
         )?

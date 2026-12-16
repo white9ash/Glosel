@@ -206,6 +206,17 @@ pub struct Vocabulary {
 }
 
 impl Vocabulary {
+    /// 在后台只读核对已有收藏。查词时不创建目录、建库或迁移，也不加载释义。
+    pub async fn existing_id(
+        directory: PathBuf,
+        kind: EntryKind,
+        original: String,
+    ) -> Result<Option<i64>, VocabularyError> {
+        tokio::task::spawn_blocking(move || store::existing_id(&directory, kind, &original))
+            .await
+            .map_err(|_| VocabularyError::Stopped)?
+    }
+
     /// 在指定应用数据目录打开独立的 vocabulary.sqlite，在后台建库或迁移。
     pub async fn open(directory: PathBuf) -> Result<Self, VocabularyError> {
         let (jobs, mut pending) = mpsc::channel::<Job>(16);

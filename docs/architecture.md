@@ -109,6 +109,8 @@ Google 与 AI 复用[内存 LRU](../crates/glosel-engine/src/cache.rs)，每个�
 
 [词库更新](archive/phase-2/phase-2-tasks.md#p2-14-托管词库与-b04-本机验收)校验版本、大小、摘要、结构和试查结果，重开成功后才切换 `active.json`。新查询读取新版本，失败保留旧库。更新不改写生词本。生词本独立迁移，按类型与规范化原文去重，重复时保留首次记录。导入跳过并统计无效记录，数据库写入失败整批回滚。
 
+本机 ECDICT 词条完成后，弹窗在后台按同一去重键只读查询记录编号。核对、收藏和移除按提交顺序处理，快速重查能读到上一次写入。词典正文无需等待核对，弹窗只接收当前请求的回复。
+
 Windows 系统语音使用同一 EXE 的 `--speech-worker` 入口。后台队列串行提交原文、语言和操作，子进程仅初始化本机合成和播放组件，回复固定状态码。原文只通过匿名管道传递。收起弹窗、失败或取消时关闭管道，等待子进程退出，再处理下一条请求。若主进程退出，子进程读到 EOF 后取消当前播放。每个语音子进程由同一线程持有一个 [SpeechSession](../crates/glosel-platform/src/speech.rs)。首次有效请求时初始化 WinRT，跨枚举、合成、缓存重放保留到会话结束，在原线程配对释放。音频缓存随会话释放，清空缓存不反初始化 WinRT。
 
 WinRT 缺少匹配音色时，尝试 [SAPI 桌面英语音色](../crates/glosel-platform/src/speech/sapi.rs)。只读检查本机 Microsoft Hazel、Zira、David 令牌和语言属性，英美按钮不互相替代。复用已锁定的 `windows`，仅在 Windows 增加 `Win32_Media_Speech` 功能。SAPI 按纯文本异步合成到内存，使用 22,050 Hz 单声道 16 位 PCM，封装为 WAV 后复用同一播放器。缓存按 WinRT 或 SAPI、音色、原文、语言、操作分开。未安装对应音色时仍提示缺失。
