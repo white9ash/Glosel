@@ -94,9 +94,13 @@ class WindowsRelease:
     def tag(self) -> str:
         return f"v{self.version}"
 
-    def filename(self, *, portable: bool) -> str:
+    def filename(self, *, portable: bool, preview: bool = False) -> str:
+        """开发预览包独立命名，不能覆盖正式候选文件或安装器。"""
+        require(not preview or (portable and self.prototype), "预览仅适用于未指定发布标签的便携版")
         kind, ext = ("portable", "zip") if portable else ("installer", "exe")
         suffix = "-prototype" if self.prototype else ""
+        if preview:
+            suffix = "-preview"
         return f"Glosel-{self.tag}-windows-x86_64-{kind}{suffix}.{ext}"
 
 

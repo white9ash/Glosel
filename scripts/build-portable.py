@@ -1,4 +1,4 @@
-"""离线构建并验证 Windows x86_64 便携原型。仅使用 Python 3.10+ 标准库。"""
+"""离线构建并验证 Windows x86_64 便携包。仅使用 Python 3.10+ 标准库。"""
 
 import argparse
 import os
@@ -20,7 +20,8 @@ from windows_package import (
 MARKER = "glosel.portable"
 
 
-def package(archive: Path, exe: bytes) -> None:
+def package(archive: Path, exe: bytes, *, preview: bool = False) -> None:
+    """按固定清单创建 ZIP，只有开发预览包附带双击演示入口。"""
     # 声明放在归档根目录，程序自身也嵌入同样的文本，单独替换程序时随版本更新。
     files = {
         "LICENSE.txt": (ROOT / "LICENSE").read_bytes(),
@@ -29,6 +30,11 @@ def package(archive: Path, exe: bytes) -> None:
         "Glosel/" + MARKER: b"",
         "Glosel/README.txt": (ROOT / "docs" / "portable-readme.txt").read_bytes(),
     }
+    if preview:
+        # 只调用同一目录的程序，不依赖工作目录或 PATH，也不转发额外参数。
+        files["Glosel/Demo.cmd"] = (
+            b'@echo off\r\nsetlocal DisableDelayedExpansion\r\n"%~dp0glosel.exe" --demo\r\n'
+        )
     with zipfile.ZipFile(archive, "x") as out:
         for name, data in files.items():
             entry = zipfile.ZipInfo(name, (1980, 1, 1, 0, 0, 0))
@@ -120,17 +126,19 @@ def verify(archive: Path, work: Path, release: WindowsRelease) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--release-tag", help="校验正式发布标签，未指定时生成原型")
+    channel = parser.add_mutually_exclusive_group()
+    channel.add_argument("--release-tag", help="校验正式发布标签，默认生成原型")
+    channel.add_argument("--preview", action="store_true", help="生成含离线演示入口的开发预览包")
     add_upgrade_options(parser)
     args = parser.parse_args()
     require(os.name == "nt", "请在 Windows 上构建与验收")
     previous = previous_binary(args)
     exe, release = build(args.release_tag)
-    name = release.filename(portable=True)
+    name = release.filename(portable=True, preview=args.preview)
     DIST.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="c18-", dir=DIST) as temp:
         archive = Path(temp) / name
-        package(archive, exe)
+        package(archive, exe, preview=args.preview)
         verify(archive, Path(temp), release)
         if previous is not None:
             from verify_portable_upgrade import verify_upgrade

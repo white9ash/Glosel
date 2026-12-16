@@ -2,7 +2,7 @@
 
 [项目首页](../../README.md) · [首次使用](usage.md#首次使用) · [配置与隐私](privacy.md) · [故障排查](troubleshooting.md) · [变更日志](../../CHANGELOG.md)
 
-目前可按[源码步骤](../../README.md#快速开始)试用。以下步骤也适用于手头已有可信测试包的用户。当前 Windows x64 原型未签名，仅做过本机和隔离演练。正式版请认准 [white9ash/Glosel 的 GitHub Releases](https://github.com/white9ash/Glosel/releases)。没有正式版时，请勿把开发版本号当成下载标签。
+手头有 Windows x64 便携预览包时，可以免安装体验弹窗，无需 Rust、Python、词库或 API Key。当前预览包未签名，仅供试用。也可以[从源码运行](../../README.md#快速开始)。正式版以 [GitHub Releases](https://github.com/white9ash/Glosel/releases) 为准。
 
 ## 选择运行方式
 
@@ -17,17 +17,17 @@
 ## 校验与首次启动
 
 1. 取得对应架构的文件和同名 `.sha256` 文件，保留原文件名。先核对来源、版本和发布者列出的摘要。校验值只能帮助发现内容变化，无法证明发布者身份。
-2. 在下载目录打开 PowerShell，换成手中 ZIP 或安装包的实际文件名。以下示例适用于[本机原型](../developer/phase-3-notices.md)的两空格分隔格式。缺文件、摘要或文件名不符时请停止。
+2. 在下载目录打开 PowerShell，换成手中 ZIP 或安装包的实际文件名。缺文件、摘要或文件名不符时请停止。
 
 ```powershell
-$file = Get-Item -LiteralPath '.\Glosel-v0.1.0-windows-x86_64-portable-prototype.zip' -ErrorAction Stop
+$file = Get-Item -LiteralPath '.\Glosel-v0.1.0-windows-x86_64-portable-preview.zip' -ErrorAction Stop
 $expected = (Get-Content -LiteralPath ($file.FullName + '.sha256') -Raw -Encoding ascii -ErrorAction Stop).TrimEnd()
 $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256 -ErrorAction Stop).Hash.ToLowerInvariant()
 if (($hash + '  ' + $file.Name) -cne $expected) { throw '文件校验失败' }
 $hash
 ```
 
-3. **便携版**完整解压到可信、可写的本地空目录，核对空标记后打开程序。请勿直接在 ZIP 中启动。**安装版**运行安装包并确认安装，再从开始菜单打开。遇到系统拦截先停下核对来源。缺少 `VCRUNTIME140.dll` 时按[微软说明](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist)安装或修复 x64 v14 运行库。
+3. **便携版**完整解压到可信、可写的本地空目录，核对空标记。预览包可先双击 `Glosel\Demo.cmd`，看到中英样例后按 **Esc** 退出。再打开 `Glosel\glosel.exe` 进入正常使用。请勿直接在 ZIP 中启动。**安装版**运行安装包并确认安装，再从开始菜单打开。遇到系统拦截先停下核对来源。缺少 `VCRUNTIME140.dll` 时按[微软说明](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist)安装或修复 x64 v14 运行库。
 4. 没有配置时选择「仅本地词典」。包内没有词库，可选择[本机词库包](usage.md#手动检查和更新本地词库)，也可跳过后在设置中安装。安装过程本身不开启登录启动。安装版和无标记源码版的首次引导默认勾选登录启动，临时试用请在保存前关闭。已有配置时先按下节核对权限。
 5. 进入托盘后，用记事本选中 `bilingual`，按 **Alt + Q**。使用[示例词库](usage.md#准备离线词库)应看到「双语的」。没有词库时预期会提示缺库。按 **Esc** 收起。
 

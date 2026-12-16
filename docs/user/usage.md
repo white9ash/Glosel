@@ -56,9 +56,11 @@ cargo run --locked --release -p glosel
 
 安装版升级前请先退出并备份用户数据。升级中断后请用同一目标包重试。最初的 P3-6.3 原型使用旧卸载格式，需要先卸载再安装，详见[安装升级与恢复](../developer/phase-3-distribution.md#p3-64-安装升级与恢复)。
 
-**便携版原型**
+**便携预览包**
 
-在 Windows x86_64 上备好上述构建工具、已缓存的 Cargo 依赖和 Python 3.10+，从仓库根目录运行 `python -I -X utf8 scripts/build-portable.py`。离线检查通过后，`target\dist` 下会生成 `Glosel-v0.1.0-windows-x86_64-portable-prototype.zip` 和对应的 `.zip.sha256`。这是[本机验收原型](../developer/phase-3-distribution.md#p3-62-便携版-zip-原型)，运行它无需 Python。
+已有预览包时，先[核对摘要并解压](installation.md#校验与首次启动)，双击 `Glosel\Demo.cmd` 可离线体验内置样例。它只运行同一目录的 `glosel.exe --demo`。单击「复制」会覆盖系统剪贴板。按 Esc 退出演示。实际查词需另备词库或选择在线服务。
+
+要自己打包，请按[开发预览包](../developer/phase-3-releases.md#开发预览包)准备依赖。仅运行预览包无需 Python 或 Rust。
 
 将 ZIP 完整解压到可信、可写的本地目录，打开 `Glosel\glosel.exe`。包内不含词库，可在首次引导选择本机词库包。升级时先从托盘退出，备份完整便携目录。在同一磁盘的另一个空目录解压新包，核对完整性后只替换主程序，详见[便携升级与恢复](../developer/phase-3-distribution.md#p3-64-便携升级与恢复)。请勿转发使用过的目录。
 

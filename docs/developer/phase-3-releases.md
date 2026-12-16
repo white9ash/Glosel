@@ -19,9 +19,22 @@
 | 正式便携包 | 标签、平台、架构和用途 | `Glosel-v0.1.0-windows-x86_64-portable.zip` |
 | 正式安装包 | 标签、平台、架构和用途 | `Glosel-v0.1.0-windows-x86_64-installer.exe` |
 | 本机原型 | 扩展名前加 `-prototype` | `Glosel-v0.1.0-windows-x86_64-installer-prototype.exe` |
+| 开发预览包 | 仅限便携版，扩展名前加 `-preview` | `Glosel-v0.1.0-windows-x86_64-portable-preview.zip` |
 | 摘要 | 完整文件名后加 `.sha256` | 每行包含小写摘要、两个空格和完整文件名 |
 
 默认生成原型。两个脚本都支持显式传入 `--release-tag vX.Y.Z`，仅当标签与工作区严格相等时生成正式命名的本地文件。参数只负责校验和命名，不创建 Git 标签、不签名、不上传。发布前须另行检查标签指向已验收提交、许可和候选包摘要。当前两种 Windows 打包均只接受纯数字三段式正式版本，每段 0–65535，无前导零。预发布构建可从源码运行，不作为正式更新候选。
+
+## 开发预览包
+
+在 Windows x64 按[本地验证](../../CONTRIBUTING.md#本地验证)准备依赖，从仓库根目录运行以下命令。构建便携包无需 NSIS。
+
+```powershell
+python -I -X utf8 scripts/build-portable.py --preview
+```
+
+脚本在 `target/dist` 写入预览 ZIP 和同名 `.sha256`，会替换此前同名的预览文件。保留这两个文件一起[核验和试用](../user/installation.md#校验与首次启动)。除便携包原有的五个文件外，预览包只增加 `Glosel/Demo.cmd`，用于双击启动程序自身的离线演示。验证时仅在临时目录放入合成词库和配置，不运行图形界面。
+
+`--preview` 与 `--release-tag` 互斥。预览后缀仅用于区分本地包，程序仍显示工作区版本。该命令不签名、不发布、不创建标签。[C24 候选核验](phase-3-candidate.md)仍只接受原有五项清单，预览包不能用于正式发布验收。
 
 ## 元数据与比较
 

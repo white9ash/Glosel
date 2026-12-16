@@ -1,6 +1,7 @@
 """C21、C23 和 C24 离线用例。核对版本、命名、声明和分发内容，不运行安装器。"""
 
 from pathlib import Path
+import runpy
 import struct
 import sys
 from tempfile import TemporaryDirectory
@@ -14,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from windows_package import release_info
 import windows_candidate as candidate
 import windows_notices as notices
+import windows_package
 
 
 def workspace(version: str, core: str | None = None) -> dict:
@@ -28,6 +30,35 @@ def workspace(version: str, core: str | None = None) -> dict:
 
 
 class ReleaseTests(unittest.TestCase):
+    def test_preview_is_distinct_and_portable_only(self):
+        preview = release_info(workspace("0.1.0"), None)
+        self.assertEqual(preview.filename(portable=True, preview=True),
+                         "Glosel-v0.1.0-windows-x86_64-portable-preview.zip")
+        with self.assertRaises(RuntimeError):
+            preview.filename(portable=False, preview=True)
+        with self.assertRaises(RuntimeError):
+            release_info(workspace("0.1.0"), "v0.1.0").filename(portable=True, preview=True)
+
+    def test_only_preview_adds_offline_demo_launcher(self):
+        with TemporaryDirectory() as directory:
+            folder = Path(directory)
+            (folder / "THIRD-PARTY-NOTICES.txt").write_bytes(b"licenses")
+            with patch.object(windows_package, "BUILD", folder):
+                package = runpy.run_path(str(Path(__file__).with_name("build-portable.py")))["package"]
+            normal, preview = folder / "normal.zip", folder / "preview.zip"
+            package(normal, b"program")
+            package(preview, b"program", preview=True)
+            candidate.verify_zip(normal, b"program", b"licenses")
+            with self.assertRaises(RuntimeError):
+                candidate.verify_zip(preview, b"program", b"licenses")
+            with zipfile.ZipFile(normal) as base, zipfile.ZipFile(preview) as demo:
+                self.assertEqual(demo.namelist(), base.namelist() + ["Glosel/Demo.cmd"])
+                for name in base.namelist():
+                    self.assertEqual(demo.read(name), base.read(name))
+                self.assertEqual(demo.read("Glosel/Demo.cmd").splitlines(),
+                                 [b"@echo off", b"setlocal DisableDelayedExpansion",
+                                  b'"%~dp0glosel.exe" --demo'])
+
     def test_names_follow_tag_and_distinguish_prototypes(self):
         data = workspace("1.10.0")
         stable = release_info(data, "v1.10.0")

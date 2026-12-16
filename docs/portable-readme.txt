@@ -1,13 +1,24 @@
-Glosel  ·  Windows x86_64 便携版原型
+Glosel  ·  Windows x64 便携版
 
-本包供本机验证，尚未完成发布验收。请完整解压到可信、可写的本地目录。
+当前构建未签名，尚未完成发布验收。请核对来源和摘要，解压到可写的本地空目录。
 运行 glosel.exe 前确认同级有空文件 glosel.portable。不要从压缩包内直接启动。
 若提示缺少 VCRUNTIME140.dll，请按微软说明安装或修复 x64 Visual C++ v14 运行库。
 https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist
 
-第一次使用
+先试离线演示
 
-  首次引导默认仅查本地词典。可选择已有的本机 ECDICT 包，或先跳过安装。
+  退出正在运行的 Glosel。开发预览包可双击同目录的 Demo.cmd。
+  也可在 glosel.exe 所在目录打开 PowerShell，运行 .\glosel.exe --demo
+  看到「Read at your own pace.」和「按自己的节奏阅读。」后，可拖动标题、
+  滚动正文或选中文字。按 Esc 退出。点击「复制」会覆盖系统剪贴板。
+  演示使用内置文本，不需要词库或 API Key，不会请求在线翻译。
+
+第一次查词
+
+  双击 glosel.exe，首次引导默认仅查本地词典。可选择已有的本机 ECDICT 包。
+  有词库时，在记事本输入 bilingual，选中后按 Alt + Q，示例库会显示「双语的」。
+  跳过安装且未配置在线服务时，无法查词或翻译整句。词库准备方法见
+  https://github.com/white9ash/Glosel/blob/main/docs/user/usage.md
   本包不含词库、个人配置或密钥。选择在线服务前请核对外发权限和费用。
   选中文字后左击「译」或按 Alt + Q，按 Esc 收起。左击托盘图标打开生词本，
   中键打开数据目录，右键进入设置或退出。便携版不管理登录启动项。
