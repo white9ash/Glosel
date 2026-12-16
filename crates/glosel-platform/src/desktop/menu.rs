@@ -5,15 +5,23 @@ use windows_sys::Win32::{
     UI::WindowsAndMessaging::*,
 };
 
-const LABELS: [&str; 5] = ["启用划词图标", "生词本", "设置", "关于 Glosel", "退出"];
+const LABELS: [&str; 6] = [
+    "启用划词图标",
+    "生词本",
+    "设置",
+    "启动 VS Code（读屏优化）",
+    "关于 Glosel",
+    "退出",
+];
 
 fn action(id: i32, enabled: bool) -> Option<Command> {
     match id {
         1 => Some(Command::ToggleIcon(!enabled)),
         2 => Some(Command::Vocabulary),
         3 => Some(Command::Preferences),
-        4 => Some(Command::About),
-        5 => Some(Command::Quit),
+        4 => Some(Command::LaunchVsCode),
+        5 => Some(Command::About),
+        6 => Some(Command::Quit),
         _ => None,
     }
 }
@@ -64,13 +72,21 @@ pub(super) fn show(owner: HWND, enabled: bool) -> Option<Command> {
 fn b19_menu_order_toggle_and_cancel() {
     assert_eq!(
         LABELS,
-        ["启用划词图标", "生词本", "设置", "关于 Glosel", "退出"]
+        [
+            "启用划词图标",
+            "生词本",
+            "设置",
+            "启动 VS Code（读屏优化）",
+            "关于 Glosel",
+            "退出"
+        ]
     );
     assert!(matches!(action(1, false), Some(Command::ToggleIcon(true))));
     assert!(matches!(action(1, true), Some(Command::ToggleIcon(false))));
     assert!(matches!(action(2, true), Some(Command::Vocabulary)));
     assert!(matches!(action(3, true), Some(Command::Preferences)));
-    assert!(matches!(action(4, true), Some(Command::About)));
-    assert!(matches!(action(5, true), Some(Command::Quit)));
+    assert!(matches!(action(4, true), Some(Command::LaunchVsCode)));
+    assert!(matches!(action(5, true), Some(Command::About)));
+    assert!(matches!(action(6, true), Some(Command::Quit)));
     assert!(action(0, true).is_none());
 }

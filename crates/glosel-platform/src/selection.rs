@@ -36,7 +36,7 @@ pub enum SelectionError {
     Empty,
     /// 编辑器未提供可读选区，无法据此判断用户是否已经选中内容。
     #[error(
-        "未读到 VS Code 选区。若已选中文字，可在编辑器设置中将 editor.accessibilitySupport 设为 on 后重试。"
+        "未读到 VS Code 选区。若已有高亮，请保存并退出 VS Code，再从 Glosel 托盘选择「启动 VS Code（读屏优化）」，或将 editor.accessibilitySupport 设为 on。"
     )]
     EditorUnavailable,
     /// 阅读器没有提供范围或跨行边界不可靠。

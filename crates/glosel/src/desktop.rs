@@ -163,6 +163,22 @@ pub fn run() -> Result<()> {
     if args == ["--about"] {
         return notice::run();
     }
+    if args == ["--vscode"] {
+        return Ok(glosel_platform::launch_vscode(None)?);
+    }
+    if let [flag, option, dir, file] = args.as_slice()
+        && flag == "--vscode"
+        && option == "--isolated"
+    {
+        let file = std::path::Path::new(file);
+        let dir = std::path::Path::new(dir);
+        anyhow::ensure!(
+            dir.is_absolute() && file.is_absolute() && file.is_file(),
+            "请提供独立目录和样例文件的绝对路径"
+        );
+        std::fs::create_dir(dir).context("隔离目录必须是尚不存在的新目录")?;
+        return Ok(glosel_platform::launch_vscode(Some((dir, file)))?);
+    }
     if args == ["--measure-dictionary"] {
         anyhow::ensure!(profiling, "词库计时需要 GLOSEL_PERF=1");
         return perf::measure_dictionary();
@@ -479,6 +495,12 @@ fn start_session(
                                 tracing::debug!(target:"glosel_perf",stage="settings");
                                 if preferences::show(&mut preferences,close_tx.clone(),dictionary,cx).await.is_err(){
                                     notice::show(&mut notice,"无法打开设置，请检查配置文件和读取权限。",cx).await;
+                                }
+                                Input::Close
+                            }
+                            Ok(Command::LaunchVsCode)=>{
+                                if cx.background_executor().spawn(async { glosel_platform::launch_vscode(None) }).await.is_err() {
+                                    notice::show(&mut notice,"无法启动 VS Code。请检查稳定版是否装在默认位置，或在编辑器中将 editor.accessibilitySupport 设为 on。",cx).await;
                                 }
                                 Input::Close
                             }

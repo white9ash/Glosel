@@ -187,6 +187,8 @@ pub enum Command {
     Vocabulary,
     /// 打开或激活设置。
     Preferences,
+    /// 主动为本次 VS Code 进程启用读屏优化。
+    LaunchVsCode,
     /// 从当前缺库提示进入设置，不附带选区。
     DictionarySettings(RequestId),
     /// 显示版本信息。

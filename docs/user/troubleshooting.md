@@ -19,7 +19,7 @@
 | --- | --- |
 | 记事本、Chrome 网页 | [普通文本样例](../archive/phase-3/phase-3-baseline.md)可取词。网页正文可用不代表所有自绘控件都能读到选区 |
 | Word | [双击复测](../archive/phase-3/phase-3-word.md)可查词，预览有时较慢。等待图标出现，或试翻译快捷键。连续改选会取消旧查询 |
-| VS Code | 有高亮却读不到时，可试 `editor.accessibilitySupport = on`。这会开启读屏优化，可恢复原设置。[同机对照](../archive/phase-3/phase-3-selection.md)保留受限模式也能成功，无需更改工作区信任 |
+| VS Code | 有高亮却读不到时，保存文件并完全退出编辑器，从 Glosel 托盘选「启动 VS Code（读屏优化）」。默认位置以外的安装可试 `editor.accessibilitySupport = on`。[使用说明](usage.md#vs-code-与-edge-pdf)列出了影响和恢复方法，无需更改工作区信任 |
 | Edge 内置 PDF | 末词或跨行高亮可能与读取内容不一致。遇到「无法确认 PDF 选区」会停止查询。先试单行，或用 Chrome 打开同一文件。核对内容前保持离线 |
 
 [资源观察](../archive/phase-3/phase-3-performance.md)覆盖约 32 分钟的混合操作。关闭设置后空闲内存有时超过 50 MB 优化目标，仍在 55 MB 验收上限内。全天常驻表现仍待验证。

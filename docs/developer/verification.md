@@ -83,10 +83,13 @@ Word 16.0.20326.20468 以 UTF-8 打开[双入口样例](../../fixtures/Glosel-P1
 
 | 环境与选区 | 取词与查库 | 安全拒绝 |
 | --- | --- | --- |
-| VS Code 1.150.0，独立配置、禁用扩展、受限模式，读屏设置保持默认。依次双击[纯文本](../../fixtures/Glosel-P02.txt)两词 | 状态栏各选中 11 个字符。两次均无图标，热键均未读到选区 | 2/2 提示可将 `editor.accessibilitySupport` 设为 `on`，零查库 |
+| VS Code 1.150.0，普通启动、独立配置、禁用扩展、受限模式，读屏设置保持默认。依次双击[纯文本](../../fixtures/Glosel-P02.txt)两词 | 状态栏各选中 11 个字符。两次均无图标，热键均未读到选区 | 2/2 提示可将 `editor.accessibilitySupport` 设为 `on`，零查库 |
+| 同版本全新配置，Glosel 加读屏优化参数启动，仍为默认设置、禁用扩展和受限模式 | 两词均出图标，首词点击、次词 Alt + Q 均进入本地词典，样例词均未收录 | 右箭头取消选区后 Alt + Q 提示未读到，未沿用旧词 |
 | Edge 159.0.4402.55，[单栏](../../fixtures/Glosel-P02.pdf)双击 GloselAlpha | 出现图标。热键从父文档取词，查库一次，样例词未收录 | 无需拒绝 |
 | 单栏双击 GloselBravo、正反向跨行局部拖选、再次正向拖选后按 Ctrl + A | 末词完整高亮。正向跨行缺末尾 o，反向缺开头 G，Ctrl + A 后仍未见末尾 o 高亮。均无图标 | 4/4 热键提示无法确认 PDF 选区，零查库 |
 | [双栏](../../fixtures/Glosel-P02-columns.pdf)左栏正向拖选完整两行、右栏反向拖选部分两行 | 高亮各自在对应栏内，均无图标 | 2/2 热键提示无法确认 PDF 选区，零查库 |
+
+VS Code 对照用 Computer Use 操作。普通启动时首词高亮，逐次核对 11 次均未匹配。执行 `glosel.exe --vscode --isolated <尚不存在的目录绝对路径> <Glosel-P02.txt 绝对路径>`，确认状态栏显示 Screen Reader Optimized。两词分别运行 `selection_probe a --series` 和 `selection_probe b --series`，各 11/11 逐字匹配，均来自 `Focused`，焦点和剪贴板序号稳定。同一次选区的重复读取不等于独立启动。未实际点击托盘菜单，菜单映射由单测覆盖。普通启动仍可能返回空范围。
 
 另用[选区探针](../../crates/glosel-platform/examples/selection_probe.rs)的 `--series` 核对 Edge。单栏首词同一选区连续 11 次匹配，来源均为 `ParentDocument`。单栏末词、单栏按 Ctrl + A 后、双栏左侧两行各在首次读取时返回 `pdf_unavailable` 并退出，均未通过文本匹配。上述探针采样中焦点和剪贴板序号稳定，未测试多格式剪贴板恢复。安全拒绝通过的场景仍计为取词受限。
 

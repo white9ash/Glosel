@@ -115,6 +115,7 @@ A03,整段过滤,filter::tests::whole_selection_only
 A06,禁用复制不取快照,blocked_paths_do_not_even_snapshot
 A07 C05,多格式恢复,restores_every_format_before_returning_text_or_error
 C02,编辑器空选区,desktop::work::permissions::c02_unreadable_editor_selection_never_submits_or_reuses_previous_text
+C02,按进程启动 VS Code 读屏优化,vscode::tests::c02_vscode_uses_installed_executable_and_process_only_accessibility
 C02,PDF 全部矩形,selection::tests::c02_pdf_checks_all_rows_in_either_direction
 C03,预览取消不启动读取,selection::tests::c03_cancelled_preview_never_starts_com_even_when_measured
 C03,Word 选区变化只收起对应弹窗,desktop::listener::tests::c03_word_selection_change_dismisses_only_the_watched_popup_once
