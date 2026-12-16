@@ -1,4 +1,4 @@
-//! 阻塞线程只执行一项工作，下一步必须由界面核对编号、时限和焦点后提交。
+//! 只读预览独立排队。下一步必须由界面核对编号、时限和焦点后提交。
 use super::{Lookup, query};
 use crate::startup::LaunchPlan;
 use async_channel::{Receiver, Sender};
@@ -173,102 +173,130 @@ fn execute<T>(
     Ok(Output::Read(selection))
 }
 
+// Word 旧预览可能仍卡在系统调用里。只允许第一次只读预览走独立线程，
+// 点击复核、手动取词、复制恢复和查库保持串行，不另开词库连接。
+pub(super) fn preview_worker(
+    incoming: Receiver<Job<Foreground>>,
+    results: Sender<Reply<Foreground, Output>>,
+    plan: &LaunchPlan,
+) {
+    serve(
+        incoming,
+        results,
+        || {},
+        |job| {
+            if !matches!(job.work, Work::Preview(_)) {
+                return Err(SelectionError::Denied);
+            }
+            process(job, plan, false, |_, _| {
+                Lookup::Failed(Failure::Unavailable)
+            })
+        },
+    )
+}
+
 pub(super) fn worker(
     incoming: Receiver<Job<Foreground>>,
     results: Sender<Reply<Foreground, Output>>,
-    plan: LaunchPlan,
+    plan: &LaunchPlan,
     check: bool,
     warn_clipboard: impl FnMut(),
 ) {
     let resolve = query::resolver_with_updates(
-        &plan,
+        plan,
         query::local_dictionary,
         super::dictionary_update::installed,
     );
     serve(incoming, results, warn_clipboard, |job| {
-        let start = Instant::now();
-        let target = job.target;
-        let verify = matches!(job.work, Work::Verify);
-        if verify && !target.wait_for_focus(|| job.live()) {
-            tracing::debug!(target:"glosel_perf",stage="verify_focus_lost", focus_wait_us=start.elapsed().as_micros());
-            return Err(SelectionError::Changed);
-        }
-        let focus_wait_us = if verify {
-            start.elapsed().as_micros()
-        } else {
-            0
-        };
-        let identity = if plan.configured() {
-            Some(target.app_path().ok_or(SelectionError::Denied)?)
-        } else {
-            None
-        };
-        let ticket = job.ticket.clone();
-        let triggered = job.triggered;
-        let current = || {
-            ticket.strong_count() != 0
-                && triggered.elapsed() < READ_LIMIT
-                && (!plan.configured() || target.app_path() == identity)
-        };
-        if !job.live() || !target.is_current() {
-            return Err(SelectionError::Changed);
-        }
-        let preview = matches!(job.work, Work::Preview(_) | Work::Verify);
-        let id = job.id;
-        let output = execute(
-            job,
-            &plan,
-            identity.as_deref(),
-            |copy| {
-                if preview {
-                    if tracing::enabled!(target: "glosel_perf", tracing::Level::DEBUG) {
-                        let (result, timing) = target.measure_preview(current);
-                        tracing::debug!(target:"glosel_perf", stage="preview_timing", verify,
+        process(job, plan, check, &resolve)
+    });
+}
+
+fn process(
+    job: &mut Job<Foreground>,
+    plan: &LaunchPlan,
+    check: bool,
+    resolve: impl FnOnce(String, bool) -> Lookup,
+) -> Result<Output, SelectionError> {
+    let start = Instant::now();
+    let target = job.target;
+    let verify = matches!(job.work, Work::Verify);
+    if verify && !target.wait_for_focus(|| job.live()) {
+        tracing::debug!(target:"glosel_perf",stage="verify_focus_lost", focus_wait_us=start.elapsed().as_micros());
+        return Err(SelectionError::Changed);
+    }
+    let focus_wait_us = if verify {
+        start.elapsed().as_micros()
+    } else {
+        0
+    };
+    let identity = if plan.configured() {
+        Some(target.app_path().ok_or(SelectionError::Denied)?)
+    } else {
+        None
+    };
+    let ticket = job.ticket.clone();
+    let triggered = job.triggered;
+    let current = || {
+        ticket.strong_count() != 0
+            && triggered.elapsed() < READ_LIMIT
+            && (!plan.configured() || target.app_path() == identity)
+    };
+    if !job.live() || !target.is_current() {
+        return Err(SelectionError::Changed);
+    }
+    let preview = matches!(job.work, Work::Preview(_) | Work::Verify);
+    let id = job.id;
+    let output = execute(
+        job,
+        plan,
+        identity.as_deref(),
+        |copy| {
+            if preview {
+                if tracing::enabled!(target: "glosel_perf", tracing::Level::DEBUG) {
+                    let (result, timing) = target.measure_preview(current);
+                    tracing::debug!(target:"glosel_perf", stage="preview_timing", verify,
                             since_trigger_us=start.duration_since(triggered).as_micros(),
                             focus_wait_us, ok=result.is_ok(), %timing);
-                        return result;
-                    }
-                    return target.read_preview(current);
+                    return result;
                 }
-                let (text, source) = if check
-                    || tracing::enabled!(target: "glosel_perf", tracing::Level::DEBUG)
-                {
-                    let (result, timing) = target.measure_hotkey(copy, current);
-                    tracing::info!(stage = "timing", queue_us = start.duration_since(triggered).as_micros(), ok = result.is_ok(), %timing);
-                    result
-                } else {
-                    target.read_for_hotkey(copy, current)
-                }?;
-                Ok(SelectionSnapshot {
-                    text,
-                    source,
-                    bounds: Vec::new(),
-                })
-            },
-            |text, local| {
-                let started = Instant::now();
-                let result = resolve(text, local);
-                tracing::debug!(target: "glosel_perf", stage = "resolve", ?id, hit=matches!(result, Lookup::Local(_)), elapsed_us = started.elapsed().as_micros());
+                return target.read_preview(current);
+            }
+            let (text, source) = if check
+                || tracing::enabled!(target: "glosel_perf", tracing::Level::DEBUG)
+            {
+                let (result, timing) = target.measure_hotkey(copy, current);
+                tracing::info!(stage = "timing", queue_us = start.duration_since(triggered).as_micros(), ok = result.is_ok(), %timing);
                 result
-            },
-        )?;
-        if !job.live()
-            || !target.is_current()
-            || (plan.configured() && target.app_path() != identity)
-        {
-            return Err(SelectionError::Changed);
-        }
-        if let Output::Read(selection) = &output {
-            tracing::info!(
-                source = ?selection.source,
-                preview,
-                verify = matches!(job.work, Work::Verify),
-                elapsed_ms = start.elapsed().as_millis(),
-                "取词成功"
-            );
-        }
-        Ok(output)
-    });
+            } else {
+                target.read_for_hotkey(copy, current)
+            }?;
+            Ok(SelectionSnapshot {
+                text,
+                source,
+                bounds: Vec::new(),
+            })
+        },
+        |text, local| {
+            let started = Instant::now();
+            let result = resolve(text, local);
+            tracing::debug!(target: "glosel_perf", stage = "resolve", ?id, hit=matches!(result, Lookup::Local(_)), elapsed_us = started.elapsed().as_micros());
+            result
+        },
+    )?;
+    if !job.live() || !target.is_current() || (plan.configured() && target.app_path() != identity) {
+        return Err(SelectionError::Changed);
+    }
+    if let Output::Read(selection) = &output {
+        tracing::info!(
+            source = ?selection.source,
+            preview,
+            verify = matches!(job.work, Work::Verify),
+            elapsed_ms = start.elapsed().as_millis(),
+            "取词成功"
+        );
+    }
+    Ok(output)
 }
 
 // 原文仅在当前预览存活期间留在内存。
@@ -292,17 +320,24 @@ pub(super) struct Coordinator<T> {
     ticket: Option<Arc<()>>,
     candidate: Option<Candidate<T>>,
     pending_verify: Option<Job<T>>,
+    previews: Sender<Job<T>>,
     jobs: Sender<Job<T>>,
 }
 
 impl<T: Copy + PartialEq> Coordinator<T> {
-    pub fn new(jobs: Sender<Job<T>>) -> Self {
+    #[cfg(test)]
+    fn new(jobs: Sender<Job<T>>) -> Self {
+        Self::with_queues(jobs.clone(), jobs)
+    }
+
+    pub fn with_queues(jobs: Sender<Job<T>>, previews: Sender<Job<T>>) -> Self {
         Self {
             session: Session::default(),
             input: Interaction::default(),
             ticket: None,
             candidate: None,
             pending_verify: None,
+            previews,
             jobs,
         }
     }
@@ -350,8 +385,15 @@ impl<T: Copy + PartialEq> Coordinator<T> {
         if matches!(action, Action::Verify(..)) && hide_icon() {
             tracing::debug!(target:"glosel_perf", stage="verify_wait");
             self.pending_verify = Some(job);
-        } else if self.jobs.force_send(job).is_err() {
-            return self.apply(Input::Close);
+        } else {
+            let queue = if matches!(job.work, Work::Preview(_)) {
+                &self.previews
+            } else {
+                &self.jobs
+            };
+            if queue.force_send(job).is_err() {
+                return self.apply(Input::Close);
+            }
         }
         action
     }
@@ -845,6 +887,87 @@ mod tests {
             },
             guard,
         )
+    }
+
+    #[test]
+    fn c03_hotkey_finishes_before_blocked_preview_returns() {
+        let (preview, pending) = async_channel::bounded(1);
+        let (jobs, incoming) = async_channel::bounded(1);
+        let (results, replies) = async_channel::unbounded();
+        let (started, ready) = std::sync::mpsc::channel();
+        let (resume, blocked) = std::sync::mpsc::channel();
+        let (done, completed) = std::sync::mpsc::channel();
+        let timeout = Duration::from_secs(5);
+        let mut flow = Coordinator::with_queues(jobs.clone(), preview.clone());
+        let out = results.clone();
+        let slow = thread::spawn(move || {
+            serve(
+                pending,
+                out,
+                || panic!(),
+                |job| {
+                    assert!(matches!(job.work, Work::Preview(_)));
+                    assert_eq!(job.target, 1);
+                    started.send(()).unwrap();
+                    blocked.recv_timeout(timeout).unwrap();
+                    assert!(!job.live());
+                    Ok(Output::Read(snapshot("bilingual")))
+                },
+            );
+        });
+        let active = thread::spawn(move || {
+            serve(
+                incoming,
+                results,
+                || panic!(),
+                |job| {
+                    assert_eq!(job.target, 3);
+                    let output = match &job.work {
+                        Work::Hotkey => Output::Read(snapshot("actioned")),
+                        Work::Lookup {
+                            selection,
+                            from_icon: false,
+                            ..
+                        } => {
+                            assert_eq!(selection.text, "actioned");
+                            Output::Result(Lookup::Text(selection.text.clone()), Access::LocalOnly)
+                        }
+                        _ => panic!("主动队列不应执行旧预览"),
+                    };
+                    done.send(()).unwrap();
+                    Ok(output)
+                },
+            );
+        });
+        flow.apply(Input::Release(1, POINT, Instant::now()));
+        ready.recv_timeout(timeout).unwrap();
+        flow.apply(Input::Release(2, POINT, Instant::now()));
+        let Action::Query(id, ..) = flow.apply(Input::Hotkey(3, Instant::now())) else {
+            panic!()
+        };
+        for lookup in [false, true] {
+            completed.recv_timeout(timeout).unwrap();
+            let reply = replies.recv_blocking().unwrap();
+            let delivery = flow.deliver(reply, |target| target == 3);
+            if lookup {
+                assert!(
+                    matches!(delivery, Some(Delivery::Finished(current, _, _, Ok(_))) if current == id)
+                );
+            } else {
+                assert!(
+                    matches!(delivery, Some(Delivery::Querying(current, None)) if current == id)
+                );
+            }
+        }
+        // 直到新查询已经交付，才允许旧调用返回。排队的第二次预览也已作废。
+        preview.close();
+        jobs.close();
+        resume.send(()).unwrap();
+        slow.join().unwrap();
+        active.join().unwrap();
+        assert!(replies.is_empty());
+        assert_eq!(flow.popup_id(), Some(id));
+        assert!(flow.icon_deadline().is_none());
     }
 
     #[test]

@@ -349,8 +349,26 @@ fn start_session(
     let stop = favorites.clone();
     let (jobs, incoming) = async_channel::bounded(1);
     let (results, selections) = async_channel::unbounded();
+    let plan = Arc::new(plan);
+    let (previews, preview_worker) = if switch.is_some() {
+        let (tx, rx) = async_channel::bounded(1);
+        let plan = plan.clone();
+        let results = results.clone();
+        match thread::Builder::new()
+            .name("uia-preview".into())
+            .spawn(move || work::preview_worker(rx, results, &plan))
+        {
+            Ok(handle) => (tx, Some(handle)),
+            Err(error) => {
+                tracing::warn!(%error, "无法启动独立预览线程，沿用串行取词");
+                (jobs.clone(), None)
+            }
+        }
+    } else {
+        (jobs.clone(), None)
+    };
     let worker = thread::Builder::new().name("uia".into()).spawn(move || {
-        work::worker(incoming, results, plan, check, || {
+        work::worker(incoming, results, &plan, check, || {
             if let Some(tray) = notifier.upgrade() {
                 tray.warn_clipboard();
             }
@@ -367,8 +385,12 @@ fn start_session(
         }) {
         Ok(worker) => worker,
         Err(err) => {
+            previews.close();
             jobs.close();
             let _ = worker.join();
+            if let Some(preview) = preview_worker {
+                let _ = preview.join();
+            }
             return Err(err.into());
         }
     };
@@ -415,7 +437,7 @@ fn start_session(
             thread::spawn(move || measure(tx, long));
         }
         cx.spawn(async move |cx| {
-            let mut flow = work::Coordinator::new(jobs.clone());
+            let mut flow = work::Coordinator::with_queues(jobs.clone(), previews.clone());
             let (events, rx) = unbounded_channel::<Event>();
             let mut updates = updates::Updates::new(rx);
             let (measure_tx, measurements) = async_channel::bounded::<Measurement>(1);
@@ -748,6 +770,7 @@ fn start_session(
             }
             if measuring { tracing::info!(created, "弹窗创建次数"); }
             tracing::info!(completed = count, "退出原型");
+            previews.close();
             jobs.close();
             drop(tray);
             cx.update(|cx| cx.quit());
@@ -758,6 +781,9 @@ fn start_session(
         let _ = network.join();
         // 复制发出后即使退出也应给工作线程机会完成条件恢复。
         let _ = worker.join();
+        if let Some(preview) = preview_worker {
+            let _ = preview.join();
+        }
     })
 }
 

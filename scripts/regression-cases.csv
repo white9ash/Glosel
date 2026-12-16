@@ -118,6 +118,7 @@ C02,编辑器空选区,desktop::work::permissions::c02_unreadable_editor_selecti
 C02,PDF 全部矩形,selection::tests::c02_pdf_checks_all_rows_in_either_direction
 C03,预览取消不启动读取,selection::tests::c03_cancelled_preview_never_starts_com_even_when_measured
 C03,Word 选区变化只收起对应弹窗,desktop::listener::tests::c03_word_selection_change_dismisses_only_the_watched_popup_once
+C03,热键不等待阻塞预览,desktop::work::tests::c03_hotkey_finishes_before_blocked_preview_returns
 A05 C03,阻塞后改选,desktop::work::tests::c03_reselection_discards_blocked_preview_and_verification_before_hotkey
 A04 C04,图标排除和拒绝,desktop::work::permissions::c04_icon_exclusion_and_application_denial_gate_reads_independently
 A04 C04,空白与受保护选区,desktop::work::permissions::c04_blank_or_protected_selection_never_queues_lookup_on_either_entry
