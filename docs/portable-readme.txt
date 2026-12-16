@@ -22,7 +22,7 @@ https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist
   无库时跳过安装将无法离线查词。可在缺库提示中点「安装词库」补装。详见
   https://github.com/white9ash/Glosel/blob/main/docs/user/usage.md
   本包不含词库、个人配置或密钥。选择在线服务前请核对外发权限和费用。
-  选中文字后左击「T」或按 Alt + Q，按 Esc 收起。左击托盘图标打开生词本，
+  选中文字后左击划词图标或按 Alt + Q，按 Esc 收起。左击托盘图标打开生词本，
   中键打开数据目录，右键进入设置或退出。便携版不管理登录启动项。
 
 保存与移动

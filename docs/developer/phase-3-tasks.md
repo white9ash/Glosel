@@ -46,7 +46,7 @@ Get-FileHash .\target\release\glosel.exe -Algorithm SHA256
 ```
 
 1. 在隔离测试账户准备[离线配置和本机词库](../archive/phase-2/phase-2-acceptance.md#接手与复现)，关闭模拟复制和联网，执行 `--check-config`、`--check-dictionary`。首次引导另用空目录测试。缺少词库时可先验证选区，命中项留待补测。
-2. 无参启动。在记事本、Chrome 和 Word 打开[双入口样例](../../fixtures/Glosel-P13.txt)，双击 `bilingual`，停留后左击「T」。再选 `actioned`，分别左击和按 Alt + Q，最后按 Esc。核对首词「双语的」、次词原形 `action`、原应用焦点和关闭后状态。
+2. 无参启动。在记事本、Chrome 和 Word 打开[双入口样例](../../fixtures/Glosel-P13.txt)，双击 `bilingual`，停留后左击划词图标。再选 `actioned`，分别左击和按 Alt + Q，最后按 Esc。核对首词「双语的」、次词原形 `action`、原应用焦点和关闭后状态。
 3. 在 VS Code 受限模式与 Edge [单栏 PDF](../../fixtures/Glosel-P02.pdf)复测 `GloselAlpha` 和 `GloselBravo`，使用[纯文本](../../fixtures/Glosel-P02.txt)对照。分开记录取词与查库结果，保留失败次数。再按 C02 扩展边界。
 4. 每个应用、入口和样例记录尝试次数、可信取词次数、提交次数、正确结果次数、未提交原因、焦点变化和耗时。仅记录样例编号或公开词条。修复后用相同操作复测。
 

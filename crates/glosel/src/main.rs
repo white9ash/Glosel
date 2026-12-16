@@ -1,6 +1,8 @@
 #[cfg(windows)]
 mod desktop;
 #[cfg(windows)]
+mod logo;
+#[cfg(windows)]
 mod popup;
 #[cfg(all(windows, test))]
 mod sandbox;

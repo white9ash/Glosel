@@ -557,11 +557,7 @@ impl Popup {
                             .justify_center()
                             .rounded(px(5.))
                             .bg(p.mark)
-                            .text_color(p.on_mark)
-                            .text_size(px(12.))
-                            .line_height(px(16.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child("译"),
+                            .child(crate::logo::mark(p.on_mark, false)),
                     )
                     .child(
                         self.visible_source()
