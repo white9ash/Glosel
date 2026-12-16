@@ -19,6 +19,8 @@
 | MVP | [Phase 1 移交](phase-1-acceptance.md) · [应用矩阵](phase-1-tasks.md#p1-72-跨应用桌面验收矩阵) · [查询与空闲资源](phase-1-performance.md) |
 | 技术原型 | [Phase 0 总体验收](phase-0-acceptance.md) · [原型记录](phase-0.md) |
 
+候选包按 [P3-8.3 构建与核验步骤](phase-3-candidate.md)单独检查。GitHub Actions 仅保留校验报告。
+
 ## P3-8.2 用户指南核对
 
 2026-12-16 · 基线 `1253b3c` · [C23](phase-3-tasks.md#验收矩阵) 部分通过。沿用 [P3-8.1 原型及摘要](phase-3-notices.md#本机验收)，本轮只更新仓库文档，未重新打包。

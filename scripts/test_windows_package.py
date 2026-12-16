@@ -1,13 +1,18 @@
-"""C21 和 C23 离线用例。核对版本、命名和声明，不运行安装器。"""
+"""C21、C23 和 C24 离线用例。核对版本、命名、声明和分发内容，不运行安装器。"""
 
 from pathlib import Path
+import struct
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
+import zipfile
+import zlib
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from windows_package import release_info
+import windows_candidate as candidate
 import windows_notices as notices
 
 
@@ -107,6 +112,67 @@ class NoticeTests(unittest.TestCase):
             texts = notices.Texts()
             self.assertEqual(notices.rust_notices(folder, texts).count("[1]"), 2)
             self.assertEqual(texts.render(), "[1]\nA & B <C>")
+
+
+class CandidateTests(unittest.TestCase):
+    def test_final_zip_rejects_extra_files_and_replacements(self):
+        files = {
+            "Glosel/glosel.exe": b"program",
+            "Glosel/glosel.portable": b"",
+            "Glosel/README.txt": (candidate.ROOT / "docs/portable-readme.txt").read_bytes(),
+            "LICENSE.txt": (candidate.ROOT / "LICENSE").read_bytes(),
+            "THIRD-PARTY-NOTICES.txt": b"licenses",
+        }
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "sample.zip"
+            for change in ({}, {"Glosel/GloselData/config.toml": b"test"},
+                           {"Glosel/glosel.exe": b"other"}, {"THIRD-PARTY-NOTICES.txt": b""}):
+                with zipfile.ZipFile(path, "w") as out:
+                    for name, data in (files | change).items():
+                        out.writestr(name, data)
+                if change:
+                    with self.assertRaises(RuntimeError):
+                        candidate.verify_zip(path, b"program", b"licenses")
+                else:
+                    names, program = candidate.verify_zip(path, b"program", b"licenses")
+                    self.assertEqual(set(names), set(files))
+                    self.assertEqual(program, b"program")
+
+    def test_setup_requires_identical_program_and_known_components(self):
+        # 用合成块验证解包逻辑。固定工具链和实际插件在完整候选构建中核验。
+        def stream(header, entries, uninstall=False):
+            compressed = zlib.compress(header)[2:-4]
+            body = struct.pack("<I", len(compressed) | 0x80000000) + compressed
+            for entry in entries:
+                body += struct.pack("<I", len(entry)) + entry
+            return struct.pack("<I16sII", int(uninstall), candidate.SIGNATURE,
+                               len(header), len(body) + 32) + body + bytes(4)
+
+        def installer(extra=None, prefix=""):
+            header = (prefix + "1.0.0/" + candidate.digest(b"app")).encode("utf-16le")
+            remove = stream(b"uninstall", [b"dll"], True)
+            data = stream(header, [b"dll", b"app", b"icon", remove] + (extra or []))
+            return b"MZ" + bytes(510) + data[:-4] + struct.pack("<I", zlib.crc32(data[:-4]))
+
+        with patch.object(candidate, "SYSTEM_SHA256", candidate.digest(b"dll")), \
+                patch.object(candidate, "ICON_SHA256", candidate.digest(b"icon")):
+            good = installer()
+            candidate.verify_setup(good, b"app", "1.0.0")
+            for bad in (good[:-1], good + b"extra", installer([b"other"]),
+                        installer(prefix="Glosel_C19_")):
+                with self.assertRaises(RuntimeError):
+                    candidate.verify_setup(bad, b"app", "1.0.0")
+            with self.assertRaises(RuntimeError):
+                candidate.verify_setup(good, b"other", "1.0.0")
+            with self.assertRaises(RuntimeError):
+                candidate.verify_setup(good, b"app", "1.0.1")
+
+    def test_size_deviation_is_in_bytes(self):
+        self.assertEqual(candidate.LIMIT, 30_000_000)
+        with patch.object(candidate, "LIMIT", 3):
+            for size, over in ((2, 0), (3, 0), (4, 1)):
+                item = candidate.measure("test", bytes(size))
+                self.assertEqual((item["bytes"], item["over_target_bytes"]), (size, over))
 
 
 if __name__ == "__main__":
