@@ -19,6 +19,20 @@
 | MVP | [Phase 1 移交](phase-1-acceptance.md) · [应用矩阵](phase-1-tasks.md#p1-72-跨应用桌面验收矩阵) · [查询与空闲资源](phase-1-performance.md) |
 | 技术原型 | [Phase 0 总体验收](phase-0-acceptance.md) · [原型记录](phase-0.md) |
 
+## P3-8.2 用户指南核对
+
+2026-12-16 · 基线 `1253b3c` · [C23](phase-3-tasks.md#验收矩阵) 部分通过。沿用 [P3-8.1 原型及摘要](phase-3-notices.md#本机验收)，本轮只更新仓库文档，未重新打包。
+
+| 核对项 | 证据与范围 |
+| --- | --- |
+| [首页](../README.md)、[手册](usage.md)和[变更日志](../CHANGELOG.md) | 核对开发版本 0.1.0、[分发目录](phase-3-distribution.md)、[手动更新](phase-3-releases.md)、随包声明和不随包提供的词库、音色、模型及凭据。变更条目归入未发布 |
+| [安装与恢复](installation.md) | 在 `target/dist` 分别用指南的 PowerShell 示例核对 ZIP 和安装包，两份均与校验文件及归档一致。内存中换成错误摘要时停止。未运行安装器 |
+| [配置与隐私](privacy.md) | 在临时目录解压已核对的 ZIP，隔离 `APPDATA`。无配置时检查失败。最小 TOML 在便携及无标记程序副本均显示离线、未授权转交、复制外发规则为零，`portable` 分别为真和假。按[数据源清单](source-acceptance.md#p3-31-来源与交付清单)核对各操作的外发和费用说明 |
+| 便携恢复 | 用[打包测试](../scripts/build-portable.py)的合成词库和单条 CSV，安装词库、导入收藏并导出 JSON。备份后把测试配置版本改为 99，检查拒绝且原件未改。在另一目录恢复整份备份后，配置和查库通过，收藏仍为 1 条，两次 JSON 逐字节一致 |
+| [应用与服务排查](troubleshooting.md) | 对照[桌面矩阵](phase-3-compatibility.md)、[本机与真实服务记录](phase-3-services.md)及[回环测试](phase-2-ai-acceptance.md)。分别标明 Google 网页限流、Cloud 和兼容服务真实账户待验、用户实听范围。本轮未操作桌面、访问公网或使用个人凭据 |
+
+**离线回归**　格式、Clippy、335 项工作区测试、145 组代表用例及 8 项 Python 打包测试通过。30 项专项默认跳过。P3-6.5 和 P3-7.3 未完成的干净账户、双模式切换、真实升级和新版跳转保留原判定。发布前仍需对照最终包、许可和实际开放服务复核 C23。
+
 ## 原型与专项记录
 
 以下结果对应各报告记录的历史构建。真实服务、桌面操作或系统剪贴板测试按各专项说明单独运行。
