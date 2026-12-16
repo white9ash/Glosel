@@ -9,11 +9,9 @@ publish.workspace = true
 # 供应用层离线联测使用。普通构建不包含回环入口。
 loopback-tests = []
 
-[[example]]
-name = "dictionary_probe"
-test = true
-
 [dependencies]
+# 本机 ECDICT 建库复用生词本已用的跨平台 CSV 解析器。
+csv = "1.4"
 thiserror.workspace = true
 # 本地与回环词库安装共用摘要校验，复用原建库工具锁定的跨平台实现。
 sha2 = "0.11"
@@ -28,5 +26,4 @@ rusqlite = { version = "0.44", features = ["bundled"] }
 
 [dev-dependencies]
 anyhow = "1"
-csv = "1.4"
 tokio = { workspace = true, features = ["test-util", "net", "io-util"] }

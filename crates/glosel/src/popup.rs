@@ -125,6 +125,9 @@ impl Measurement {
     }
 }
 
+pub(super) struct SettingsLink(pub async_channel::Sender<glosel_platform::Command>);
+impl Global for SettingsLink {}
+
 #[derive(Default)]
 pub struct Popup {
     pub(super) id: Option<RequestId>,
@@ -146,6 +149,7 @@ pub struct Popup {
     anchor: Option<usize>,
     selection: Range<usize>,
     copied: bool,
+    missing_dictionary: bool,
     mode: DisplayMode,
     source: Source,
 }
@@ -246,7 +250,9 @@ impl Popup {
         let source = match error {
             Failure::ClipboardRestore => Source::Clipboard,
             Failure::CopyLocalOnly => Source::LocalOnly,
-            Failure::DictionaryMiss | Failure::DictionaryUnavailable => Source::Dictionary,
+            Failure::DictionaryMissing
+            | Failure::DictionaryMiss
+            | Failure::DictionaryUnavailable => Source::Dictionary,
             Failure::Timeout if self.mode == DisplayMode::Reading => Source::Selection,
             _ => self.source,
         };
@@ -255,6 +261,7 @@ impl Popup {
             message.push_str("。到期后请重新查询，期间仍可查本地词条和缓存。");
         }
         self.begin(source);
+        self.missing_dictionary = error == Failure::DictionaryMissing;
         self.mode = DisplayMode::Failure(message);
     }
 
@@ -480,6 +487,36 @@ impl Render for Popup {
                 header.child(div().text_xs().text_color(p.accent).child("翻译中…"))
             })
             .children(self.favorite_button(p, cx))
+            .when(
+                self.missing_dictionary && cx.has_global::<SettingsLink>(),
+                |header| {
+                    header.child(
+                        div()
+                            .id("dictionary-settings")
+                            .px_2()
+                            .py_1()
+                            .rounded_md()
+                            .bg(p.tint)
+                            .text_sm()
+                            .text_color(p.accent)
+                            .cursor_pointer()
+                            .hover(move |s| s.bg(p.hover))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                if let Some(id) = id
+                                    && this.id == Some(id)
+                                    && this.revision == revision
+                                    && this.missing_dictionary
+                                {
+                                    let _ = cx
+                                        .global::<SettingsLink>()
+                                        .0
+                                        .try_send(glosel_platform::Command::DictionarySettings(id));
+                                }
+                            }))
+                            .child("安装词库"),
+                    )
+                },
+            )
             .when(self.can_copy(), |header| {
                 header.child(
                     div()

@@ -187,6 +187,8 @@ pub enum Command {
     Vocabulary,
     /// 打开或激活设置。
     Preferences,
+    /// 从当前缺库提示进入设置，不附带选区。
+    DictionarySettings(RequestId),
     /// 显示版本信息。
     About,
     /// 请求将图标开关保存到磁盘。

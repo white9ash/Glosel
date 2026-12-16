@@ -388,6 +388,7 @@ fn local_errors_replace_the_body_and_show_the_relevant_source() {
             (Failure::CopyLocalOnly, "仅本地查询"),
             (Failure::ClipboardRestore, "剪贴板"),
             (Failure::DictionaryMiss, "ECDICT · 本地词典"),
+            (Failure::DictionaryMissing, "ECDICT · 本地词典"),
             (Failure::DictionaryUnavailable, "ECDICT · 本地词典"),
         ] {
             let mut popup = Popup::default();
@@ -398,8 +399,14 @@ fn local_errors_replace_the_body_and_show_the_relevant_source() {
             assert_eq!(popup.body(), error.to_string());
             assert!(popup.text.is_empty());
             assert_eq!(popup.source.label(), label);
+            assert_eq!(
+                popup.missing_dictionary,
+                error == Failure::DictionaryMissing
+            );
             assert!(!popup.google_badge());
             assert_blocked(&popup);
+            popup.reset(None, Source::Echo);
+            assert!(!popup.missing_dictionary);
         }
     }
 }

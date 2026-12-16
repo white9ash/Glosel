@@ -96,8 +96,10 @@ Google 与 AI 复用[内存 LRU](../crates/glosel-engine/src/cache.rs)，每个�
 | 用户设置 | `DataProfile` 按 EXE 旁的空文件 `glosel.portable` 选择同级 `GloselData`，无标记的安装版使用 `%APPDATA%\Glosel`。进程内固定[数据目录](developer/phase-3-distribution.md)，沿用各自的 `config.toml` 和 `version = 1` |
 | API Key | Windows 凭据管理器，通过平台接口访问。配置只提供定位凭据所需的服务信息。导出与未来便携包均不携带密钥 |
 | 生词本 | `glosel-core` 复用词典的 bundled rusqlite，独立线程通过有界队列串行操作 `vocabulary.sqlite`。按需迁移，类型与规范化原文联合唯一，读写不依赖词库。见[数据约定](developer/vocabulary.md) |
-| ECDICT | 独立精简 SQLite 文件。引导和设置可安装本机包，命令行还支持回环源。当前数据目录的 `dictionaries` 托管库优先于 EXE 旁手动库，未接入公共下载 |
+| ECDICT | 独立精简 SQLite 文件。引导和设置支持本机 CSV 建库和本机包安装，命令行还支持回环源。当前数据目录的 `dictionaries` 托管库优先于 EXE 旁手动库，未接入公共下载 |
 | 翻译与音频 | 有容量上限的内存 LRU 缓存，退出清空，不建立翻译历史 |
+
+首次引导在后台检查已有词库，区分缺库和校验失败。用户主动打开 ECDICT 页面时，系统浏览器访问固定版本链接。[CSV 建库](../crates/glosel-engine/src/dictionary/import.rs)复用工作区已有的跨平台 `csv` 库，在后台核对原始文件大小和 SHA-256，生成临时 SQLite，检查完整性和词条数。仅在没有托管清单时创建版本 1，与包安装共用写锁和激活流程。
 
 [词库更新](archive/phase-2/phase-2-tasks.md#p2-14-托管词库与-b04-本机验收)校验版本、大小、摘要、结构和试查结果，重开成功后才切换 `active.json`。新查询读取新版本，失败保留旧库。更新不改写生词本。生词本独立迁移，按类型与规范化原文去重，重复时保留首次记录。导入跳过并统计无效记录，数据库写入失败整批回滚。
 

@@ -20,6 +20,7 @@ $manual = @(
     'speech_worker::tests::b09_stop_local_model_does_not_restart_with_system'
     'desktop::popup_check::copy_loopback_result_on_desktop'
     'dictionary::tests::verify_local_p03_dictionary'
+    'desktop::welcome::tests::c07_local_csv_first_word_and_restart'
     'speech::tests::b08_windows_session_recovers_and_reuses_complete_audio'
     'speech::tests::b08_desktop_english_synthesis_and_cancellation'
     'speech::piper::tests::b08_local_piper_returns_pcm_and_cancels'

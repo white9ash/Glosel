@@ -1,7 +1,13 @@
 //! 只向临时目录写入，注册和凭据检查均由替身计数。
-use super::{Choices, Provider, RunMode, Settings, needed};
-use crate::{desktop::dictionary_update, sandbox::Sandbox};
-use glosel_core::config::{Adapter, Trigger};
+use super::{Availability, Choices, Format, Provider, RunMode, Settings, needed};
+use crate::{
+    desktop::{dictionary_update, query},
+    sandbox::Sandbox,
+};
+use glosel_core::{
+    Failure,
+    config::{Adapter, Trigger},
+};
 use glosel_engine::package::Release;
 use std::{fs, io};
 
@@ -10,7 +16,7 @@ fn c18_portable_setup_never_registers_and_restart_preserves_settings() {
     let dir = Sandbox::new();
     let store = Settings::isolated_portable(dir.path());
     let done = Choices::default()
-        .finish(&store, || panic!(), |_| panic!(), || panic!())
+        .finish(&store, || panic!(), |_, _| panic!(), || panic!())
         .unwrap();
     assert!(!done.registration_failed);
     let restart = Settings::isolated_portable(dir.path());
@@ -35,7 +41,7 @@ fn b17_to_b20_install_upgrade_edit_and_restart_keep_access_boundaries() {
                 .finish(
                     &settings,
                     || panic!(),
-                    |_| panic!(),
+                    |_, _| panic!(),
                     || {
                         registrations += 1;
                         Err(io::ErrorKind::PermissionDenied.into())
@@ -120,7 +126,7 @@ fn b17_first_run_skip_and_restart_without_registration() {
                     calls += 1;
                     Ok(())
                 },
-                |_| panic!(),
+                |_, _| panic!(),
                 || panic!(),
             )
             .unwrap();
@@ -141,7 +147,7 @@ fn c07_skip_after_failed_install_keeps_offline_choices_on_restart() {
     let dir = Sandbox::new();
     let store = Settings::isolated(dir.path());
     let mut choices = Choices {
-        package: Some(dir.path().join("公开词库 Sample")),
+        package: Some((Format::Package, dir.path().join("公开词库 Sample"))),
         autostart: false,
         ..Choices::default()
     };
@@ -149,7 +155,7 @@ fn c07_skip_after_failed_install_keeps_offline_choices_on_restart() {
         .finish(
             &store,
             || panic!(),
-            |_| anyhow::bail!("清单无效"),
+            |_, _| anyhow::bail!("清单无效"),
             || panic!(),
         )
         .err()
@@ -158,7 +164,7 @@ fn c07_skip_after_failed_install_keeps_offline_choices_on_restart() {
     assert!(store.source().unwrap().is_none());
     choices.package = None;
     let done = choices
-        .finish(&store, || panic!(), |_| panic!(), || panic!())
+        .finish(&store, || panic!(), |_, _| panic!(), || panic!())
         .unwrap();
     assert!(!done.registration_failed);
     let config = Settings::isolated(dir.path()).load().unwrap().unwrap();
@@ -204,7 +210,7 @@ copy="vscode"
     assert!(!access.allow_copy_upload);
     for text in [original, "version=1\ninvalid='PRIVATE'"] {
         fs::write(&path, text).unwrap();
-        let result = Choices::default().finish(&store, || panic!(), |_| panic!(), || panic!());
+        let result = Choices::default().finish(&store, || panic!(), |_, _| panic!(), || panic!());
         assert!(result.is_err());
         assert_eq!(fs::read_to_string(&path).unwrap(), text);
     }
@@ -229,7 +235,7 @@ fn b17_install_local_package_and_handle_registration_failure() {
     fs::write(source.path().join("manifest.json"), release.encode()).unwrap();
     let store = Settings::isolated(dir.path());
     let choices = Choices {
-        package: Some(source.path().to_owned()),
+        package: Some((Format::Package, source.path().to_owned())),
         ..Choices::default()
     };
     let destination = dir.path().join("dictionaries");
@@ -238,16 +244,7 @@ fn b17_install_local_package_and_handle_registration_failure() {
         .finish(
             &store,
             || panic!(),
-            |location| {
-                tokio::runtime::Builder::new_current_thread()
-                    .enable_all()
-                    .build()?
-                    .block_on(dictionary_update::run_at(
-                        location,
-                        false,
-                        destination.clone(),
-                    ))
-            },
+            |format, path| format.install_in(path, destination.clone()),
             || {
                 assert!(store.load().unwrap().is_some());
                 Err(io::ErrorKind::PermissionDenied.into())
@@ -261,6 +258,106 @@ fn b17_install_local_package_and_handle_registration_failure() {
         .unwrap();
     assert!(destination.join("active.json").exists());
     assert!(!needed(&RunMode::Resident, store.load().unwrap().as_ref()));
+    check_first_word(&dir);
+}
+
+fn check_first_word(dir: &Sandbox) {
+    let loaded = Settings::isolated(dir.path()).load().unwrap();
+    assert!(!needed(&RunMode::Resident, loaded.as_ref()));
+    let plan = RunMode::Resident.plan(loaded).unwrap();
+    assert_eq!(plan.service, Some(Provider::Offline));
+    assert!(plan.ordered_config().is_none());
+    let resolve = query::resolver_with_updates(
+        &plan,
+        || panic!(),
+        || dictionary_update::active_database(&dir.path().join("dictionaries")),
+    );
+    let query::Lookup::Local(entry) = resolve("bilingual".into(), true) else {
+        panic!("重启后未命中首次查词样例");
+    };
+    assert!(entry.senses.iter().any(|s| s.meaning.contains("双语的")));
+}
+
+#[test]
+fn c07_guidance_distinguishes_missing_broken_and_installed() {
+    let missing = Availability::detect(query::validate_samples(&Ok(None)));
+    assert!(missing == Availability::Missing);
+    assert!(missing.hint(Provider::Offline).contains("暂时无法查词"));
+    assert!(missing.hint(Provider::GoogleWeb).contains("发送原文"));
+    assert!(missing.hint(Provider::GoogleCloud).contains("发送原文"));
+    let broken = Availability::detect(query::validate_samples(&Err(
+        Failure::DictionaryUnavailable,
+    )));
+    assert!(broken == Availability::Broken);
+    assert!(Availability::detect(Ok(())) == Availability::Ready);
+}
+
+#[test]
+fn c07_invalid_csv_keeps_setup_retryable_and_existing_database_intact() {
+    let dir = Sandbox::new();
+    let store = Settings::isolated(dir.path());
+    let destination = dir.path().join("dictionaries");
+    let source = Sandbox::new();
+    let csv = source.path().join("ecdict.csv");
+    fs::write(&csv, b"invalid").unwrap();
+    let choices = Choices {
+        package: Some((Format::Csv, csv.clone())),
+        ..Default::default()
+    };
+    let error = choices
+        .finish(
+            &store,
+            || panic!(),
+            |format, path| format.install_in(path, destination.clone()),
+            || panic!(),
+        )
+        .err()
+        .unwrap();
+    assert!(error.to_string().contains("CSV"));
+    assert!(store.load().unwrap().is_none());
+    assert!(
+        dictionary_update::active_database(&destination)
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        fs::read_dir(&destination)
+            .unwrap()
+            .all(|item| item.unwrap().file_name() == "install.lock")
+    );
+    let release = dictionary_update::tests::package(source.path(), 2);
+    Format::Package
+        .install_in(source.path(), destination.clone())
+        .unwrap();
+    assert!(Format::Csv.install_in(&csv, destination.clone()).is_err());
+    release
+        .verify(&destination.join(release.filename()))
+        .unwrap();
+    assert!(Release::read(&destination.join("active.json")).unwrap() == release);
+}
+
+#[test]
+#[ignore = "需要本机 target/p03/ecdict.csv，仅在隔离临时目录建库"]
+fn c07_local_csv_first_word_and_restart() {
+    let dir = Sandbox::new();
+    let store = Settings::isolated(dir.path());
+    let csv = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/p03/ecdict.csv");
+    let choices = Choices {
+        package: Some((Format::Csv, csv)),
+        autostart: false,
+        ..Default::default()
+    };
+    assert!(needed(&RunMode::Resident, store.load().unwrap().as_ref()));
+    let done = choices
+        .finish(
+            &store,
+            || panic!(),
+            |format, path| format.install_in(path, dir.path().join("dictionaries")),
+            || panic!(),
+        )
+        .unwrap();
+    assert_eq!(done.config.provider(), Provider::Offline);
+    check_first_word(&dir);
 }
 
 #[test]
@@ -269,7 +366,7 @@ fn b17_failed_setup_does_not_register_or_overwrite_concurrent_configuration() {
     let store = Settings::isolated(dir.path());
     let choices = Choices {
         provider: Provider::GoogleCloud,
-        package: Some(dir.path().to_owned()),
+        package: Some((Format::Package, dir.path().to_owned())),
         ..Choices::default()
     };
     assert!(
@@ -277,7 +374,7 @@ fn b17_failed_setup_does_not_register_or_overwrite_concurrent_configuration() {
             .finish(
                 &store,
                 || anyhow::bail!("缺少凭据"),
-                |_| panic!(),
+                |_, _| panic!(),
                 || panic!()
             )
             .is_err()
@@ -287,7 +384,7 @@ fn b17_failed_setup_does_not_register_or_overwrite_concurrent_configuration() {
             .finish(
                 &store,
                 || Ok(()),
-                |_| anyhow::bail!("词库无效"),
+                |_, _| anyhow::bail!("词库无效"),
                 || panic!()
             )
             .is_err()
@@ -298,7 +395,7 @@ fn b17_failed_setup_does_not_register_or_overwrite_concurrent_configuration() {
             .finish(
                 &store,
                 || Ok(()),
-                |_| {
+                |_, _| {
                     store.initialize()?;
                     Ok(())
                 },

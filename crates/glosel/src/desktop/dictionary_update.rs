@@ -1,4 +1,4 @@
-//! 独立命令行更新。版本文件只写一次，最后原子切换小清单，旧查询可继续使用原连接。
+//! 本机建库与词库更新。版本文件只写一次，最后原子切换小清单，旧查询可继续使用原连接。
 use super::query;
 use anyhow::{Context, Result, ensure};
 use glosel_engine::{
@@ -13,6 +13,56 @@ use std::{
 };
 
 const ACTIVE: &str = "active.json";
+
+pub(super) const ECDICT_PAGE: &str =
+    "https://github.com/skywind3000/ECDICT/tree/39cfb9672c0906b63569e0453c2e6abfb9ab182a";
+pub(super) const CSV_HELP: &str = "没有词库？在浏览器打开 ECDICT 指定版本，下载 ecdict.csv 原文件并保留 LICENSE。选择 CSV 后在本机建库。";
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Format {
+    Csv,
+    Package,
+}
+
+impl Format {
+    pub(super) fn prompt(self) -> gpui::PathPromptOptions {
+        gpui::PathPromptOptions {
+            files: self == Self::Csv,
+            directories: self == Self::Package,
+            multiple: false,
+            prompt: Some(
+                match self {
+                    Self::Csv => "选择原始 ecdict.csv",
+                    Self::Package => "选择包含 manifest.json 和 ecdict-p03.sqlite 的目录",
+                }
+                .into(),
+            ),
+        }
+    }
+
+    // 仅供引导和设置的后台任务使用。对界面只返回固定提示，不暴露路径或底层错误。
+    pub(super) fn install(self, path: &Path) -> Result<()> {
+        let dir = directory().context("无法访问词库目录，请检查数据目录权限。")?;
+        self.install_in(path, dir)
+    }
+
+    pub(super) fn install_in(self, path: &Path, dir: PathBuf) -> Result<()> {
+        let location = path.to_str().context("请使用本机目录。")?;
+        ensure!(
+            !location.contains("://") && !location.replace('\\', "/").starts_with("//"),
+            "请选择本机文件或目录。"
+        );
+        match self {
+            Self::Csv => build_local(path, &dir),
+            Self::Package => tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .context("无法启动词库安装。")?
+                .block_on(run_at(location, false, dir))
+                .context("词库安装失败，请检查 manifest.json、ecdict-p03.sqlite 和目录权限。"),
+        }
+    }
+}
 
 // Windows 普通路径可能装不下带完整摘要的文件名。SQLite 需要显式的扩展路径。
 // 不把驱动错误中的本机绝对路径带到命令行和界面。
@@ -122,7 +172,7 @@ impl Drop for Pending {
     }
 }
 
-async fn install(dir: &Path, source: &PackageSource, release: &Release) -> Result<bool> {
+fn install_lock(dir: &Path) -> Result<File> {
     fs::create_dir_all(dir)?;
     let lock = File::options()
         .create(true)
@@ -130,20 +180,47 @@ async fn install(dir: &Path, source: &PackageSource, release: &Release) -> Resul
         .write(true)
         .open(dir.join("install.lock"))?;
     lock.try_lock().context("已有词库更新正在进行")?;
-    if let Some(active) = current(dir)? {
-        if active.version() > release.version() {
-            return Ok(false);
-        }
-        if active.version() == release.version() {
-            ensure!(active == *release, "同一版本的词库摘要或长度不同");
-            release.verify(&dir.join(active.filename()))?;
-            return Ok(false);
-        }
+    Ok(lock)
+}
+
+fn build_local(input: &Path, dir: &Path) -> Result<()> {
+    let _lock = install_lock(dir).context("无法写入词库目录，请检查权限或等待其他安装完成。")?;
+    // 固定 CSV 仅用于初始化。不能用自行生成的版本号覆盖已托管的更新。
+    ensure!(
+        current(dir)
+            .context("现有词库清单无法读取，请先恢复备份。")?
+            .is_none(),
+        "已有托管词库。请使用现有词库或选择更高版本的词库包。"
+    );
+    let (temp, file) =
+        Pending::create(dir, "ecdict").context("无法创建临时词库，请检查目录权限。")?;
+    drop(file);
+    glosel_engine::build_ecdict(input, &temp.0)?;
+    let release = Release::for_database(1, &temp.0).context("无法校验新词库。")?;
+    activate(dir, &release, &temp).context("无法启用词库，请检查磁盘空间和目录权限。")
+}
+
+async fn install(dir: &Path, source: &PackageSource, release: &Release) -> Result<bool> {
+    let _lock = install_lock(dir)?;
+    if let Some(active) = current(dir)?
+        && active.version() >= release.version()
+    {
+        ensure!(
+            active.version() > release.version() || active == *release,
+            "同一版本的词库摘要或长度不同"
+        );
+        active.verify(&dir.join(active.filename()))?;
+        return Ok(false);
     }
-    let target = dir.join(release.filename());
     let (temp, mut file) = Pending::create(dir, "ecdict")?;
     source.download(release, &mut file).await?;
     drop(file);
+    activate(dir, release, &temp)?;
+    Ok(true)
+}
+
+fn activate(dir: &Path, release: &Release, temp: &Pending) -> Result<()> {
+    let target = dir.join(release.filename());
     release.verify(&temp.0)?;
     query::validate_samples(&Ok(Some(open_database(&temp.0)?)))?;
     // 同一版本上次可能已完整写入，但在切换清单前中断。只复用校验通过的文件。
@@ -158,7 +235,7 @@ async fn install(dir: &Path, source: &PackageSource, release: &Release) -> Resul
     file.sync_all()?;
     drop(file);
     publish_config(&manifest.0, &dir.join(ACTIVE), true)?;
-    Ok(true)
+    Ok(())
 }
 
 #[cfg(test)]

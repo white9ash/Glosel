@@ -1,7 +1,11 @@
 //! 设置草稿与正在运行的服务隔离。预览后冻结表单，保存和连接测试使用同一配置快照。
 mod form;
 mod shortcuts;
-use super::{dictionary_update, field::Field, services};
+use super::{
+    dictionary_update::{self, Format},
+    field::Field,
+    services,
+};
 use crate::settings::Settings;
 use anyhow::{Context as _, Result, bail};
 use glosel_core::config::{Config, TranslationService, draft::Draft};
@@ -95,12 +99,22 @@ fn open_window(
 pub(super) async fn show(
     current: &mut Option<WindowHandle<Preferences>>,
     tx: async_channel::Sender<glosel_platform::Command>,
+    dictionary: bool,
     cx: &mut AsyncApp,
 ) -> Result<()> {
+    let activate = |view: &mut Preferences, window: &mut Window, cx: &mut Context<Preferences>| {
+        if dictionary && !view.busy {
+            // 返回编辑态仍保留未保存的草稿。
+            view.preview = None;
+            view.recording = None;
+            view.tab = Tab::Dictionary;
+            view.message = None;
+            cx.notify();
+        }
+        window.activate_window();
+    };
     if let Some(window) = current
-        && window
-            .update(cx, |_, window, _| window.activate_window())
-            .is_ok()
+        && window.update(cx, activate).is_ok()
     {
         return Ok(());
     }
@@ -118,10 +132,13 @@ pub(super) async fn show(
             ))
         })
         .await?;
-    *current = Some(
-        cx.update(|cx| open_window(settings, Some(baseline), config, autostart, Some(tx), cx))
-            .await?,
-    );
+    let window = cx
+        .update(|cx| open_window(settings, Some(baseline), config, autostart, Some(tx), cx))
+        .await?;
+    *current = Some(window);
+    if dictionary {
+        window.update(cx, activate)?;
+    }
     cx.update(|cx| cx.activate(true));
     Ok(())
 }
@@ -302,51 +319,61 @@ impl Preferences {
         cx.notify();
     }
 
-    fn install(&mut self, cx: &mut Context<Self>) {
+    fn install(&mut self, format: Format, cx: &mut Context<Self>) {
         if self.busy || self.preview.is_some() {
             return;
         }
-        let dialog = cx.prompt_for_paths(PathPromptOptions {
-            files: false,
-            directories: true,
-            multiple: false,
-            prompt: Some("选择本机 ECDICT 包目录".into()),
-        });
+        let dialog = cx.prompt_for_paths(format.prompt());
         self.busy = true;
-        self.message = Some("等待选择本机词库包…".into());
+        self.message = Some("等待选择本机词库…".into());
         cx.spawn(async move |this, cx| {
             let msg = match dialog.await {
-                Ok(Ok(Some(paths))) => {
-                    cx.background_spawn(async move {
-                        let install = || -> Result<()> {
-                            let location = paths
-                                .first()
-                                .and_then(|p| p.to_str())
-                                .context("词库目录无效")?;
-                            Builder::new_current_thread()
-                                .enable_all()
-                                .build()?
-                                .block_on(dictionary_update::run(location, false))
-                        };
-                        if install().is_ok() {
-                            "词库校验完成，已使用相同或更新版本。新查询可用。"
-                        } else {
-                            "词库安装失败，请检查清单和目录权限。已有词库保留。"
-                        }
-                    })
-                    .await
+                Ok(Ok(Some(paths))) if !paths.is_empty() => {
+                    let _ = this.update(cx, |this, cx| {
+                        this.message = Some("正在校验并安装词库，请稍候…".into());
+                        cx.notify();
+                    });
+                    let result = cx
+                        .background_spawn(async move { format.install(&paths[0]) })
+                        .await;
+                    match result {
+                        Ok(()) => "词库已启用。请重新选中 bilingual 查词，无需重启。".to_owned(),
+                        Err(error) => error.to_string(),
+                    }
                 }
-                Ok(Ok(None)) => "已取消安装",
-                _ => "无法打开目录选择器",
+                Ok(Ok(_)) => "已取消安装".to_owned(),
+                _ => "无法打开选择器".to_owned(),
             };
             let _ = this.update(cx, |this, cx| {
                 this.busy = false;
-                this.message = Some(msg.into());
+                this.message = Some(msg);
                 cx.notify();
             });
         })
         .detach();
         cx.notify();
+    }
+
+    fn dictionary(&self, p: crate::theme::Palette, cx: &mut Context<Self>) -> Div {
+        let csv = button(p, "csv", "选择 ecdict.csv 并建库", true)
+            .on_click(cx.listener(|this, _, _, cx| this.install(Format::Csv, cx)));
+        let upstream = button(p, "upstream", "打开 ECDICT 页面 ↗", false).on_click(cx.listener(
+            |this, _, _, cx| {
+                if !this.busy {
+                    cx.open_url(dictionary_update::ECDICT_PAGE);
+                }
+            },
+        ));
+        let package = button(p, "install", "选择词库包目录", false)
+            .on_click(cx.listener(|this, _, _, cx| this.install(Format::Package, cx)));
+        section(p)
+            .child(title("首次安装 ECDICT"))
+            .child(dictionary_update::CSV_HELP)
+            .child(row().child(upstream).child(csv))
+            .child(title("安装或更新词库包"))
+            .child("选择含 manifest.json 和 ecdict-p03.sqlite 的可信目录。已有托管词库时，请用更高版本的词库包更新。")
+            .child(row().child(package))
+            .child(div().text_color(p.muted).child("安装不会改写收藏。安装后请重新选词查询。"))
     }
 
     fn summary(&self, p: crate::theme::Palette, config: &Config, cx: &mut Context<Self>) -> Div {
@@ -494,14 +521,14 @@ impl Render for Preferences {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let (p, font) = crate::theme::resolve(window, cx);
         let editing = self.preview.is_none();
-        let content=match &self.preview {
-            Some(config)=>self.summary(p,config,cx),
-            None=>match self.tab {
-                Tab::Shortcuts=>self.shortcuts(p,cx),Tab::Appearance=>self.appearance(p,cx),Tab::Selection=>self.selection(p,cx),
-                Tab::Translation=>self.translation(p,cx),
-                Tab::Dictionary=>section(p,).child(title("本机 ECDICT"))
-                    .child("选择包含 manifest.json 与 ecdict-p03.sqlite 的目录。校验通过后启用新词库，不会改写收藏。此操作独立于配置保存。")
-                    .child(row().child(button(p,"install","选择目录并更新",true).on_click(cx.listener(|this,_,_,cx|this.install(cx))))),
+        let content = match &self.preview {
+            Some(config) => self.summary(p, config, cx),
+            None => match self.tab {
+                Tab::Shortcuts => self.shortcuts(p, cx),
+                Tab::Appearance => self.appearance(p, cx),
+                Tab::Selection => self.selection(p, cx),
+                Tab::Translation => self.translation(p, cx),
+                Tab::Dictionary => self.dictionary(p, cx),
             },
         };
         let tabs = row().children(
@@ -581,7 +608,11 @@ impl Render for Preferences {
             .child(
                 row()
                     .justify_end()
-                    .child("配置保存后重启生效")
+                    .child(if editing && self.tab == Tab::Dictionary {
+                        "词库安装后立即生效，无需保存设置"
+                    } else {
+                        "配置保存后重启生效"
+                    })
                     .when(editing, |bar| {
                         bar.child(
                             button(p, "review", "校验并预览", true)

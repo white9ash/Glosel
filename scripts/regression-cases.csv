@@ -11,7 +11,7 @@ A09 A12 B21,取消与迟到结果,desktop::work::queries::submission::switching_
 A11 A12 C01,词典、缓存与弹窗,desktop::work::queries::public_samples_reuse_one_popup_across_both_entries_dictionary_and_cache
 A13 B06 C06,选区与全文复制,popup::tests::clipboard_receives_only_complete_bodies_or_selected_characters
 B02,候选词典分流,dictionary::tests::b02_only_candidates_reach_the_dictionary
-B03,精确与原形优先级,tests::prefer_exact_then_unambiguous_lemma
+B03,精确与原形优先级,dictionary::import::tests::prefer_exact_then_unambiguous_lemma
 B04,词库校验失败保护,desktop::dictionary_update::tests::b04_bad_digest_schema_and_sample_never_replace_the_previous_release
 B05,回环词典失败回退,desktop::work::queries::collins::collins_miss_error_or_timeout_translates_the_original_once
 B09,音频缓存隔离,speech::cache::tests::cache_separates_accent_voice_language_and_skips_failed_or_cancelled_playback
@@ -98,6 +98,9 @@ B17 C07,引导与设置跨重启,desktop::welcome::tests::b17_to_b20_install_upg
 C06,拖动松手后的弹窗边界,desktop::popup::input::tests::c06_drop_keeps_all_edges_inside_the_destination_work_area
 C06,大字号与弹窗最小高度,popup::tests::c06_minimum_height_tracks_wrapped_header_and_large_text
 C07,引导安装失败后跳过,desktop::welcome::tests::c07_skip_after_failed_install_keeps_offline_choices_on_restart
+C07,首次查词与缺库提示,desktop::welcome::tests::c07_guidance_distinguishes_missing_broken_and_installed
+C07 C09,缺库补装后双入口查词,desktop::work::queries::c07_missing_then_install_and_retry_both_entries_without_restart
+C07 C09,错误 CSV 拒绝和已安装版本保护,desktop::welcome::tests::c07_invalid_csv_keeps_setup_retryable_and_existing_database_intact
 C07,设置预览与测试权限,desktop::preferences::tests::c07_preview_separates_resident_queries_from_explicit_probes
 A08 C09,托管库改写阻止外发,desktop::work::queries::c09_modified_managed_database_never_submits_a_false_miss
 C09,等长损坏与更新恢复,desktop::dictionary_update::tests::c09_same_size_damage_stops_routing_until_a_valid_update

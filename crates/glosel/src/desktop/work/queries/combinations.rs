@@ -73,7 +73,7 @@ async fn b10_legacy_disabled_and_explicit_modes_never_forward_after_failure() {
                 .unwrap();
             let resolve = query::resolver(&plan, || Ok(None));
             let mut q = Queries::new(&plan, &google, &resolve);
-            q.hotkey(TEXT, Expected::Failed(Failure::DictionaryUnavailable))
+            q.hotkey(TEXT, Expected::Failed(Failure::DictionaryMissing))
                 .await;
             routing::idle(&ai).await;
         }

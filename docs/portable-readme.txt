@@ -15,9 +15,11 @@ https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist
 
 第一次查词
 
-  双击 glosel.exe，首次引导默认仅查本地词典。可选择已有的本机 ECDICT 包。
+  双击 glosel.exe，首次引导默认仅查本地词典。点「打开 ECDICT 页面」，
+  下载指定版本的 ecdict.csv 原文件并保留 LICENSE。回到引导选择 CSV，
+  点「安装并进入托盘」。也可选择已有的本机词库包目录。
   有词库时，在记事本输入 bilingual，选中后按 Alt + Q，示例库会显示「双语的」。
-  跳过安装且未配置在线服务时，无法查词或翻译整句。词库准备方法见
+  无库时跳过安装将无法离线查词。可在缺库提示中点「安装词库」补装。详见
   https://github.com/white9ash/Glosel/blob/main/docs/user/usage.md
   本包不含词库、个人配置或密钥。选择在线服务前请核对外发权限和费用。
   选中文字后左击「译」或按 Alt + Q，按 Esc 收起。左击托盘图标打开生词本，

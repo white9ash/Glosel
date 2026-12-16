@@ -244,7 +244,10 @@ impl Endpoints {
                 let update = flow.session.take_update(updates.try_recv().unwrap());
                 match case {
                     Case::Hit => assert!(matches!(update, Some(Update::Dictionary(_)))),
-                    Case::MissingDb | Case::BrokenDb => {
+                    Case::MissingDb => {
+                        assert_eq!(update, Some(Update::End(Err(Failure::DictionaryMissing))))
+                    }
+                    Case::BrokenDb => {
                         assert_eq!(
                             update,
                             Some(Update::End(Err(Failure::DictionaryUnavailable)))

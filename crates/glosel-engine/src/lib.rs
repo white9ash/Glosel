@@ -10,7 +10,10 @@ pub use openai::{OpenAi, check_openai_connection};
 pub mod package;
 pub mod pronunciation;
 pub mod update;
-pub use dictionary::Dictionary;
+pub use dictionary::{
+    Dictionary,
+    import::{BuildError, build_ecdict},
+};
 use glosel_core::{Failure, Translator};
 pub use google::{Google, WebCheck};
 use std::time::Duration;

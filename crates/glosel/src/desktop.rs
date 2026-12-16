@@ -376,6 +376,9 @@ fn start_session(
     // 直接排入前台执行器。首次引导完成时也使用相同的启动路径。
     {
         cx.set_global(favorites);
+        if matches!(mode, RunMode::Resident) {
+            cx.set_global(crate::popup::SettingsLink(tx.clone()));
+        }
         if phase2 {
             cx.set_global(perf::Controls(tx.clone()));
         }
@@ -446,9 +449,13 @@ fn start_session(
                                 anchor = Some(point);
                                 Input::Hotkey(target, at)
                             }
-                            Ok(Command::Preferences)=>{
+                            Ok(Command::Preferences | Command::DictionarySettings(_))=>{
+                                let dictionary = matches!(command, Ok(Command::DictionarySettings(_)));
+                                if let Ok(Command::DictionarySettings(id)) = command && flow.popup_id() != Some(id) {
+                                    continue;
+                                }
                                 tracing::debug!(target:"glosel_perf",stage="settings");
-                                if preferences::show(&mut preferences,close_tx.clone(),cx).await.is_err(){
+                                if preferences::show(&mut preferences,close_tx.clone(),dictionary,cx).await.is_err(){
                                     notice::show(&mut notice,"无法打开设置，请检查配置文件和读取权限。",cx).await;
                                 }
                                 Input::Close

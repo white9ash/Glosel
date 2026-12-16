@@ -56,6 +56,11 @@ pub enum Failure {
     /// 用户指定了只查本地的模式，当前选区没有对应词条。
     #[error("本地词典仅查英文单词和短语，未找到词条。未发送选区。")]
     DictionaryMiss,
+    /// 当前只能在本机查询，尚未找到已安装的词库。
+    #[error(
+        "尚未安装离线词库。请在「设置 → 词库」选择 ecdict.csv 或词库包，安装后重新查词。未发送选区。"
+    )]
+    DictionaryMissing,
     /// 无法打开或查询词库。
     #[error("无法查询本地词典，请检查 ecdict-p03.sqlite。未发送选区。")]
     DictionaryUnavailable,

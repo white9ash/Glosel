@@ -1,4 +1,5 @@
 //! 只读查询可选的 P0-3 精简库。常驻模式在取词工作线程上执行。
+pub(crate) mod import;
 use glosel_core::{
     dictionary::{DictionaryEntry, DictionarySource, Phonetics, Sense},
     text::{PreparedText, TextClass},

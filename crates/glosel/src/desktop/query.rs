@@ -227,8 +227,9 @@ pub(super) fn lookup(db: &LocalDb, only_local: bool, text: String) -> Lookup {
             Err(_) => return Lookup::Failed(Failure::DictionaryUnavailable),
             Ok(None) => {}
         },
-        Ok(None) if !only_local => {}
-        _ => return Lookup::Failed(Failure::DictionaryUnavailable),
+        Ok(None) if only_local => return Lookup::Failed(Failure::DictionaryMissing),
+        Ok(None) => {}
+        Err(_) => return Lookup::Failed(Failure::DictionaryUnavailable),
     }
     Lookup::Text(text)
 }
@@ -253,9 +254,9 @@ pub(super) fn validate_samples(db: &LocalDb) -> Result<()> {
             Lookup::Local(entry)
                 if sample == "actioned" && entry.headword == "action" && entry.lemmatized => {}
             Lookup::Failed(Failure::DictionaryMiss) if sample == "Read at your own pace." => {}
-            Lookup::Failed(Failure::DictionaryUnavailable) => {
-                return Err(Failure::DictionaryUnavailable.into());
-            }
+            Lookup::Failed(
+                error @ (Failure::DictionaryMissing | Failure::DictionaryUnavailable),
+            ) => return Err(error.into()),
             _ => bail!("本地词典样例未通过"),
         }
     }
@@ -353,7 +354,10 @@ mod tests {
     #[test]
     fn absent_or_broken_dictionary_does_not_turn_offline_queries_into_uploads() {
         let unavailable = Lookup::Failed(Failure::DictionaryUnavailable);
-        assert_eq!(lookup(&Ok(None), true, "word".into()), unavailable);
+        assert_eq!(
+            lookup(&Ok(None), true, "word".into()),
+            Lookup::Failed(Failure::DictionaryMissing)
+        );
         assert_eq!(
             lookup(&Ok(None), false, "word".into()),
             Lookup::Text("word".into())

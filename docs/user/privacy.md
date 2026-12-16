@@ -29,6 +29,7 @@ provider = "offline"
 | Google Cloud 或 OpenAI 兼容服务 | 原文发往 Google Cloud 或自选端点。兼容服务还会收到模型和提示词等参数。自备凭据，可能计费。本机代理也可能继续转发 |
 | 「测试连接」或 `--check-service` | 只向指定服务发送内置公开样例，可能计费。未允许顺序翻译也可主动测试。校验配置、预览设置和保存配置不发送测试请求 |
 | 点击单词口音 | 在线模式、允许外发且开启录音时，英语单词进入 Free Dictionary API 的 URL，再访问 Wikimedia 的文件信息和音频。录音不缓存。默认使用本机 Windows 语音，另配的 Piper 也在本机处理原文 |
+| 准备离线词库 | 只有点击「打开 ECDICT 页面」才让浏览器访问固定的 GitHub 页面，链接不含选区。选择 CSV 后在本机建库，Glosel 不自动下载数据 |
 | 检查应用或词库更新 | 在「关于 Glosel」主动检查才匿名查询 GitHub 最新正式版，不附选区、配置或翻译密钥。词库更新单独读取指定的本机目录或回环源，不查 GitHub |
 
 使用 Google 网页或 Cloud 服务时，译文由 Google Translate 自动生成。实验性的 [Collins 模拟](usage.md#本机模拟-collins)只连接指定的本机端口，未命中仍可能继续在线翻译。各服务的费用、署名、缓存与使用范围见[来源清单](../source-acceptance.md#p3-31-来源与交付清单)。第三方如何留存和使用请求取决于相应服务的条款。

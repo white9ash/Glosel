@@ -311,6 +311,34 @@ async fn public_samples_reuse_one_popup_across_both_entries_dictionary_and_cache
 }
 
 #[tokio::test]
+async fn c07_missing_then_install_and_retry_both_entries_without_restart() {
+    use crate::desktop::dictionary_update;
+    let servers = Endpoints::bind().await;
+    let dir = Sandbox::new();
+    let source = Sandbox::new();
+    let plan = plan("offline");
+    let resolve = query::resolver_with_updates(
+        &plan,
+        || Ok(None),
+        || dictionary_update::active_database(dir.path()),
+    );
+    let mut q = Queries::new(&plan, &servers, &resolve);
+    q.hotkey("bilingual", Expected::Failed(Failure::DictionaryMissing))
+        .await;
+    dictionary_update::tests::package(source.path(), 1);
+    dictionary_update::run_at(
+        source.path().to_str().unwrap(),
+        false,
+        dir.path().to_owned(),
+    )
+    .await
+    .unwrap();
+    q.hotkey("bilingual", Expected::Entry("双语的1")).await;
+    q.click("bilingual");
+    q.finish(Expected::Entry("双语的1")).await;
+}
+
+#[tokio::test]
 async fn only_explicit_queries_open_the_dictionary_and_local_hits_never_submit() {
     use Expected::*;
     let servers = Endpoints::bind().await;
@@ -582,9 +610,14 @@ async fn missing_dictionary_allows_online_only_but_broken_files_and_query_errors
                 } else {
                     PARAGRAPH
                 };
-                q.hotkey(text, Failed(Failure::DictionaryUnavailable)).await;
+                let failure = if case == "absent" {
+                    Failure::DictionaryMissing
+                } else {
+                    Failure::DictionaryUnavailable
+                };
+                q.hotkey(text, Failed(failure)).await;
                 q.click(text);
-                q.finish(Failed(Failure::DictionaryUnavailable)).await;
+                q.finish(Failed(failure)).await;
             }
             assert_eq!(path.exists(), case != "absent");
         }
