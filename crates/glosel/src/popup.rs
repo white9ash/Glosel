@@ -482,6 +482,8 @@ fn action_icon(
         )
 }
 
+const TOOLBAR_BUTTON_SIZE: f32 = 30.;
+
 fn toolbar_button(
     p: Flyout,
     id: &'static str,
@@ -489,7 +491,7 @@ fn toolbar_button(
     label: &'static str,
 ) -> Stateful<Div> {
     action_icon(p, id, glyph, label)
-        .size(px(30.))
+        .size(px(TOOLBAR_BUTTON_SIZE))
         .p_0()
         .justify_center()
         .text_color(p.muted)

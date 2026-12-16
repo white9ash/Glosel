@@ -1,12 +1,12 @@
 //! 完整词条只读核对收藏状态。只有用户点击才写入，窗口复用时丢弃旧回复。
-use super::{BodyKind, DisplayMode, Flyout, Popup, toolbar_button};
+use super::{BodyKind, DisplayMode, Flyout, Popup, TOOLBAR_BUTTON_SIZE, toolbar_button};
 use async_channel::{Receiver, Sender, TrySendError};
 use glosel_core::{
     RequestId,
     dictionary::{DictionarySource, EntryKind},
     vocabulary::{Record, Vocabulary, VocabularyError as Error},
 };
-use gpui::{Context, Div, Global, div, prelude::*};
+use gpui::{Context, Div, Global, div, prelude::*, px};
 use std::{io, path::PathBuf, time::SystemTime};
 use tokio::sync::oneshot;
 
@@ -120,6 +120,15 @@ pub(super) struct State {
 }
 
 impl State {
+    fn icon(&self) -> Option<(&'static str, &'static str)> {
+        match self.membership {
+            Membership::Unknown if !self.failed => None,
+            Membership::Unknown => Some(("check-favorite", "\u{e72c}")),
+            Membership::Absent => Some(("save-favorite", "\u{e734}")),
+            Membership::Saved(_) => Some(("remove-favorite", "\u{e735}")),
+        }
+    }
+
     fn label(&self) -> &'static str {
         match (self.membership, self.pending.is_some()) {
             (Membership::Unknown, true) => "核对中…",
@@ -249,15 +258,18 @@ impl Popup {
     ) -> Option<impl IntoElement> {
         let id = self.favorite_target()?;
         let queue = cx.try_global::<Queue>()?.clone();
+        // 首次核对只占位，避免先闪出重试图标，也不让相邻按钮移位。
+        let Some((key, glyph)) = self.favorite.icon() else {
+            return Some(
+                div()
+                    .id("favorite-placeholder")
+                    .flex_none()
+                    .size(px(TOOLBAR_BUTTON_SIZE)),
+            );
+        };
         let revision = self.revision;
         let pending = self.favorite.pending.is_some();
         let label = self.favorite.label();
-        // 按已确认的状态区分悬停提示，等待写入时保留当前星标和指针。
-        let (key, glyph) = match self.favorite.membership {
-            Membership::Unknown => ("check-favorite", "\u{e72c}"),
-            Membership::Absent => ("save-favorite", "\u{e734}"),
-            Membership::Saved(_) => ("remove-favorite", "\u{e735}"),
-        };
         Some(
             toolbar_button(p, key, glyph, label)
                 .when(

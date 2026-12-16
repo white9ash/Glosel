@@ -28,6 +28,26 @@ async fn operate(view: &mut Popup, queue: &Queue) {
 }
 
 #[test]
+fn initial_check_shows_only_the_confirmed_star_even_when_reusing_the_popup() {
+    let mut view = Popup::default();
+    let mut session = Session::default();
+    let (queue, _jobs) = queue();
+    for (number, expected) in [
+        (Some(7), ("remove-favorite", "\u{e735}")),
+        (None, ("save-favorite", "\u{e734}")),
+    ] {
+        let id = session.begin();
+        ready(&mut view, id, "run", "跑");
+        assert!(view.favorite.icon().is_none());
+        assert!(view.submit_favorite(id, view.revision, &queue).is_some());
+        assert!(view.favorite.icon().is_none());
+        assert!(view.submit_favorite(id, view.revision, &queue).is_none());
+        assert!(view.favorite.finish(id, Ok(Outcome::Checked(number))));
+        assert_eq!(view.favorite.icon(), Some(expected));
+    }
+}
+
+#[test]
 fn favorite_toggles_wait_for_confirmation_without_adding_a_feedback_row() {
     let mut view = Popup::default();
     let id = Session::default().begin();
@@ -118,10 +138,12 @@ async fn failed_favorite_check_is_read_only_and_can_retry() {
     );
     operate(&mut view, &tx).await;
     assert_eq!(view.favorite.label(), "重试核对");
+    assert_eq!(view.favorite.icon(), Some(("check-favorite", "\u{e72c}")));
     assert_eq!(std::fs::read(&db).unwrap(), b"invalid");
     std::fs::write(&db, b"").unwrap();
     operate(&mut view, &tx).await;
     assert_eq!(view.favorite.label(), "收藏");
+    assert_eq!(view.favorite.icon(), Some(("save-favorite", "\u{e734}")));
     assert!(view.favorite.message.is_none());
     assert_eq!(std::fs::metadata(&db).unwrap().len(), 0);
     tx.close();
