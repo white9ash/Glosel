@@ -1,14 +1,14 @@
 # Glosel 技术架构
 
-本文描述目标架构。四个 Crate 的工作区已经建立，当前实现范围、实测限制和待发布项见[Phase 2 验收与移交](phase-2-acceptance.md)。功能边界见[产品需求](requirements.md)，后续阶段见[开发路线](roadmap.md)。下文的依赖方向、接口放置和异常处理细节是实施建议，可根据验证结果调整。
+本文描述目标架构。四个 Crate 的工作区已经建立，当前实现范围、实测限制和待发布项见[发布准备清单](developer/phase-3-tasks.md)。功能边界见[产品需求](requirements.md)，后续阶段见[开发路线](roadmap.md)。下文的依赖方向、接口放置和异常处理细节是实施建议，可根据验证结果调整。
 
 ## 1. 工作区与依赖
 
-[Phase 1 详细设计](phase-1.md)说明 MVP 对现有模块的拆分、事件顺序、选区复核和配置。[任务清单](phase-1-tasks.md)记录依赖和验收方法。以下整体架构也包含后续版本的功能。
+[Phase 1 详细设计](archive/phase-1/phase-1.md)说明 MVP 对现有模块的拆分、事件顺序、选区复核和配置。[任务清单](archive/phase-1/phase-1-tasks.md)记录依赖和验收方法。以下整体架构也包含后续版本的功能。
 
 [应用发布模块](../crates/glosel-core/src/release.rs)按工作区版本和 SemVer 优先级判定正式更新，离线校验 GitHub 发布元数据，只返回与固定仓库和标签精确匹配的页面。关于窗口和命令行共用产品版本，不依赖词库版本或服务设置。
 
-用户点击「检查更新」后，[关于窗口](../crates/glosel/src/desktop/notice.rs)将[匿名查询](../crates/glosel-engine/src/update.rs)交给 Tokio。常驻模式复用网络线程，独立窗口使用自己的单线程运行时。GPUI 按任务 ID 接收结果，取消或关闭窗口时中止请求。只有用户主动打开新版发布页时才将已校验的地址交给系统浏览器。详见[版本规则与验收](phase-3-releases.md)。
+用户点击「检查更新」后，[关于窗口](../crates/glosel/src/desktop/notice.rs)将[匿名查询](../crates/glosel-engine/src/update.rs)交给 Tokio。常驻模式复用网络线程，独立窗口使用自己的单线程运行时。GPUI 按任务 ID 接收结果，取消或关闭窗口时中止请求。只有用户主动打开新版发布页时才将已校验的地址交给系统浏览器。详见[版本规则与验收](developer/phase-3-releases.md)。
 
 P1-1 的 [startup.rs](../crates/glosel/src/startup.rs) 解析互斥参数和启动计划，[settings.rs](../crates/glosel/src/settings.rs) 负责启动时的文件读写。[核心配置模块](../crates/glosel-core/src/config.rs) 只公开通过校验的配置和权限查询接口。[平台层](../crates/glosel-platform/src/startup.rs) 通过当前会话内按用户 SID 区分的命名互斥体控制托盘实例，安装版与便携版共用实例名，提供目录和同卷文件替换功能。初始化失败先回收已注册的资源，正常退出等待取词线程结束后释放实例句柄。
 
@@ -71,7 +71,7 @@ P1-6.3 的[弹窗鼠标处理](../crates/glosel-platform/src/desktop/popup/input
 | 请求已取消或过期 | 丢弃迟到结果，不显示错误、不继续回退、不重开弹窗 |
 | 所有可用服务均失败 | 提示本次查询失败，保留用户继续划词的能力 |
 
-[Google 适配器](google-translation.md)由 glosel-engine 封装。`Access::Web` 使用固定域名的 HTTPS GET 请求，不携带凭据。查询串含原文，禁止输出完整 URL 和网络错误对象。`Access::Cloud` 必须持有用户个人密钥，向独立的 Cloud v2 端点提交 JSON。仅 Cloud 模式经 glosel-platform 读取专属 Windows 普通凭据。新增 BYOK 服务使用独立凭据名称，禁止共用认证头。两种模式均在完整解析后提交译文。GPUI 区分取词、等待、译文和失败。显式命令只挂载指定服务。
+[Google 适配器](archive/phase-0/google-translation.md)由 glosel-engine 封装。`Access::Web` 使用固定域名的 HTTPS GET 请求，不携带凭据。查询串含原文，禁止输出完整 URL 和网络错误对象。`Access::Cloud` 必须持有用户个人密钥，向独立的 Cloud v2 端点提交 JSON。仅 Cloud 模式经 glosel-platform 读取专属 Windows 普通凭据。新增 BYOK 服务使用独立凭据名称，禁止共用认证头。两种模式均在完整解析后提交译文。GPUI 区分取词、等待、译文和失败。显式命令只挂载指定服务。
 
 [多服务配置](../crates/glosel-core/src/config/translation.rs)在配置解析时校验服务定义与启用顺序，复用锁定的跨平台 `url` 解析器规范化端点，不做 DNS 查询。`Config::services()` 提供有序候选，`Config::provider()` 描述当前单服务入口可装配的首项。默认沿用单服务行为，AI 首位时仅查本地词典。[按序装配](../crates/glosel/src/startup/routing.rs)仅在常驻配置明确启用 `translation.allow_fallback` 后运行。按列表顺序读取独立凭据，跳过不可用项。若全部不可用则提示检查配置。复制结果仍受原有外发权限约束。配置文件不保存密钥。
 
@@ -83,7 +83,7 @@ P1-6.3 的[弹窗鼠标处理](../crates/glosel-platform/src/desktop/popup/input
 
 界面核验手动取词的请求 ID、2 秒时限与前台焦点后，才把查询放回同一个容量为 1 的工作队列。查询返回后再核对编号和目标。命中以 `Update::Dictionary` 展示并结束请求。纯词典模式未命中、文件无法打开或查询出错时截止。在线模式未安装可选库或正常未命中才交给所选适配器。Collins 仅支持单独启用的本机回环模拟。
 
-[服务可用性](translation-availability.md)由每个 Google 实例独立维护。同一实例的克隆共用互斥锁，在锁内按缓存、暂停、请求的顺序执行。只记完整成功结果，异常返回后更新等待时间。丢弃 Future 释放锁，无后台唤醒任务。`Session` 只对临时故障检查下一候选，`Google::allows_fallback` 拒绝跨模式转交和直接重用同一实例。弹窗按尝试下标找到对应服务，切换时重置正文、复制状态和来源。AI 标签仅显示原配置位置。
+[服务可用性](archive/phase-0/translation-availability.md)由每个 Google 实例独立维护。同一实例的克隆共用互斥锁，在锁内按缓存、暂停、请求的顺序执行。只记完整成功结果，异常返回后更新等待时间。丢弃 Future 释放锁，无后台唤醒任务。`Session` 只对临时故障检查下一候选，`Google::allows_fallback` 拒绝跨模式转交和直接重用同一实例。弹窗按尝试下标找到对应服务，切换时重置正文、复制状态和来源。AI 标签仅显示原配置位置。
 
 流式事件携带请求 ID 和候选下标 `AttemptId`。取词和词典事件不带尝试编号。只有更靠后的 `Reset` 能切换来源，切换后拒绝旧片段、语言和结束事件。每次尝试独立计时，收到片段不续期。仅超时、断流、网络错误和临时不可用允许回退。遇到重复候选或任何已尝试服务禁止转交时停止，防止借中间服务越过限制。界面接收本轮首个有效结束事件后封存结果。关闭或替换请求时取消整个任务，结果接收端关闭时停止等待引擎。
 
@@ -93,13 +93,13 @@ Google 与 AI 复用[内存 LRU](../crates/glosel-engine/src/cache.rs)，每个�
 
 | 数据 | 位置与生命周期 |
 | --- | --- |
-| 用户设置 | `DataProfile` 按 EXE 旁的空文件 `glosel.portable` 选择同级 `GloselData`，无标记的安装版使用 `%APPDATA%\Glosel`。进程内固定[数据目录](phase-3-distribution.md)，沿用各自的 `config.toml` 和 `version = 1` |
+| 用户设置 | `DataProfile` 按 EXE 旁的空文件 `glosel.portable` 选择同级 `GloselData`，无标记的安装版使用 `%APPDATA%\Glosel`。进程内固定[数据目录](developer/phase-3-distribution.md)，沿用各自的 `config.toml` 和 `version = 1` |
 | API Key | Windows 凭据管理器，通过平台接口访问。配置只提供定位凭据所需的服务信息。导出与未来便携包均不携带密钥 |
-| 生词本 | `glosel-core` 复用词典的 bundled rusqlite，独立线程通过有界队列串行操作 `vocabulary.sqlite`。按需迁移，类型与规范化原文联合唯一，读写不依赖词库。见[数据约定](vocabulary.md) |
+| 生词本 | `glosel-core` 复用词典的 bundled rusqlite，独立线程通过有界队列串行操作 `vocabulary.sqlite`。按需迁移，类型与规范化原文联合唯一，读写不依赖词库。见[数据约定](developer/vocabulary.md) |
 | ECDICT | 独立精简 SQLite 文件。引导和设置可安装本机包，命令行还支持回环源。当前数据目录的 `dictionaries` 托管库优先于 EXE 旁手动库，未接入公共下载 |
 | 翻译与音频 | 有容量上限的内存 LRU 缓存，退出清空，不建立翻译历史 |
 
-[词库更新](phase-2-tasks.md#p2-14-托管词库与-b04-本机验收)校验版本、大小、摘要、结构和试查结果，重开成功后才切换 `active.json`。新查询读取新版本，失败保留旧库。更新不改写生词本。生词本独立迁移，按类型与规范化原文去重，重复时保留首次记录。导入跳过并统计无效记录，数据库写入失败整批回滚。
+[词库更新](archive/phase-2/phase-2-tasks.md#p2-14-托管词库与-b04-本机验收)校验版本、大小、摘要、结构和试查结果，重开成功后才切换 `active.json`。新查询读取新版本，失败保留旧库。更新不改写生词本。生词本独立迁移，按类型与规范化原文去重，重复时保留首次记录。导入跳过并统计无效记录，数据库写入失败整批回滚。
 
 Windows 系统语音使用同一 EXE 的 `--speech-worker` 入口。后台队列串行提交原文、语言和操作，子进程仅初始化本机合成和播放组件，回复固定状态码。原文只通过匿名管道传递。收起弹窗、失败或取消时关闭管道，等待子进程退出，再处理下一条请求。若主进程退出，子进程读到 EOF 后取消当前播放。每个语音子进程由同一线程持有一个 [SpeechSession](../crates/glosel-platform/src/speech.rs)。首次有效请求时初始化 WinRT，跨枚举、合成、缓存重放保留到会话结束，在原线程配对释放。音频缓存随会话释放，清空缓存不反初始化 WinRT。
 
@@ -123,4 +123,4 @@ WinRT 缺少匹配音色时，尝试 [SAPI 桌面英语音色](../crates/glosel-
 - GPUI 对目标系统、工具链、窗口激活和多屏缩放的实际支持。验证不抢焦点与弹窗内选字、拖动、复制、Esc 关闭的组合行为。
 - 验证不同应用的 UIA 能力和剪贴板回退效果，特别是多格式内容、并发复制、受保护输入框和无法读取选区的情况。
 - 确认 Google、Collins、真人发音和在线 TTS 的可用接入方式、所需凭据、成本与许可。确认 ECDICT 精简库的字段覆盖、来源及再分发条件。
-- [Phase 3 本机测量](phase-3-performance.md#空闲内存分级判定)覆盖同进程空闲和三轮长期操作。常规空闲平均专用工作集优化目标为 50 MB，常规和长文后上限均为 55 MB。单独跟踪对象释放、句柄、线程及语音子进程退出。实际可见首帧仍待验证。未验证的服务不承诺免密钥可用。
+- [Phase 3 本机测量](archive/phase-3/phase-3-performance.md#空闲内存分级判定)覆盖同进程空闲和三轮长期操作。常规空闲平均专用工作集优化目标为 50 MB，常规和长文后上限均为 55 MB。单独跟踪对象释放、句柄、线程及语音子进程退出。实际可见首帧仍待验证。未验证的服务不承诺免密钥可用。

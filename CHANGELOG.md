@@ -1,6 +1,6 @@
 # 变更日志
 
-[项目首页](README.md) · [安装与恢复](docs/installation.md) · [支持范围](docs/troubleshooting.md) · [发布渠道](https://github.com/white9ash/Glosel/releases)
+[项目首页](README.md) · [安装与恢复](docs/user/installation.md) · [支持范围](docs/user/troubleshooting.md) · [发布渠道](https://github.com/white9ash/Glosel/releases)
 
 ## 未发布
 
@@ -18,9 +18,9 @@
 
 - 改选或关闭后丢弃旧查询的迟到结果。Word 取词增加取消检查，单次预览仍可能较慢。
 - Edge PDF 对不可靠选区停止查询，跨行和末词仍有限制。VS Code 可能需要读屏优化。
-- Google 网页接口曾返回限流。Cloud 和兼容服务的真实账户仍待验证。详见[应用与服务实测范围](docs/troubleshooting.md)。
+- Google 网页接口曾返回限流。Cloud 和兼容服务的真实账户仍待验证。详见[应用与服务实测范围](docs/user/troubleshooting.md)。
 
 ### 升级前请注意
 
-- 已有 `version = 1` 配置可继续使用，启动会跳过引导。**图标与快捷键共用服务配置**，旧的在线设置和复制外发授权仍会生效。请先[复核隐私设置](docs/privacy.md)。
-- 安装版和无便携标记的源码版共用数据。先退出并[完整备份](docs/installation.md#升级前备份)。安装器拒绝同版本不同程序的覆盖安装。应用更新和词库更新需分别操作。
+- 已有 `version = 1` 配置可继续使用，启动会跳过引导。**图标与快捷键共用服务配置**，旧的在线设置和复制外发授权仍会生效。请先[复核隐私设置](docs/user/privacy.md)。
+- 安装版和无便携标记的源码版共用数据。先退出并[完整备份](docs/user/installation.md#升级前备份)。安装器拒绝同版本不同程序的覆盖安装。应用更新和词库更新需分别操作。

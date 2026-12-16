@@ -1,6 +1,6 @@
 #requires -Version 7.2
 # 只读复核 2026-12-14 的固定归档，保留已知限制。不会启动实机验收。
-param([string]$EvidenceDirectory = (Join-Path $PSScriptRoot '../docs'))
+param([string]$EvidenceDirectory = (Join-Path $PSScriptRoot '../docs/archive/phase-1'))
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 

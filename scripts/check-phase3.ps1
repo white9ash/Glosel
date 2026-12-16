@@ -1,7 +1,7 @@
 # 离线回放 C12–C14 实测与 C13、C14 合成数据。不启动 Glosel，不查询本机计数器。
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-$archive = Join-Path $PSScriptRoot '../docs/phase-3-probe'
+$archive = Join-Path $PSScriptRoot '../docs/archive/phase-3/phase-3-probe'
 $summary = Join-Path $PSScriptRoot 'summarize-phase3.ps1'
 $probe = & $summary $archive
 $body = $probe.Timings | Where-Object Metric -eq 'BodyLayoutUs'
@@ -37,7 +37,7 @@ if ($stream.Count -ne 16 -or
     throw 'C12 流式分组复算不符'
 }
 # 保留原目标的偏差，另核验 Phase 3 验收上限。复算只覆盖固定归档。
-$measured = & $summary (Join-Path $PSScriptRoot '../docs/phase-3-idle')
+$measured = & $summary (Join-Path $PSScriptRoot '../docs/archive/phase-3/phase-3-idle')
 $over = @($measured.Groups | Where-Object { !$_.IdleWithinTarget })
 $speechStages = @($measured.Peaks | Where-Object SpeechWorkers -gt 0 | Select-Object -ExpandProperty Stage | Sort-Object)
 if ($measured.Samples -ne 802 -or $measured.Groups.Count -ne 11 -or
@@ -50,7 +50,7 @@ if ($measured.Samples -ne 802 -or $measured.Groups.Count -ne 11 -or
     throw 'C13 同进程空闲实测复算不符'
 }
 Write-Output "C13 归档 11 组均在 55 MB 内，$($over[0].Stage) 为 $($over[0].MeanPrivateMB) MB，超过 50 MB 优化目标"
-$longArchive = Join-Path $PSScriptRoot '../docs/phase-3-long'
+$longArchive = Join-Path $PSScriptRoot '../docs/archive/phase-3/phase-3-long'
 $resources = Join-Path $PSScriptRoot 'summarize-measure.ps1'
 $book = & $resources -Path "$longArchive/book.csv" -Phase2 -TieredIdle -Phase2Stage control_idle
 $settings = & $resources -Path "$longArchive/settings.csv" -Phase2 -TieredIdle -Phase2Stage control_idle,repeat_idle,more_idle
@@ -100,7 +100,7 @@ function New-GloselSamples([string]$stage, [int]$count) {
     }
 }
 try {
-    $invalid = @(Import-Csv -LiteralPath "$PSScriptRoot/../docs/phase-3-latency/stream.csv")
+    $invalid = @(Import-Csv -LiteralPath "$PSScriptRoot/../docs/archive/phase-3/phase-3-latency/stream.csv")
     $invalid[0].BodyLayoutUs = $invalid[0].TerminalUs
     $invalid | Export-Csv -LiteralPath $streamFile -NoTypeInformation
     try {

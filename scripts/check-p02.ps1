@@ -1,6 +1,6 @@
 # 离线核对 P0-2 归档。禁止启动桌面程序或访问剪贴板。
 [CmdletBinding()]
-param([string]$EvidenceDirectory = (Join-Path $PSScriptRoot '../docs'))
+param([string]$EvidenceDirectory = (Join-Path $PSScriptRoot '../docs/archive/phase-0'))
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'

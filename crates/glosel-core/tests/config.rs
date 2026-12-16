@@ -2,7 +2,7 @@ use glosel_core::config::{Adapter, Config, Provider, Trigger::*};
 
 #[test]
 fn design_example_and_minimal_config_round_trip() {
-    let example = include_str!("../../../docs/phase-1.md")
+    let example = include_str!("../../../docs/archive/phase-1/phase-1.md")
         .split("```toml")
         .nth(1)
         .unwrap()

@@ -2,13 +2,13 @@
 
 ## P3-3.1 来源与交付清单
 
-2026-12-15 · [任务清单](phase-3-tasks.md#p3-3词典翻译与发音) · 基线 `0db7882`。以下是源码试用与候选包的工程边界。价格为核查日公开档位，实际以项目、地区及合同为准。标记「待核」的资料不列入本次分发范围。当前原型见[第三方声明与分发核对](phase-3-notices.md)。C23 仍要按最终 ZIP 和安装包逐文件复核。
+2026-12-15 · [任务清单](developer/phase-3-tasks.md#p3-3词典翻译与发音) · 基线 `0db7882`。以下是源码试用与候选包的工程边界。价格为核查日公开档位，实际以项目、地区及合同为准。标记「待核」的资料不列入本次分发范围。当前原型见[第三方声明与分发核对](developer/phase-3-notices.md)。C23 仍要按最终 ZIP 和安装包逐文件复核。
 
 ### 词典
 
 | 来源与费用 | 当前读写及署名 | 分发范围与缺口 |
 | --- | --- | --- |
-| [ECDICT 固定版本](https://github.com/skywind3000/ECDICT/tree/39cfb9672c0906b63569e0453c2e6abfb9ab182a)，本地查询无服务费 | [MIT](https://github.com/skywind3000/ECDICT/blob/39cfb9672c0906b63569e0453c2e6abfb9ab182a/LICENSE)，Copyright (c) 2025 Linwei。保留完整版权及许可声明。只读 SQLite，保留已安装版本。用户主动收藏本地命中后可按[交换约定](vocabulary.md)导出快照，须有相应内容使用权 | 可交付 Glosel 读取器和本机安装功能。暂不携带 CSV、SQLite、词库清单或收藏。公开源关闭。发布数据前补齐第三方词表、释义、音标和派生字段的授权链及随附声明 |
+| [ECDICT 固定版本](https://github.com/skywind3000/ECDICT/tree/39cfb9672c0906b63569e0453c2e6abfb9ab182a)，本地查询无服务费 | [MIT](https://github.com/skywind3000/ECDICT/blob/39cfb9672c0906b63569e0453c2e6abfb9ab182a/LICENSE)，Copyright (c) 2025 Linwei。保留完整版权及许可声明。只读 SQLite，保留已安装版本。用户主动收藏本地命中后可按[交换约定](developer/vocabulary.md)导出快照，须有相应内容使用权 | 可交付 Glosel 读取器和本机安装功能。暂不携带 CSV、SQLite、词库清单或收藏。公开源关闭。发布数据前补齐第三方词表、释义、音标和派生字段的授权链及随附声明 |
 | [Collins 英汉及词条发音](https://api.collinsdictionary.com/api/v1/documentation/html)，[双语档](https://www.collinsdictionary.com/collins-api)前 5,000 次/月免费，5,001–30,000 次为 £75/月另加 VAT | [API 条款](https://blog.collinsdictionary.com/terms-conditions-collins-api/)区分个人非商业用途与商业许可，按应用申请密钥，按授权显示来源及版权，禁止用存储替代后续请求。当前仅显示「Collins · 本机模拟」，不缓存、收藏或导出 | 仅保留回环模拟。无真实词条、音频、密钥或公共接口。待核英汉产品编码、展示与裁剪、音频重放、持久化及分发授权。可改用获准的本机词库 |
 
 本轮重算本地 CSV、LICENSE 和 45,789,184 字节精简库的 SHA-256，与下方 P0-3 三项摘要一致。摘要只用于识别文件。用户导入的 CSV、JSON 及其中自报的来源也不能充当再分发许可。
@@ -35,13 +35,13 @@ Google 和兼容服务只在各自实例的[内存缓存](../crates/glosel-engin
 | [Piper 1.9.1](https://pypi.org/project/piper-tts/1.9.1/) 与 [LJSpeech medium](https://huggingface.co/rhasspy/piper-voices/blob/main/en/en_US/ljspeech/medium/MODEL_CARD)，本机推理，无按次 API 费 | 界面标示 Piper。PyPI 标注 GPL-3.0-or-later。[模型文件](https://huggingface.co/rhasspy/piper-voices/blob/main/en/en_US/ljspeech/medium/en_US-ljspeech-medium.onnx)所在仓库标注 MIT，模型卡将训练集列为公共领域。分别审查引擎、权重和语料 | 不含 Python 环境、引擎、ONNX Runtime、模型及其 JSON。捆绑前逐项复核适用许可、声明、对应源码提供方式及依赖，记录具体版本 |
 | [Windows 系统合成](https://learn.microsoft.com/en-us/uwp/api/windows.media.speechsynthesis.speechsynthesizer)及桌面 SAPI，使用已装音色，无在线请求费 | 标示系统语音或回退，按语言和口音匹配。具体使用条件取决于[系统许可](https://www.microsoft.com/en-us/useterms)及音色提供方 | 不复制系统组件、音色或合成样本，不自动安装。外部音色与音频再利用权待逐项核对 |
 
-早期评估的 Google 在线 TTS 未接入，费用及限制见下方历史记录。当前功能与回退条件见[语音来源](phase-2-voice-sources.md)。
+早期评估的 Google 在线 TTS 未接入，费用及限制见下方历史记录。当前功能与回退条件见[语音来源](archive/phase-2/phase-2-voice-sources.md)。
 
 ## P0-3 翻译与数据源收尾验收
 
 2026-12-13 · Windows 11 x86_64 构建 26300 · Rust 1.100.1 MSVC · [路线图](roadmap.md) · [产品需求](requirements.md)
 
-**本报告记录 P0-3 初次核查时的结果。** 当时主程序仅支持离线回显，独立探针已能构建和查询精简词库、用本机中文音色合成语音。本轮未使用账号、密钥或用户选区，未开通服务、修改系统音色或分发数据。后续已接入本地英文单词查询并完成[网页翻译闭环](translation-acceptance.md)，最新判定见[总体验收](phase-0-acceptance.md)。
+**本报告记录 P0-3 初次核查时的结果。** 当时主程序仅支持离线回显，独立探针已能构建和查询精简词库、用本机中文音色合成语音。本轮未使用账号、密钥或用户选区，未开通服务、修改系统音色或分发数据。后续已接入本地英文单词查询并完成[网页翻译闭环](archive/phase-0/translation-acceptance.md)，最新判定见[总体验收](archive/phase-0/phase-0-acceptance.md)。
 
 ## 可用性清单
 
@@ -56,7 +56,7 @@ Google 和兼容服务只在各自实例的[内存缓存](../crates/glosel-engin
 
 ## 默认翻译的产品决策
 
-**后续更新**　[P0-3.1](default-translation.md)已确认采用第二种方案，首版优先个人自配密钥。下表保留 P0-3 核查时的取舍。
+**后续更新**　[P0-3.1](archive/phase-0/default-translation.md)已确认采用第二种方案，首版优先个人自配密钥。下表保留 P0-3 核查时的取舍。
 
 Google Cloud Translation Basic v2 支持 API Key 或 OAuth。使用前需开启 Cloud Translation API 和结算。免费额度也需要项目承担用量。显示结果时还需遵守机器翻译来源标示规则。参见 [Google 认证](https://docs.cloud.google.com/translate/docs/authentication)、[项目设置](https://docs.cloud.google.com/translate/docs/setup)、[归属要求](https://docs.cloud.google.com/translate/attribution)与[数据使用说明](https://docs.cloud.google.com/translate/data-usage)。
 
@@ -65,7 +65,7 @@ Google Cloud Translation Basic v2 支持 API Key 或 OAuth。使用前需开启 
 | 项目运营有授权的服务端 | 可保留无需个人密钥的目标 | 确认适用条款与预算，服务端持有凭据，实施额度控制、费用告警、故障处理，向用户说明文本经过的服务与保留策略。 |
 | 用户配置自己的服务凭据 | 降低原型接入成本，首次在线翻译需要配置 | 需明确确认调整首次使用目标。凭据通过系统凭据管理器保存，配置文件只存引用。 |
 
-后续[接入决策](google-translation.md)将 Google Translate 网页接口列为唯一免密钥选项。其余在线翻译服务由个人配置密钥，不在客户端内置共享凭据。
+后续[接入决策](archive/phase-0/google-translation.md)将 Google Translate 网页接口列为唯一免密钥选项。其余在线翻译服务由个人配置密钥，不在客户端内置共享凭据。
 
 **通过默认翻译路径的复测条件。** 用公开句子从实际选区触发，核对显示中文、来源标示和旧请求取消，再验证断网、额度耗尽、超时和重试。配置缺失时应跳过相应引擎，全部不可用时给出明确提示。
 
@@ -113,7 +113,7 @@ Google Cloud Translation Basic v2 支持 API Key 或 OAuth。使用前需开启 
 | 每次重新打开只读库 | 110 | 0.38090 | 0.63060 | 1.1910 |
 | 预热后复用连接 | 1,100 | 0.05905 | 0.15310 | 0.7930 |
 
-[逐次计时](dictionary-timings.csv)覆盖 SQL 执行、词形回查和字段读取。第一组包含建连，首次为 1.191 ms。第二组先跑一轮预热，允许复用预编译语句。中位数取中间值，P95 取最近秩。未清空操作系统文件缓存，重开库只模拟连接冷启动。未计应用启动、后台排队、UI、网络或译文缓存。全部样例符合预期且低于 30 ms，不能外推到全库词条或其他设备。
+[逐次计时](archive/phase-0/dictionary-timings.csv)覆盖 SQL 执行、词形回查和字段读取。第一组包含建连，首次为 1.191 ms。第二组先跑一轮预热，允许复用预编译语句。中位数取中间值，P95 取最近秩。未清空操作系统文件缓存，重开库只模拟连接冷启动。未计应用启动、后台排队、UI、网络或译文缓存。全部样例符合预期且低于 30 ms，不能外推到全库词条或其他设备。
 
 ## Windows 语音实测
 

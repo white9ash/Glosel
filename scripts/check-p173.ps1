@@ -1,5 +1,5 @@
 # 只读复核 P1-7.3 归档，不启动桌面程序或请求翻译。
-param([string]$EvidenceDirectory = (Join-Path $PSScriptRoot '../docs'))
+param([string]$EvidenceDirectory = (Join-Path $PSScriptRoot '../docs/archive/phase-1'))
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $summarize = Join-Path $PSScriptRoot 'summarize-measure.ps1'

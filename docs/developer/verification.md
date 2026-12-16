@@ -1,0 +1,72 @@
+# Glosel 验证与专项记录
+
+[返回项目首页](../../README.md) · [使用手册](../user/usage.md) · [Windows CI](../../.github/workflows/ci.yml)
+
+## 离线回归
+
+在仓库根目录按[验证步骤](../../README.md#验证)准备依赖并运行检查。日常开发可用 `./scripts/check-phase1.ps1` 复测工作区。该脚本沿用早期名称，当前也覆盖后续阶段。
+
+脚本检查格式、Clippy 和工作区测试，逐项核对 A01–A13、B01–B21、C01–C12、C15–C16、C18、C21–C23 的离线代表用例，复算 Phase 0 至 Phase 3 的历史归档。网络测试仅使用本机回环服务和模拟凭据。桌面、系统剪贴板、外部词库及设备专项默认跳过。详见[稳定性与隐私回归](../archive/phase-3/phase-3-stability.md)。
+
+只复核 MVP 数据可运行 `./scripts/check-mvp.ps1`。它读取 [55 条桌面记录](../archive/phase-1/phase-1-desktop.csv)和[性能归档](../archive/phase-1/phase-1-performance.md)，无需 Rust、联网或真实词库。A14 的三组查询后空闲平均专用工作集为 36.17–38.40 MB。分钟级采样未覆盖全天运行。
+
+## 阶段报告
+
+| 阶段 | 记录 |
+| --- | --- |
+| 发布准备 | [当前进度](phase-3-tasks.md) · [兼容性](../archive/phase-3/phase-3-compatibility.md) · [性能与长期运行](../archive/phase-3/phase-3-performance.md) · [分发](phase-3-distribution.md) · [手动更新](phase-3-releases.md) · [第三方声明核对](phase-3-notices.md) |
+| 功能迭代 | [Phase 2 移交](../archive/phase-2/phase-2-acceptance.md) · [弹窗布局](../archive/phase-2/phase-2-layouts.md) · [焦点与取词](../archive/phase-2/phase-2-focus.md) · [发音与朗读](../archive/phase-2/phase-2-voice-sources.md) · [长文驻留](../archive/phase-2/phase-2-retention.md) |
+| MVP | [Phase 1 移交](../archive/phase-1/phase-1-acceptance.md) · [应用矩阵](../archive/phase-1/phase-1-tasks.md#p1-72-跨应用桌面验收矩阵) · [查询与空闲资源](../archive/phase-1/phase-1-performance.md) |
+| 技术原型 | [Phase 0 总体验收](../archive/phase-0/phase-0-acceptance.md) · [原型记录](../archive/phase-0/phase-0.md) |
+
+候选包按 [P3-8.3 构建与核验步骤](phase-3-candidate.md)单独检查。GitHub Actions 仅保留校验报告。
+
+## P3-8.2 用户指南核对
+
+2026-12-16 · 基线 `1253b3c` · [C23](phase-3-tasks.md#验收矩阵) 部分通过。沿用 [P3-8.1 原型及摘要](phase-3-notices.md#本机验收)，本轮只更新仓库文档，未重新打包。
+
+| 核对项 | 证据与范围 |
+| --- | --- |
+| [首页](../../README.md)、[手册](../user/usage.md)和[变更日志](../../CHANGELOG.md) | 核对开发版本 0.1.0、[分发目录](phase-3-distribution.md)、[手动更新](phase-3-releases.md)、随包声明和不随包提供的词库、音色、模型及凭据。变更条目归入未发布 |
+| [安装与恢复](../user/installation.md) | 在 `target/dist` 分别用指南的 PowerShell 示例核对 ZIP 和安装包，两份均与校验文件及归档一致。内存中换成错误摘要时停止。未运行安装器 |
+| [配置与隐私](../user/privacy.md) | 在临时目录解压已核对的 ZIP，隔离 `APPDATA`。无配置时检查失败。最小 TOML 在便携及无标记程序副本均显示离线、未授权转交、复制外发规则为零，`portable` 分别为真和假。按[数据源清单](../source-acceptance.md#p3-31-来源与交付清单)核对各操作的外发和费用说明 |
+| 便携恢复 | 用[打包测试](../../scripts/build-portable.py)的合成词库和单条 CSV，安装词库、导入收藏并导出 JSON。备份后把测试配置版本改为 99，检查拒绝且原件未改。在另一目录恢复整份备份后，配置和查库通过，收藏仍为 1 条，两次 JSON 逐字节一致 |
+| [应用与服务排查](../user/troubleshooting.md) | 对照[桌面矩阵](../archive/phase-3/phase-3-compatibility.md)、[本机与真实服务记录](../archive/phase-3/phase-3-services.md)及[回环测试](../archive/phase-2/phase-2-ai-acceptance.md)。分别标明 Google 网页限流、Cloud 和兼容服务真实账户待验、用户实听范围。本轮未操作桌面、访问公网或使用个人凭据 |
+
+**离线回归**　格式、Clippy、335 项工作区测试、145 组代表用例及 8 项 Python 打包测试通过。30 项专项默认跳过。P3-6.5 和 P3-7.3 未完成的干净账户、双模式切换、真实升级和新版跳转保留原判定。发布前仍需对照最终包、许可和实际开放服务复核 C23。
+
+## 原型与专项记录
+
+以下结果对应各报告记录的历史构建。真实服务、桌面操作或系统剪贴板测试按各专项说明单独运行。
+
+**[Phase 0 总体验收](../archive/phase-0/phase-0-acceptance.md)** 汇总四项原型的结果、版本、限制和 MVP 复测项。用 PowerShell 7.2 及以上运行 `./scripts/check-phase0.ps1`，可离线核对四项归档。该命令不启动桌面程序，不请求在线服务。
+
+**[P0-3 翻译与数据源验收](../source-acceptance.md)** 已验证 ECDICT 本地建库、查询及本机中文语音合成。运行 `./scripts/check-p03.ps1` 可离线复算 1,210 次查询。英文单词查询已接入主程序，Windows 系统朗读已接入，探针可独立检查合成。
+
+**[P0-3.1 默认翻译选型](../archive/phase-0/default-translation.md)** 记录 Cloud 选型及离线模型对照。`./scripts/test-google-translation.ps1` 默认仅测模拟响应，`./scripts/check-p031.ps1` 离线复算独立英译中模型的性能数据。
+
+**[P0-3.2 Google 接入](../archive/phase-0/google-translation.md)** 已接入 Rust 客户端、Windows 普通凭据读取和弹窗。运行 `cargo test --locked --workspace` 离线验证。Cloud 真实授权待测。
+
+**[P0-3.4 同机翻译对照](../archive/phase-0/zotero-comparison.md)** 同一公开句子在 Zotero 的 CNKI 和 Google 均得到中文，Glosel 网页模式返回 429。尚未确定限流原因。
+
+**[P0-3.5 限流定位](../archive/phase-0/translation-diagnosis.md)** 固定美式英语后仍收到 HTTP 429，未提供等待时间。`.\target\release\glosel.exe --check-google-web-en` 仅发送一条公开英文样例并输出脱敏诊断。遇到 429 请停止测试。
+
+**[P0-3.6 服务可用性与降级策略](../archive/phase-0/translation-availability.md)** 限流、拒绝访问或连续故障会暂停新请求。暂停时仍能查本地词典和已有缓存。提示显示本次查询时的剩余等待时间，到期不自动重试。
+
+**[P0-3.7 真实翻译闭环](../archive/phase-0/translation-acceptance.md)** 记事本中英、日选区均成功显示中文。`--check-google-web-window` 仅允许两条公开样例逐条进入网页翻译，默认按 Esc 退出。开启 [A14 计时](../archive/phase-1/phase-1-performance.md#复核与复测)时，Esc 收起并停止查询，启动满 180 秒退出。
+
+**[P0-4 请求调度与性能验收](../archive/phase-0/scheduling-acceptance.md)** 使用模拟引擎验证取消、乱序、超时和回退。运行 `cargo test --locked -p glosel-engine --test scheduling` 可离线复测。构建发布版并关闭其他 Glosel 实例后，运行 `./scripts/measure.ps1` 测量 40 次查询，或用 `./scripts/measure.ps1 -Long` 做约 3 分钟的分轮测量。两者均会在当前桌面显示公开示例并自动退出。
+
+**[P0-1 窗口交互与兼容性验收](../archive/phase-0/window-acceptance.md)** 已覆盖 Windows 11 单屏 125% 下的焦点、拖动、滚动、选字复制和 Esc。Windows 10、其他缩放和异 DPI 双屏仍需实机验证。运行 `./target/release/glosel.exe --check-window` 可打开任务栏可见的交互样例，支持[弹窗交互检查](../archive/phase-1/phase-1-tasks.md#p1-63-弹窗内外事件关闭行为与焦点保持)。按 Esc、外部点击、外部滚动或切窗会退出，最长运行 5 分钟。只有点击复制按钮才会写入剪贴板。
+
+**[P0-2 取词兼容性验收](../archive/phase-0/selection-acceptance.md)已通过 Windows 11 原型验证。** 报告包含应用矩阵、回退限制和[139 条只读回归记录](../archive/phase-0/selection-acceptance.csv)。运行 `./scripts/check-p02.ps1` 可离线核对归档数据。
+
+[取词稳定性验证](../archive/phase-0/selection-stability.md)覆盖连续改选、取消、失焦、迟到结果及剪贴板竞争写入。使用 `--check-uia` 可只读复测 Alt+Q 弹窗。
+
+[PDF 取词兼容性修复](../archive/phase-0/pdf-selection.md)记录了 Chrome 跨行、Edge 末词与跨行边界的实测结果及限制。
+
+[真实应用性能验证](../archive/phase-0/real-app-performance.md)分别记录了 Chrome、Edge、Word、VS Code 和内置 PDF 阅读器的取词耗时、正确性及失败原因。
+
+[取词性能专项](../archive/phase-0/selection-performance.md)记录了只读 UIA、经典 Edit 回退和 Alt+Q 的首次及连续取词耗时，并提供[逐次数据](../archive/phase-0/selection-timings.csv)。真实剪贴板测试需单独运行。
+
+[取词兼容性记录](../archive/phase-0/selection-compatibility.md)包含逐应用实测结果和样例复测命令。[剪贴板安全性专项](../archive/phase-0/clipboard-safety.md)记录多格式恢复、跳过条件与跨进程复制测试。[原型记录](../archive/phase-0/phase-0.md)包含性能基线和未验证项。另见[需求](../requirements.md)、[架构](../architecture.md)和[路线图](../roadmap.md)。

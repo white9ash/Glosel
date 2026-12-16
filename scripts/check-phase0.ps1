@@ -1,7 +1,7 @@
 #requires -Version 7.2
 # 只读复核 Phase 0 的固定归档。无需联网、桌面、真实词库或凭据。
 [CmdletBinding()]
-param([string]$EvidenceDirectory = (Join-Path $PSScriptRoot '../docs'))
+param([string]$EvidenceDirectory = (Join-Path $PSScriptRoot '../docs/archive/phase-0'))
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'

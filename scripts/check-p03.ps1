@@ -1,5 +1,5 @@
 # 离线复算词典探针的固定公开样例。无网络、密钥或词库依赖。
-param([string]$Path = (Join-Path $PSScriptRoot '../docs/dictionary-timings.csv'))
+param([string]$Path = (Join-Path $PSScriptRoot '../docs/archive/phase-0/dictionary-timings.csv'))
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $expected = [ordered]@{

@@ -1,5 +1,5 @@
 # 从归档复算独立进程的英译中耗时，无需模型或网络。
-param([string]$Path = (Join-Path $PSScriptRoot '../docs/default-translation-local.csv'))
+param([string]$Path = (Join-Path $PSScriptRoot '../docs/archive/phase-0/default-translation-local.csv'))
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest

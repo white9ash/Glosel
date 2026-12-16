@@ -1,6 +1,6 @@
 # 复算 C12 词库或流式归档。只检查记录完整性，超出目标的测量仍保留。
 param(
-    [string]$Directory = (Join-Path $PSScriptRoot '../docs/phase-3-latency'),
+    [string]$Directory = (Join-Path $PSScriptRoot '../docs/archive/phase-3/phase-3-latency'),
     [switch]$Preopened,
     [switch]$Stream
 )

@@ -24,7 +24,7 @@ fn invalid(input: &str, field: &str) {
 
 #[test]
 fn b10_documented_example_keeps_ai_first_and_does_not_enable_google_implicitly() {
-    let example = include_str!("../../../docs/usage.md")
+    let example = include_str!("../../../docs/user/usage.md")
         .split("### 多服务配置")
         .nth(1)
         .unwrap()
