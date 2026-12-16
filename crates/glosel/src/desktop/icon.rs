@@ -14,6 +14,8 @@ use gpui::{prelude::*, *};
 use std::time::Instant;
 
 struct Icon {
+    letters: [gpui::Path; 2],
+    scale: f32,
     id: Option<RequestId>,
     pressed: Option<RequestId>,
     tx: Sender<Command>,
@@ -29,6 +31,40 @@ impl Icon {
         };
         let _ = self.tx.try_send(Command::Input(input));
     }
+}
+
+// T 的横笔边缘贴齐物理像素，奇数宽的竖笔在中线两侧均分半像素，保持左右对称。
+fn letter(scale: f32, pressed: bool) -> Result<gpui::Path> {
+    let center = (ICON_PADDING + ICON_SIZE / 2) as f32;
+    let shift = if pressed { 1. / scale } else { 0. };
+    let at = |x, y| point(px(center + x), px(center + y + shift));
+    let snap = |v: f32| (v * scale).round() / scale;
+    let arm = snap(5.6);
+    let stem = snap(2.45) / 2.;
+    let top = snap(-5.6);
+    let under = top + snap(2.25);
+    let bottom = snap(6.55);
+    let r = 0.72;
+    let mut t = PathBuilder::fill();
+    t.move_to(at(-arm + r, top));
+    t.line_to(at(arm - r, top));
+    t.curve_to(at(arm, top + r), at(arm, top));
+    t.line_to(at(arm, under - r));
+    t.curve_to(at(arm - r, under), at(arm, under));
+    t.line_to(at(stem + r, under));
+    t.curve_to(at(stem, under + r), at(stem, under));
+    t.line_to(at(stem, bottom - r));
+    t.curve_to(at(stem - r, bottom), at(stem, bottom));
+    t.line_to(at(-stem + r, bottom));
+    t.curve_to(at(-stem, bottom - r), at(-stem, bottom));
+    t.line_to(at(-stem, under + r));
+    t.curve_to(at(-stem - r, under), at(-stem, under));
+    t.line_to(at(-arm + r, under));
+    t.curve_to(at(-arm, under - r), at(-arm, under));
+    t.line_to(at(-arm, top + r));
+    t.curve_to(at(-arm + r, top), at(-arm, top));
+    t.close();
+    t.build()
 }
 
 fn shadows(scale: f32, depth: f32) -> Vec<BoxShadow> {
@@ -60,7 +96,17 @@ impl Render for Icon {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = crate::theme::IconColors::resolve(window, cx);
         let scale = window.scale_factor();
+        if self.scale != scale {
+            match letters(scale) {
+                Ok(paths) => {
+                    self.letters = paths;
+                    self.scale = scale;
+                }
+                Err(error) => tracing::warn!(%error, "保留原有划词图标字形"),
+            }
+        }
         let pressed = self.pressed.is_some();
+        let letter = self.letters[usize::from(pressed)].clone();
         let background = |[start, end]: [Rgba; 2]| {
             linear_gradient(
                 165.,
@@ -107,7 +153,15 @@ impl Render for Icon {
                 MouseButton::Right,
                 cx.listener(|view, _, _, _| view.finish(false)),
             )
-            .child(crate::logo::mark(p.ink, pressed));
+            .child(
+                canvas(
+                    |_, _, _| (),
+                    move |_, _, window, _| {
+                        window.paint_path(letter, p.ink);
+                    },
+                )
+                .size_full(),
+            );
         div()
             .size_full()
             .flex()
@@ -115,6 +169,10 @@ impl Render for Icon {
             .justify_center()
             .child(button)
     }
+}
+
+fn letters(scale: f32) -> Result<[gpui::Path; 2]> {
+    Ok([letter(scale, false)?, letter(scale, true)?])
 }
 
 #[derive(Default)]
@@ -131,6 +189,7 @@ impl IconWindow {
     // 首次创建会让出界面线程。保持隐藏，调用方恢复后先检查排队中的失效事件。
     pub async fn prepare(&mut self, cx: &mut AsyncApp, tx: Sender<Command>) -> Result<()> {
         if self.window.is_none() {
+            let letters = letters(1.)?;
             let side = px((ICON_SIZE + 2 * ICON_PADDING) as f32);
             let options = WindowOptions {
                 kind: WindowKind::PopUp,
@@ -157,6 +216,8 @@ impl IconWindow {
                         false
                     });
                     cx.new(|_| Icon {
+                        letters,
+                        scale: 1.,
                         id: None,
                         pressed: None,
                         tx,
@@ -236,6 +297,8 @@ mod tests {
         ] {
             let (tx, rx) = async_channel::unbounded();
             let mut view = Icon {
+                letters: super::letters(1.).unwrap(),
+                scale: 1.,
                 id: Some(id),
                 pressed,
                 tx,

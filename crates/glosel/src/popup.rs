@@ -1,5 +1,6 @@
 mod definitions;
 pub(crate) mod favorite;
+mod logo;
 mod speech;
 use crate::startup::Service;
 use crate::theme::Flyout;
@@ -562,7 +563,7 @@ impl Popup {
                             .justify_center()
                             .rounded(px(5.))
                             .bg(p.mark)
-                            .child(crate::logo::mark(p.on_mark, false)),
+                            .child(logo::mark(p.on_mark)),
                     )
                     .child(
                         self.visible_source()
