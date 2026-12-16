@@ -82,8 +82,6 @@ pub(crate) struct Flyout {
     pub highlight: Rgba,
     pub warn: Rgba,
     pub mark: Rgba,
-    pub mark_light: Rgba,
-    pub mark_hover: Rgba,
     pub on_mark: Rgba,
 }
 
@@ -108,9 +106,33 @@ impl Flyout {
             highlight: pair(0xcce4fc, 0x214f73),
             warn: pair(0x945006, 0xffcf86),
             mark: pair(0x245f94, 0xa2d0fa),
-            mark_light: pair(0x3275bc, 0xc0e4ff),
-            mark_hover: pair(0x164d80, 0xc1e1ff),
             on_mark: pair(0xffffff, 0x0d2b47),
+        }
+    }
+}
+
+// 桌面图标与弹窗标记分别配色。每一对颜色从上到下组成同方向的渐变。
+#[derive(Clone, Copy)]
+pub(crate) struct IconColors {
+    pub ink: Rgba,
+    pub normal: [Rgba; 2],
+    pub hover: [Rgba; 2],
+    pub pressed: [Rgba; 2],
+}
+
+impl IconColors {
+    pub(crate) fn resolve(window: &mut Window, cx: &App) -> Self {
+        let (mode, _) = typography(window, cx);
+        Self::new(mode, window.appearance())
+    }
+
+    fn new(mode: Theme, system: WindowAppearance) -> Self {
+        let pair = colors(mode, system);
+        Self {
+            ink: pair(0xffffff, 0xebf5ff),
+            normal: [pair(0x406e99, 0x465f79), pair(0x30567d, 0x32485f)],
+            hover: [pair(0x4776a1, 0x506d8b), pair(0x38638c, 0x3c5771)],
+            pressed: [pair(0x335c83, 0x394f66), pair(0x2b4e70, 0x2c4055)],
         }
     }
 }
@@ -156,7 +178,7 @@ impl Palette {
 
 #[cfg(test)]
 mod tests {
-    use super::{Flyout, Palette, Theme, WindowAppearance};
+    use super::{Flyout, IconColors, Palette, Theme, WindowAppearance};
     #[test]
     fn b20_fixed_themes_override_system_and_keep_text_readable() {
         let light = Palette::new(Theme::Light, WindowAppearance::Dark);
@@ -170,6 +192,7 @@ mod tests {
         ] {
             assert_eq!(Palette::new(Theme::System, appearance).bg, p.bg);
             let f = Flyout::new(Theme::System, appearance);
+            let icon = IconColors::new(Theme::System, appearance);
             for (fg, bg) in [
                 (p.text, p.bg),
                 (p.muted, p.panel),
@@ -183,13 +206,18 @@ mod tests {
                 (f.muted, f.surface),
                 (f.muted, f.highlight),
                 (f.on_mark, f.mark),
-                (f.on_mark, f.mark_light),
-                (f.on_mark, f.mark_hover),
                 (f.warn, f.surface),
                 (f.accent, f.toolbar),
                 (f.accent, f.hover),
                 (f.accent, f.pressed),
-            ] {
+            ]
+            .into_iter()
+            .chain(
+                [icon.normal, icon.hover, icon.pressed]
+                    .into_iter()
+                    .flatten()
+                    .map(|bg| (icon.ink, bg)),
+            ) {
                 let luminance = |v: gpui::Rgba| {
                     let linear = |n: f32| {
                         if n <= 0.04045 {
