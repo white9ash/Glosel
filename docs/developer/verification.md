@@ -177,6 +177,29 @@ $env:GLOSEL_C05_EDIT = (Resolve-Path 'target/debug/build/glosel-platform/<构建
 cargo test --locked --offline -p glosel --bin glosel desktop::work::upload::c05_desktop_edit_local_only -- --ignored --exact --nocapture
 ```
 
+## C06　弹窗交互
+
+2026-12-16，Windows 11 单屏 125%，基于 `f394ac8`。前三项使用[窗口专项](../../crates/glosel/src/desktop/popup_check.rs)，测试程序 SHA-256 前缀为 `178581E19384`。最后两项使用下文 C12 修复版 Release。拖动、复制和滚动由 Computer Use 操作。
+
+| 步骤 | 观察结果 |
+| --- | --- |
+| 四角复用同一窗口，浅色 16 和深色 20，分别显示单词、短语、长文和带 Google 标识的模拟长文 | 32/32 通过。窗口在工作区内，滚动范围与内容匹配，同进程参照窗口保持前台 |
+| 将短句标题向右拖动，等正文依次变为长文、四行和短句 | 三次排版都保持拖动后的位置。滚动范围从 100 变为 0，最终短句无残留滚动范围 |
+| 仅用本机 HTTP 回环生成两行译文，在正文内从首行末尾反向拖到首字，复制选区。单击第二行取消选区，再复制全文 | 两次均显示「已复制」。粘贴到空白记事本，第一次只有首行「按自己的节奏阅读。📖」，第二次另起一行包含「这是一支笔。」。均未带标题、机器翻译字样或 Google 标识 |
+| 长文内下滚至末段，再上滚至首段，随后滚动记事本 | 标题和复制按钮固定，内部滚动不关闭。工具激活过弹窗，回到记事本时记录为 `switch`，不计为外部滚轮 |
+| 独立重开，保持记事本前台，不操作弹窗，直接在窗外滚动 | 弹窗关闭，日志为 `reason="wheel"`、`focus_unchanged=true` |
+
+Computer Use 操作弹窗时会激活目标窗口，拖动日志出现 `by_click=false` 和 `focus_unchanged=false`。物理鼠标拖动时的焦点、其他缩放和异 DPI 跨屏仍待复核。当前只验证了正文内起止的反向选择，拖到左侧留白时未观察到选区。
+
+逐条运行。最后一条会在点击复制按钮后覆盖系统剪贴板，须先另存重要内容并获得授权。仅粘贴到临时空白文档，核对后撤销。
+
+```powershell
+cargo test --locked --offline -p glosel --bin glosel desktop::popup_check::c06_corners_reuse_one_popup_for_each_layout_and_font -- --ignored --exact --nocapture
+cargo test --locked --offline -p glosel --bin glosel desktop::popup_check::drag_before_async_resize -- --ignored --exact --nocapture
+./target/release/glosel.exe --check-window
+cargo test --locked --offline -p glosel --bin glosel desktop::popup_check::copy_loopback_result_on_desktop -- --ignored --exact --nocapture
+```
+
 ## C12　查词后退出
 
 2026-12-16，沿用 Windows 11 单屏 125% 环境及已安装的托管 ECDICT。Computer Use 操作记事本[双入口样例](../../fixtures/Glosel-P13.txt)。开启 `GLOSEL_PERF=1`，以 `--measure-latency` 启动隔离便携版，关闭复制和联网。每轮独立启动，四次查词并收到末次结果排版后自动退出。等进程结束后再检查退出码、标准错误和完整日志。
