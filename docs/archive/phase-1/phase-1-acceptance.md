@@ -6,7 +6,7 @@
 
 ## 接手时先做什么
 
-1. 在 Windows x64 安装 Rustup、MSVC C++ 构建工具及 Windows SDK。从工程根目录按 [README](../../../README.md#验证) 准备锁定依赖。运行 `./scripts/check-phase1.ps1`，再运行 `cargo build --offline --locked --release -p glosel`。用 `Get-FileHash .\target\release\glosel.exe` 记录本次构建。
+1. 在 Windows x64 安装 Rustup、MSVC C++ 构建工具及 Windows SDK。从工程根目录按 [本地验证](../../../CONTRIBUTING.md#本地验证) 准备锁定依赖。运行 `./scripts/check-phase1.ps1`，再运行 `cargo build --offline --locked --release -p glosel`。用 `Get-FileHash .\target\release\glosel.exe` 记录本次构建。
 2. 运行 `.\target\release\glosel.exe --demo` 验证窗口，Esc 退出。不需要在线服务或词库。准备常驻试用时先检查 `%APPDATA%\Glosel\config.toml`。已有在线配置会直接生效，勿用敏感选区试验。
 3. 新环境运行 `--init-config` 生成离线模板，运行 `--check-config` 校验。另备 [ECDICT 精简库](../../source-acceptance.md)，放在 EXE 同目录或工程的 `target/p03/ecdict-p03.sqlite`，用 `--check-dictionary` 自检。无参数启动，在记事本双击 [bilingual](../../../fixtures/Glosel-P13.txt)，左击「译」应看到「双语的」，也可按 Alt + Q。Esc 收起，右击托盘退出。
 4. 仅在允许将选区放入请求 URL 时选择 `google-web`。按 [A11 步骤](phase-1-tasks.md#p1-64-翻译结果来源标识复制与连续查询联测)在普通常驻模式用[两句公开样例](../../../fixtures/Glosel-P032.txt)核对中译、来源、选区和连续查询。遇到 429 或其他异常即停。恢复离线使用时设回 `offline`、校验并重启。复制回退及复制结果外发默认都关闭。

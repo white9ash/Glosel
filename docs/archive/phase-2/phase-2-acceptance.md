@@ -10,7 +10,7 @@
 
 ## 接手与复现
 
-1. Windows x86_64 安装 Rustup、MSVC 和 Windows SDK，按 [README](../../../README.md#验证) 准备锁定依赖。在工程根目录执行下列离线命令。脚本复算固定归档，实际桌面和外部服务需另测。
+1. Windows x86_64 安装 Rustup、MSVC 和 Windows SDK，按 [本地验证](../../../CONTRIBUTING.md#本地验证) 准备锁定依赖。在工程根目录执行下列离线命令。脚本复算固定归档，实际桌面和外部服务需另测。
 2. 在隔离账户用 `--init-config` 建立[离线模板](../../../crates/glosel/src/config.template.toml)，用 `--check-config` 核对。验证首次引导时另用无配置环境直接无参启动，不预先建文件。首次引导默认勾选登录启动，若不测试注册请取消勾选。
 3. 另备可信的[本机 ECDICT](../../user/usage.md#手动检查和更新本地词库)，用 `--check-dictionary` 自检。在离线配置下无参启动，双击[样例](../../../fixtures/Glosel-P13.txt)中的 bilingual，左击「译」应见「双语的」，点击「收藏」。改选 actioned 并按 Alt + Q 应见原形 action，Esc 收起。从托盘打开生词本核对首词。多服务只用[回环步骤](phase-2-ai-acceptance.md#离线复测)复现，个人服务另行验证。
 

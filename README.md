@@ -60,7 +60,7 @@ Google 网页翻译是实验选项，可能遇到限流。选用 Google 服务�
 
 欢迎查看[路线图](docs/roadmap.md)，或通过 [Issues](https://github.com/white9ash/Glosel/issues) 提交问题和建议。报告问题时可使用[反馈模板](docs/user/troubleshooting.md#反馈问题)，请勿附上密钥、私人文档或真实剪贴板内容。
 
-提交 Pull Request 前，可先阅读[开发指南](AGENTS.md)与[技术架构](docs/architecture.md)，为改动补充测试并运行下方检查。
+小改动欢迎直接提交 PR。详见[贡献指南](CONTRIBUTING.md)。安全或隐私问题请[私下报告](SECURITY.md)。
 
 ### 验证
 

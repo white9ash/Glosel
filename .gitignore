@@ -1,2 +1,11 @@
 /target/
 /scripts/__pycache__/
+
+# 手册中的收藏导出和本地试用数据
+/glosel.json
+/glosel.csv
+/glosel.portable
+/GloselData/
+/ecdict-p03.sqlite
+/.env
+/.env.local

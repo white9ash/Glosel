@@ -1,4 +1,6 @@
-# Glosel 开发指南
+# Glosel 开发助手指令
+
+本文件面向在仓库中执行任务的自动化开发助手。外部贡献者请阅读 [CONTRIBUTING.md](CONTRIBUTING.md)。本机回归流程见[开发与验证](docs/developer/verification.md)，助手另须遵守下列操作约束。
 
 Glosel 是一个以 Rust 为主要编程语言的划词翻译项目。核心流程是获取用户选中的文本、请求翻译并展示结果。开发时优先保证取词准确、响应及时，并尽量避免打断用户在原应用中的操作。
 
@@ -36,7 +38,7 @@ Glosel 是一个以 Rust 为主要编程语言的划词翻译项目。核心流�
 
 ## 验证改动
 
-创建 `Cargo.toml` 后，在 Cargo 工程根目录运行以下检查，并通过 GitHub Actions 持续集成执行。Clippy 警告视为错误。
+在 Cargo 工程根目录运行以下检查，并通过 GitHub Actions 持续集成执行。Clippy 警告视为错误。
 
 ```sh
 cargo fmt --all -- --check

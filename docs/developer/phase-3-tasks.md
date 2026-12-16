@@ -44,7 +44,7 @@
 
 ### P3-1.1 首轮复现
 
-在 Windows x86_64 工程根目录按 [README](../../README.md#验证) 准备锁定依赖。先离线复算历史归档，再记录本轮提交、工具链和 Release 文件摘要。
+在 Windows x86_64 工程根目录按 [本地验证](../../CONTRIBUTING.md#本地验证) 准备锁定依赖。先离线复算历史归档，再记录本轮提交、工具链和 Release 文件摘要。
 
 ```powershell
 git rev-parse HEAD

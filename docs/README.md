@@ -13,6 +13,7 @@
 
 ## 了解项目
 
+- [贡献指南](../CONTRIBUTING.md)说明如何反馈和提交改动。涉及敏感问题请[私下报告](../SECURITY.md)。
 - [产品需求](requirements.md)和[路线图](roadmap.md)说明目标、进展和仍待验证的环境。
 - [技术架构](architecture.md)介绍模块和查询流程。[生词本数据约定](developer/vocabulary.md)说明导入、导出和迁移。
 - [验证方法](developer/verification.md)提供离线回归入口。[验收清单](developer/phase-3-tasks.md)跟踪发布前的待办事项。
