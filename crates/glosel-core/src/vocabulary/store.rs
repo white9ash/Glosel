@@ -283,7 +283,10 @@ pub(super) fn search(
     let index = index.min(count.saturating_sub(1) / PAGE_SIZE);
     let sql = format!(
         "SELECT id,original,definition,source,created_at_ms,kind,
-        datetime(created_at_ms / 1000, 'unixepoch') {filter}
+        datetime(created_at_ms / 1000, 'unixepoch'),
+        datetime(created_at_ms / 1000, 'unixepoch', 'localtime'),
+        CAST(julianday(date('now', 'localtime')) -
+             julianday(date(created_at_ms / 1000, 'unixepoch', 'localtime')) AS INTEGER) {filter}
         ORDER BY created_at_ms {direction}, id {direction} LIMIT ?3 OFFSET ?4"
     );
     let items = snapshot
@@ -294,6 +297,7 @@ pub(super) fn search(
                 Ok(Item {
                     saved: saved_record(row)?,
                     utc: row.get(6)?,
+                    local: row.get::<_, Option<String>>(7)?.zip(row.get(8)?),
                 })
             },
         )?

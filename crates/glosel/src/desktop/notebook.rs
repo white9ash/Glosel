@@ -24,6 +24,7 @@ mod tests {
                     )
                     .unwrap(),
                 },
+                local: None,
                 utc: "1970-01-01 00:00:00".into(),
             }],
         };
@@ -209,15 +210,22 @@ impl Results {
             .find(|item| Some(item.saved.id) == self.selected)
     }
 
+    fn position(&self) -> Option<usize> {
+        self.page
+            .items
+            .iter()
+            .position(|item| Some(item.saved.id) == self.selected)
+    }
+
     fn empty_label(&self) -> &'static str {
         if self.loading {
             "正在读取…"
         } else if self.error.is_some() {
             "读取失败，请刷新重试"
         } else if self.query.is_empty() {
-            "还没有收藏。在单词或短语弹窗中点击「收藏」即可添加。"
+            "还没有收藏"
         } else {
-            "没有匹配项，试试其他原文或释义。"
+            "没有匹配的词条"
         }
     }
 }
@@ -226,6 +234,9 @@ pub(super) struct Notebook {
     book: Arc<Vocabulary>,
     search: Entity<Field>,
     results: Results,
+    pending: Option<Task<()>>,
+    typed: Option<String>,
+    export_open: bool,
     deleting: bool,
     exchanging: bool,
     notice: Option<String>,
@@ -240,12 +251,25 @@ impl Notebook {
         let search = Field::search(cx);
         cx.subscribe(&search, |this, _, _: &Submitted, cx| this.submit(cx))
             .detach();
+        cx.observe(&search, |this, field, cx| {
+            let value = field.read(cx).value().map(|s| s.trim().to_owned());
+            if this.typed != value {
+                this.typed = value;
+                this.results.confirm = None;
+                this.schedule(cx);
+                cx.notify();
+            }
+        })
+        .detach();
         let detail = cx.new(|_| Popup::default());
         let words = Self::word_worker(detail.downgrade(), cx);
         let mut this = Self {
             book: Arc::new(book),
             search,
             results: Results::default(),
+            pending: None,
+            typed: Some(String::new()),
+            export_open: false,
             deleting: false,
             exchanging: false,
             notice: None,
@@ -322,6 +346,7 @@ impl Notebook {
             return;
         }
         self.results.confirm = None;
+        self.export_open = false;
         self.results.error = None;
         self.exchanging = true;
         self.notice = Some("正在处理生词文件…".into());
@@ -358,6 +383,7 @@ impl Notebook {
                 this.exchanging = false;
                 let refresh = import && matches!(result, Some(Ok(_)));
                 this.notice = result.map(|result| result.unwrap_or_else(|e| e.to_string()));
+                this.schedule(cx);
                 if refresh {
                     this.load(0, cx);
                 }
@@ -368,6 +394,10 @@ impl Notebook {
     }
 
     fn load(&mut self, index: u64, cx: &mut Context<Self>) {
+        self.load_page(index, false, cx);
+    }
+
+    fn load_page(&mut self, index: u64, last: bool, cx: &mut Context<Self>) {
         if self.busy() {
             return;
         }
@@ -384,6 +414,13 @@ impl Notebook {
             let _ = this.update(cx, |this, cx| {
                 if this.results.finish(generation, page) {
                     this.list = ScrollHandle::new();
+                    if last {
+                        this.results.selected =
+                            this.results.page.items.last().map(|item| item.saved.id);
+                    }
+                    if let Some(i) = this.results.position() {
+                        this.list.scroll_to_item(i);
+                    }
                     this.show_detail(cx);
                     cx.notify();
                 }
@@ -393,6 +430,72 @@ impl Notebook {
         cx.notify();
     }
 
+    // 组合输入期间不查询。替换任务会取消上一次计时，已发出的查询由 generation 过滤。
+    fn schedule(&mut self, cx: &mut Context<Self>) {
+        self.pending = None;
+        if self.busy() || self.typed.as_ref().is_none_or(|q| q == &self.results.query) {
+            return;
+        }
+        let timer = cx
+            .background_executor()
+            .timer(std::time::Duration::from_millis(220));
+        self.pending = Some(cx.spawn(async move |this, cx| {
+            timer.await;
+            let _ = this.update(cx, |this, cx| this.submit(cx));
+        }));
+    }
+
+    fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if event.keystroke.modifiers.modified() || self.search.read(cx).value().is_none() {
+            return;
+        }
+        let key = event.keystroke.key.as_str();
+        if self.export_open {
+            self.export_open = false;
+            cx.notify();
+            if key == "escape" {
+                cx.stop_propagation();
+                window.prevent_default();
+            }
+            return;
+        }
+        if self.busy()
+            || self.results.loading
+            || self.pending.is_some()
+            || !matches!(key, "up" | "down")
+        {
+            return;
+        }
+        let Some(i) = self.results.position() else {
+            return;
+        };
+        cx.stop_propagation();
+        window.prevent_default();
+        let page = &self.results.page;
+        if key == "up" && i == 0 {
+            if page.index > 0 {
+                self.load_page(page.index - 1, true, cx);
+            }
+        } else if key == "down" && i + 1 == page.items.len() {
+            if page.index + 1 < page.count.div_ceil(PAGE_SIZE) {
+                self.load_page(page.index + 1, false, cx);
+            }
+        } else {
+            let next = if key == "up" { i - 1 } else { i + 1 };
+            self.select(next, cx);
+        }
+    }
+
+    fn select(&mut self, index: usize, cx: &mut Context<Self>) {
+        if let Some(item) = self.results.page.items.get(index) {
+            self.results.selected = Some(item.saved.id);
+            self.results.confirm = None;
+            self.list.scroll_to_item(index);
+            self.show_detail(cx);
+            cx.notify();
+        }
+    }
+
     fn submit(&mut self, cx: &mut Context<Self>) {
         if self.busy() {
             return;
@@ -400,6 +503,7 @@ impl Notebook {
         let Some(query) = self.search.read(cx).value() else {
             return;
         };
+        self.pending = None;
         self.results.query = query.trim().to_owned();
         self.load(0, cx);
     }
@@ -420,6 +524,7 @@ impl Notebook {
             let outcome = book.remove(id).await;
             let _ = this.update(cx, |this, cx| {
                 this.deleting = false;
+                this.schedule(cx);
                 match outcome {
                     Ok(_) => this.load(this.results.page.index, cx),
                     Err(error) => {
@@ -459,7 +564,31 @@ impl Notebook {
                         )
                     },
                 )
-                .child(self.results.empty_label());
+                .child(
+                    div()
+                        .text_base()
+                        .text_color(p.text)
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(self.results.empty_label()),
+                )
+                .when(
+                    !self.results.loading && self.results.error.is_none(),
+                    |body| {
+                        if self.results.query.is_empty() {
+                            body.child(
+                                "选中英文单词或短语，点击本地词典弹窗中的空心星，即可在这里复习。",
+                            )
+                        } else {
+                            body.child("试试更短的原文或中文释义。").child(
+                                button(p, "all", "查看全部收藏").on_click(cx.listener(
+                                    |this, _, window, cx| {
+                                        this.search.update(cx, |field, cx| field.clear(window, cx));
+                                    },
+                                )),
+                            )
+                        }
+                    },
+                );
         };
         let generation = self.results.generation;
         let list = div()
@@ -473,59 +602,63 @@ impl Notebook {
             .flex_none()
             .overflow_y_scroll()
             .track_scroll(&self.list)
-            .children(self.results.page.items.iter().map(|row| {
-                let id = row.saved.id;
-                let selected = self.results.selected == Some(id);
-                let record = &row.saved.record;
-                let label = record
-                    .original
-                    .split_whitespace()
-                    .collect::<Vec<_>>()
-                    .join(" ");
-                div()
-                    .id(("word", id as u64))
-                    .role(Role::ListBoxOption)
-                    .aria_label(label.clone())
-                    .aria_selected(selected)
-                    .px_3()
-                    .py_2()
-                    .border_l(px(3.))
-                    .border_color(if selected { p.accent } else { p.surface })
-                    .cursor_pointer()
-                    .when(selected, |row| row.bg(p.tint).text_color(p.accent))
-                    .when(!selected, |row| row.hover(move |s| s.bg(p.hover)))
-                    .active(move |s| s.bg(p.pressed))
-                    .child(
+            .children(
+                self.results
+                    .page
+                    .items
+                    .iter()
+                    .enumerate()
+                    .map(|(index, row)| {
+                        let id = row.saved.id;
+                        let selected = self.results.selected == Some(id);
+                        let record = &row.saved.record;
+                        let label = record
+                            .original
+                            .split_whitespace()
+                            .collect::<Vec<_>>()
+                            .join(" ");
                         div()
-                            .truncate()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(label),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .line_height(rems(1.25))
-                            .text_color(p.muted)
-                            .truncate()
+                            .id(("word", id as u64))
+                            .role(Role::ListBoxOption)
+                            .aria_label(label.clone())
+                            .aria_selected(selected)
+                            .px_3()
+                            .py_2()
+                            .border_l(px(3.))
+                            .border_color(if selected { p.accent } else { p.surface })
+                            .cursor_pointer()
+                            .when(selected, |row| row.bg(p.tint).text_color(p.accent))
+                            .when(!selected, |row| row.hover(move |s| s.bg(p.hover)))
+                            .active(move |s| s.bg(p.pressed))
                             .child(
-                                record
-                                    .definition
-                                    .trim_start()
-                                    .lines()
-                                    .next()
-                                    .unwrap_or_default()
-                                    .to_owned(),
-                            ),
-                    )
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        if !this.busy() && this.results.generation == generation {
-                            this.results.selected = Some(id);
-                            this.results.confirm = None;
-                            this.show_detail(cx);
-                            cx.notify();
-                        }
-                    }))
-            }));
+                                div()
+                                    .truncate()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(label),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .line_height(rems(1.25))
+                                    .text_color(p.muted)
+                                    .truncate()
+                                    .child(
+                                        record
+                                            .definition
+                                            .trim_start()
+                                            .lines()
+                                            .next()
+                                            .unwrap_or_default()
+                                            .to_owned(),
+                                    ),
+                            )
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                if !this.busy() && this.results.generation == generation {
+                                    this.select(index, cx);
+                                }
+                            }))
+                    }),
+            );
         let details = div().flex_1().min_w_0().child(self.detail.clone());
         body.child(list).child(details)
     }
@@ -576,11 +709,13 @@ impl Render for Notebook {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let (p, font) = crate::theme::resolve(window, cx);
         let field = self.search.clone();
+        let open_on_press = !self.export_open;
         let page = &self.results.page;
         let index = page.index;
         let pages = page.count.div_ceil(PAGE_SIZE);
         let oldest = self.results.order == Order::Oldest;
         div()
+            .capture_key_down(cx.listener(Self::key))
             .size_full()
             .flex()
             .flex_col()
@@ -637,12 +772,61 @@ impl Render for Notebook {
                             button(p, "import", "导入")
                                 .on_click(cx.listener(|this, _, _, cx| this.exchange(None, cx))),
                         )
-                        .child(button(p, "csv", "导出全部 CSV").on_click(
-                            cx.listener(|this, _, _, cx| this.exchange(Some("glosel.csv"), cx)),
-                        ))
-                        .child(button(p, "json", "导出全部 JSON").on_click(
-                            cx.listener(|this, _, _, cx| this.exchange(Some("glosel.json"), cx)),
-                        ))
+                        .child(
+                            div()
+                                .relative()
+                                .child(
+                                    button(p, "export", "导出全部")
+                                        .child(ui::symbol("\u{e70d}"))
+                                        .aria_toggled(self.export_open.into())
+                                        .on_mouse_down(
+                                            MouseButton::Left,
+                                            cx.listener(move |this, _, _, cx| {
+                                                if !this.busy() {
+                                                    this.export_open = open_on_press;
+                                                    cx.notify();
+                                                }
+                                            }),
+                                        ),
+                                )
+                                .when(self.export_open, |anchor| {
+                                    anchor.child(deferred(
+                                        div()
+                                            .absolute()
+                                            .top_full()
+                                            .right_0()
+                                            .mt_1()
+                                            .w(rems(10.))
+                                            .p_1()
+                                            .flex()
+                                            .flex_col()
+                                            .bg(p.surface)
+                                            .shadow_md()
+                                            .rounded(px(6.))
+                                            .border_1()
+                                            .border_color(p.divider)
+                                            .occlude()
+                                            .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                                                this.export_open = false;
+                                                cx.notify();
+                                            }))
+                                            .children(
+                                                [
+                                                    ("csv", "导出全部 CSV", "glosel.csv"),
+                                                    ("json", "导出全部 JSON", "glosel.json"),
+                                                ]
+                                                .into_iter()
+                                                .map(|(id, label, name)| {
+                                                    button(p, id, label).on_click(cx.listener(
+                                                        move |this, _, _, cx| {
+                                                            this.exchange(Some(name), cx)
+                                                        },
+                                                    ))
+                                                }),
+                                            ),
+                                    ))
+                                }),
+                        )
                         .child(
                             ui::toolbar_button(p, "refresh", "\u{e72c}", "刷新").on_click(
                                 cx.listener(|this, _, _, cx| {
@@ -663,13 +847,6 @@ impl Render for Notebook {
                     .border_b_1()
                     .border_color(p.divider)
                     .child(field)
-                    .child(
-                        ui::toolbar_button(p, "clear", "\u{e894}", "清空搜索").on_click(
-                            cx.listener(|this, _, window, cx| {
-                                this.search.update(cx, |field, cx| field.clear(window, cx))
-                            }),
-                        ),
-                    )
                     .child(
                         ui::primary(p, "find", "搜索")
                             .on_click(cx.listener(|this, _, _, cx| this.submit(cx))),

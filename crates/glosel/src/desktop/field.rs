@@ -285,6 +285,23 @@ impl Render for Field {
                                 .absolute()
                                 .inset_0(),
                             ),
+                    )
+                    .when(
+                        self.is_search && !empty && field.marked.is_none(),
+                        |input| {
+                            input.child(
+                                crate::ui::toolbar_button(p, "clear", "\u{e894}", "清空搜索")
+                                    .size(px(20.))
+                                    .cursor_pointer()
+                                    .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                                        cx.stop_propagation()
+                                    })
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.clear(window, cx);
+                                        window.focus(&this.focus, cx);
+                                    })),
+                            )
+                        },
                     ),
             )
     }

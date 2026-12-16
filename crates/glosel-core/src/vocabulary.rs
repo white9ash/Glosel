@@ -121,12 +121,14 @@ pub enum Order {
     Oldest,
 }
 
-/// 列表和详情共用的快照，时间由 SQLite 按 UTC 转换。
+/// 列表和详情共用的快照，保留 UTC 和查询时的本地日期。
 pub struct Item {
     /// 已保存的完整内容和编号。
     pub saved: SavedRecord,
     /// 供界面显示的 UTC 日期和时间。
     pub utc: String,
+    /// 本机时区的日期时间和距查询当天的自然日数。超出日期范围时为空。
+    pub local: Option<(String, i64)>,
 }
 
 /// 同一读事务内取得的检索结果。页号从零开始。

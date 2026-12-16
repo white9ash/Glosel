@@ -47,6 +47,17 @@ fn tags(text: &str) -> Vec<Range<usize>> {
     tags
 }
 
+fn saved_time(item: &Item) -> String {
+    match &item.local {
+        Some((date, days)) => match (days, date.get(11..16)) {
+            (0, Some(clock)) => format!("今天 {clock}"),
+            (1, Some(clock)) => format!("昨天 {clock}"),
+            _ => date.get(..16).unwrap_or(date).to_owned(),
+        },
+        None => format!("{} UTC", item.utc),
+    }
+}
+
 impl Popup {
     pub(crate) fn show_saved(&mut self, id: RequestId, item: &Item) {
         let record = &item.saved.record;
@@ -64,7 +75,7 @@ impl Popup {
         self.tags = tags(&self.text);
         self.speech = Offer::saved(id, record);
         self.saved = Some(Heading {
-            caption: format!("{kind}  ·  {source}  ·  {} UTC", item.utc),
+            caption: format!("{kind}  ·  {source}  ·  {}", saved_time(item)),
             original: record.original.clone(),
             sounds: Phonetics::default(),
             lemma: None,
@@ -105,7 +116,23 @@ mod tests {
                     created_at_ms: 0,
                 },
             },
+            local: None,
             utc: "1970-01-01 00:00:00".into(),
+        }
+    }
+
+    #[test]
+    fn local_calendar_labels_and_utc_fallback() {
+        let mut row = item(EntryKind::Word, "clock", "时钟");
+        assert_eq!(saved_time(&row), "1970-01-01 00:00:00 UTC");
+        for (days, label) in [
+            (0, "今天 23:58"),
+            (1, "昨天 23:58"),
+            (2, "2026-12-01 23:58"),
+            (-1, "2026-12-01 23:58"),
+        ] {
+            row.local = Some(("2026-12-01 23:58:01".into(), days));
+            assert_eq!(saved_time(&row), label);
         }
     }
 
