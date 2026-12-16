@@ -1,9 +1,9 @@
 //! 按键录制只监听设置窗口内专门取得焦点的控件，不监听其他程序的输入。
-use super::{Preferences, button, row, section, subtitle, title};
+use super::{Preferences, button, row, section, setting, subtitle, title};
 use glosel_core::config::{Hotkeys, Shortcut};
 use gpui::{prelude::*, *};
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Binding {
     Translate,
     Book,
@@ -92,79 +92,80 @@ impl Preferences {
     }
 
     pub(super) fn shortcuts(&self, p: crate::theme::Palette, cx: &mut Context<Self>) -> Div {
-        let panel=section(p).child(title(p, "全局快捷键")).child(describe(self.draft.hotkeys))
-            .child("使用 Ctrl 或 Alt，可加 Shift，再按字母或数字。Esc 取消。若其他程序已拦截组合，请换一组。保存后重启生效。");
-        let panel =
-            if let Some(binding) = self.recording {
-                panel.child(
-                    row()
-                        .child(match binding {
-                            Binding::Translate => "正在录制翻译键…",
-                            Binding::Book => "正在录制生词本键…",
-                        })
-                        .child(button(p, "cancel-record", "取消录制", false).on_click(
-                            cx.listener(|this, _, _, cx| {
+        let bindings = [
+            (
+                "translate-key",
+                "翻译选中文字",
+                Binding::Translate,
+                Some(self.draft.hotkeys.translate),
+            ),
+            (
+                "book-key",
+                "打开生词本",
+                Binding::Book,
+                self.draft.hotkeys.vocabulary,
+            ),
+        ];
+        let panel = section(p)
+            .child(title(p, "全局快捷键"))
+            .child("使用 Ctrl 或 Alt，可加 Shift，再按字母或数字。Esc 取消录制。若组合已被其他程序占用，请换一组。")
+            .children(bindings.into_iter().map(|(id, name, binding, key)| {
+                let recording = self.recording == Some(binding);
+                let mut controls = row();
+                if recording {
+                    controls = controls.child(div().text_color(p.accent).child("请按下快捷键…"))
+                        .child(button(p, "cancel-record", "取消录制", false)
+                            .on_click(cx.listener(|this, _, _, cx| {
                                 this.recording = None;
                                 cx.notify();
-                            }),
-                        )),
-                )
-            } else {
-                panel.child(
-                    row()
-                        .children(
-                            [
-                                ("translate-key", "录制翻译", Binding::Translate),
-                                ("book-key", "录制生词本", Binding::Book),
-                            ]
-                            .into_iter()
-                            .map(|(id, label, binding)| {
-                                button(p, id, label, false).on_click(cx.listener(
-                                    move |this, _, window, cx| {
-                                        if !this.busy {
-                                            this.recording = Some(binding);
-                                            this.message = None;
-                                            window.focus(&this.recorder, cx);
-                                            cx.notify();
-                                        }
-                                    },
-                                ))
-                            }),
-                        )
-                        .child(
-                            button(p, "unbind", "清除生词本绑定", false).on_click(cx.listener(
-                                |this, _, _, cx| {
+                            })));
+                } else {
+                    controls = if let Some(key) = key {
+                        controls.child(row().gap_1().children(key.to_string().split('+').map(|part| {
+                            div().px_2().py_1().rounded(px(4.)).bg(p.toolbar)
+                                .text_color(p.text).text_size(rems(0.8125))
+                                .child(part.to_owned())
+                        })))
+                    } else {
+                        controls.child("未绑定")
+                    };
+                    if self.recording.is_none() {
+                        controls = controls.child(button(p, id, "录制", false)
+                            .aria_label(if binding == Binding::Book { "录制生词本快捷键" } else { "录制翻译快捷键" })
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                if !this.busy {
+                                    this.recording = Some(binding);
+                                    this.message = None;
+                                    window.focus(&this.recorder, cx);
+                                    cx.notify();
+                                }
+                            })));
+                        if binding == Binding::Book && key.is_some() {
+                            controls = controls.child(button(p, "unbind", "清除绑定", false)
+                                .on_click(cx.listener(|this, _, _, cx| {
                                     if !this.busy {
                                         this.draft.hotkeys.vocabulary = None;
                                         cx.notify();
                                     }
-                                },
-                            )),
-                        ),
-                )
-            };
+                                })));
+                        }
+                    }
+                }
+                setting(p, name, "", controls)
+            }));
         let panel = panel.child(subtitle(p, "登录时启动 Glosel"));
         if self.settings.portable() {
             return panel
                 .child("便携版不管理登录启动项。移动时请同时保留 glosel.portable 和 GloselData。");
         }
-        let panel = panel.child("仅修改当前用户的启动项，点击立即生效。");
         if let Some(enabled) = self.autostart {
-            panel.child(
-                row().child(
-                    button(
-                        p,
-                        "startup",
-                        if enabled {
-                            "已开启 · 点击关闭"
-                        } else {
-                            "已关闭 · 点击开启"
-                        },
-                        enabled,
-                    )
+            panel.child(setting(
+                p,
+                "自动启动",
+                "仅修改当前用户的启动项，点击立即生效。",
+                crate::ui::switch(p, "startup", "登录时启动 Glosel", enabled)
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_autostart(cx))),
-                ),
-            )
+            ))
         } else {
             panel.child("无法读取启动项或存在同名冲突，已禁用此开关。")
         }

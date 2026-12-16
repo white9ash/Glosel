@@ -111,7 +111,7 @@ impl EventEmitter<Submitted> for Field {}
 impl Field {
     pub(super) fn new(value: String, placeholder: &'static str, cx: &mut App) -> Entity<Self> {
         cx.new(|cx| Self {
-            focus: cx.focus_handle(),
+            focus: cx.focus_handle().tab_stop(true),
             search: Search {
                 text: value,
                 ..Default::default()
@@ -210,15 +210,12 @@ impl Render for Field {
             .aria_placeholder(self.placeholder)
             .flex_1()
             .min_w_0()
-            .border_1()
-            .border_color(p.border)
+            .pb(px(2.))
             .rounded(px(4.))
-            .px_2()
-            .py_1()
-            .bg(p.surface)
+            .bg(p.border)
             .cursor_text()
             .track_focus(&focus)
-            .focus(move |s| s.border_color(p.accent))
+            .focus(move |s| s.bg(p.accent))
             .on_key_down(cx.listener(Self::key))
             .on_mouse_down(
                 MouseButton::Left,
@@ -241,32 +238,53 @@ impl Render for Field {
             )
             .child(
                 div()
-                    .relative()
-                    .overflow_hidden()
-                    .when(self.is_search, |field| field.whitespace_nowrap())
-                    .text_color(if empty { p.muted } else { p.text })
-                    .child(styled)
+                    .bg(p.input)
+                    .rounded(px(4.))
+                    .px_2()
+                    .py_1()
+                    .text_sm()
+                    .line_height(rems(1.375))
+                    .min_h(px(28.))
+                    .when(self.is_search, |input| {
+                        input
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(crate::ui::symbol("\u{e721}").text_color(p.muted))
+                    })
                     .child(
-                        canvas(
-                            |_, _, _| (),
-                            move |bounds, _, window, cx| {
-                                window.handle_input(
-                                    &focus,
-                                    ElementInputHandler::new(bounds, entity),
-                                    cx,
-                                );
-                                if focus.is_focused(window)
-                                    && let Some(pos) = layout.position_for_index(cursor)
-                                {
-                                    window.paint_quad(fill(
-                                        Bounds::new(pos, size(px(1.5), window.line_height())),
-                                        p.accent,
-                                    ));
-                                }
-                            },
-                        )
-                        .absolute()
-                        .inset_0(),
+                        div()
+                            .when(self.is_search, |field| field.flex_1().min_w_0())
+                            .relative()
+                            .overflow_hidden()
+                            .when(self.is_search, |field| field.whitespace_nowrap())
+                            .text_color(if empty { p.muted } else { p.text })
+                            .child(styled)
+                            .child(
+                                canvas(
+                                    |_, _, _| (),
+                                    move |bounds, _, window, cx| {
+                                        window.handle_input(
+                                            &focus,
+                                            ElementInputHandler::new(bounds, entity),
+                                            cx,
+                                        );
+                                        if focus.is_focused(window)
+                                            && let Some(pos) = layout.position_for_index(cursor)
+                                        {
+                                            window.paint_quad(fill(
+                                                Bounds::new(
+                                                    pos,
+                                                    size(px(1.5), window.line_height()),
+                                                ),
+                                                p.accent,
+                                            ));
+                                        }
+                                    },
+                                )
+                                .absolute()
+                                .inset_0(),
+                            ),
                     ),
             )
     }

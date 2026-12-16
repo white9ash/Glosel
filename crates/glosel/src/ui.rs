@@ -136,6 +136,70 @@ pub(crate) fn action(p: Palette, id: impl Into<ElementId>, label: &'static str) 
         .active(move |s| s.bg(p.pressed))
 }
 
+/// 设置和引导共用的双态控件。轨道立即显示新状态，滑块只在目标变化时移动。
+pub(crate) fn switch(
+    p: Palette,
+    id: impl Into<ElementId>,
+    label: &'static str,
+    on: bool,
+) -> Stateful<Div> {
+    let motion = SpringAnimation::new(SpringConfig::new(2025., 90., 1.))
+        .to(px(if on { 23. } else { 3. }))
+        .with_epsilon(0.1);
+    let thumb = div()
+        .absolute()
+        .top(px(3.))
+        .size(px(14.))
+        .rounded_full()
+        .bg(if on { p.on_accent } else { p.muted })
+        .with_spring("thumb", motion, |thumb, x| thumb.left(x));
+    div()
+        .id(id)
+        .role(Role::Switch)
+        .aria_label(label)
+        .aria_toggled(on.into())
+        .focusable()
+        .tab_stop(true)
+        .cursor_pointer()
+        .flex_none()
+        .flex()
+        .items_center()
+        .h(px(32.))
+        .px_1()
+        .rounded(px(5.))
+        .hover(move |s| s.bg(p.hover))
+        .active(move |s| s.bg(p.pressed))
+        .focus_visible(move |s| s.bg(p.highlight))
+        .child(
+            div()
+                .relative()
+                .w(px(40.))
+                .h(px(20.))
+                .rounded_full()
+                .bg(if on { p.accent } else { p.pressed })
+                .child(thumb),
+        )
+}
+
+pub(crate) fn choice(
+    p: Palette,
+    id: impl Into<ElementId>,
+    label: &'static str,
+    selected: bool,
+) -> Stateful<Div> {
+    action(p, id, label)
+        .focusable()
+        .tab_stop(true)
+        .min_h(px(30.))
+        .px_3()
+        .bg(if selected { p.highlight } else { p.tint })
+        .text_color(p.accent)
+        .hover(move |s| s.bg(p.hover))
+        .focus_visible(move |s| s.bg(p.highlight))
+        .when(selected, |b| b.child(symbol("\u{e73e}")))
+        .child(label)
+}
+
 pub(crate) fn button(p: Palette, id: &'static str, label: &'static str) -> Stateful<Div> {
     action(p, id, label)
         .hover(move |s| s.bg(p.hover))
@@ -144,6 +208,10 @@ pub(crate) fn button(p: Palette, id: &'static str, label: &'static str) -> State
 
 pub(crate) fn primary(p: Palette, id: &'static str, label: &'static str) -> Stateful<Div> {
     action(p, id, label)
+        .focusable()
+        .tab_stop(true)
+        .focus_visible(move |s| s.bg(p.mark).text_color(p.surface))
+        .min_h(px(30.))
         .px_3()
         .bg(p.accent)
         .text_color(p.on_accent)

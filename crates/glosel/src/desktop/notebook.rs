@@ -632,16 +632,15 @@ impl Render for Notebook {
                     .border_color(p.divider)
                     .child(field)
                     .child(
-                        ui::action_button(p, "find", "\u{e721}", "搜索")
-                            .text_color(p.accent)
-                            .on_click(cx.listener(|this, _, _, cx| this.submit(cx))),
-                    )
-                    .child(
                         ui::toolbar_button(p, "clear", "\u{e894}", "清空搜索").on_click(
                             cx.listener(|this, _, window, cx| {
                                 this.search.update(cx, |field, cx| field.clear(window, cx))
                             }),
                         ),
+                    )
+                    .child(
+                        ui::primary(p, "find", "搜索")
+                            .on_click(cx.listener(|this, _, _, cx| this.submit(cx))),
                     )
                     .child(
                         ui::action_button(

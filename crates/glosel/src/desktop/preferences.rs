@@ -8,7 +8,7 @@ use super::{
 };
 use crate::{
     settings::Settings,
-    ui::{self, primary},
+    ui::{self, choice as button, primary},
 };
 use anyhow::{Context as _, Result, bail};
 use glosel_core::config::{Config, TranslationService, draft::Draft};
@@ -524,20 +524,37 @@ fn inset(p: crate::theme::Palette) -> Div {
     section(p).p_3().gap_2().bg(p.toolbar).rounded(px(4.))
 }
 
-fn button(
+fn setting(
     p: crate::theme::Palette,
-    id: impl Into<ElementId>,
-    label: &'static str,
-    selected: bool,
-) -> Stateful<Div> {
-    ui::action(p, id, label)
-        .bg(p.tint)
-        .text_color(p.accent)
-        .hover(move |s| s.bg(p.hover))
-        .when(selected, |b| {
-            b.bg(p.highlight).child(ui::symbol("\u{e73e}"))
-        })
-        .child(label)
+    name: &'static str,
+    help: &'static str,
+    control: impl IntoElement,
+) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap_4()
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .child(
+                    div()
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(p.text)
+                        .child(name),
+                )
+                .when(!help.is_empty(), |col| {
+                    col.child(
+                        div()
+                            .mt_1()
+                            .text_size(rems(0.8125))
+                            .line_height(rems(1.25))
+                            .child(help),
+                    )
+                }),
+        )
+        .child(control)
 }
 
 impl Render for Preferences {
@@ -572,6 +589,9 @@ impl Render for Preferences {
                     let selected = self.tab == tab;
                     ui::action(p, id, label)
                         .role(Role::Tab)
+                        .focusable()
+                        .tab_stop(true)
+                        .focus_visible(move |s| s.bg(p.highlight))
                         .aria_selected(selected)
                         .border_b_2()
                         .border_color(if selected { p.accent } else { p.surface })

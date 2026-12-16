@@ -3,6 +3,7 @@ use super::{
     dictionary_update::{self, Format},
     query,
 };
+use crate::ui::{self, choice as control};
 use crate::{settings::Settings, startup::RunMode};
 use anyhow::{Context as _, Result};
 use glosel_core::config::{Config, Provider};
@@ -255,26 +256,6 @@ impl Welcome {
     }
 }
 
-fn control(
-    p: crate::theme::Palette,
-    id: &'static str,
-    label: &'static str,
-    active: bool,
-) -> Stateful<Div> {
-    div()
-        .id(id)
-        .flex_none()
-        .cursor_pointer()
-        .px_3()
-        .py_2()
-        .rounded_md()
-        .text_sm()
-        .bg(if active { p.accent } else { p.tint })
-        .text_color(if active { p.on_accent } else { p.accent })
-        .hover(|s| s.opacity(0.85))
-        .child(label)
-}
-
 impl Render for Welcome {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let (p, font) = crate::theme::resolve(window, cx);
@@ -320,11 +301,6 @@ impl Render for Welcome {
             "安装并进入托盘"
         } else {
             "保存并进入托盘"
-        };
-        let login_label = if self.choices.autostart {
-            "✓ 已开启"
-        } else {
-            "已关闭"
         };
         let source_buttons = div()
             .flex()
@@ -422,13 +398,20 @@ impl Render for Welcome {
                                     .child("登录 Windows 时自动启动"),
                             )
                             .child(
-                                control(p, "autostart", login_label, self.choices.autostart)
-                                    .on_click(cx.listener(|this, _, _, cx| {
+                                ui::switch(
+                                    p,
+                                    "autostart",
+                                    "登录 Windows 时自动启动",
+                                    self.choices.autostart,
+                                )
+                                .on_click(cx.listener(
+                                    |this, _, _, cx| {
                                         if !this.busy && this.saved.is_none() {
                                             this.choices.autostart = !this.choices.autostart;
                                             cx.notify();
                                         }
-                                    })),
+                                    },
+                                )),
                             )
                     }),
             );
@@ -475,8 +458,12 @@ impl Render for Welcome {
                         )))
                     })
                     .child(
-                        control(p, "save", save_label, !skipping || locked)
-                            .on_click(cx.listener(|this, _, _, cx| this.save(cx))),
+                        if skipping && !locked {
+                            control(p, "save", save_label, false)
+                        } else {
+                            ui::primary(p, "save", save_label)
+                        }
+                        .on_click(cx.listener(|this, _, _, cx| this.save(cx))),
                     ),
             );
         div()
