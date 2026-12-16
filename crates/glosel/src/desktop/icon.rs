@@ -6,11 +6,11 @@ use glosel_core::{
     RequestId,
     interaction::{Anchor, Input},
 };
-use glosel_platform::{Command, WindowCheck, hide_icon, show_icon_with_check};
+use glosel_platform::{
+    Command, ICON_RADIUS, ICON_SIZE, WindowCheck, hide_icon, icon_hit_test, show_icon_with_check,
+};
 use gpui::{prelude::*, *};
 use std::time::Instant;
-
-const ICON_SIZE: f32 = 24.;
 
 struct Icon {
     letter: gpui::Path,
@@ -34,7 +34,7 @@ impl Icon {
 // 以图标中心为原点绘制 T，避开不同系统字体的字面宽度和基线差异。
 // 横笔较重，整体略向下移动，让上下留白在小尺寸下更均衡。
 fn letter() -> Result<gpui::Path> {
-    let center = point(px(ICON_SIZE / 2.), px(ICON_SIZE / 2.));
+    let center = point(px(ICON_SIZE as f32 / 2.), px(ICON_SIZE as f32 / 2.));
     let at = |x, y| center + point(px(x), px(y));
     let mut t = PathBuilder::fill();
     t.move_to(at(-5., -5.6));
@@ -58,6 +58,18 @@ fn letter() -> Result<gpui::Path> {
     t.build()
 }
 
+// 按下后 GPUI 会捕获鼠标，松手可能绕过原生窗口命中测试。
+fn inside_icon(position: Point<Pixels>, window: &Window) -> bool {
+    let physical = |p: Pixels| (f32::from(p) * window.scale_factor()).round() as i32;
+    let size = window.viewport_size();
+    icon_hit_test(
+        physical(position.x),
+        physical(position.y),
+        physical(size.width),
+        physical(size.height),
+    )
+}
+
 impl Render for Icon {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let (p, _) = crate::theme::Flyout::resolve(window, cx);
@@ -72,8 +84,8 @@ impl Render for Icon {
             .role(Role::Button)
             .aria_label("翻译选中文字")
             .size_full()
-            // 圆角略大于原生窗口裁剪半径，保留边缘的抗锯齿过渡。
-            .rounded(px(7.))
+            // 由 GPUI 在透明窗口上一次绘制圆角，保留抗锯齿过渡。
+            .rounded(px(ICON_RADIUS as f32))
             .bg(background)
             .text_color(p.on_mark)
             .cursor_pointer()
@@ -81,11 +93,15 @@ impl Render for Icon {
             .active(move |s| s.bg(p.pressed).text_color(p.accent))
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(|view, _, _, _| view.pressed = view.id),
+                cx.listener(|view, event: &MouseDownEvent, window, _| {
+                    view.pressed = view.id.filter(|_| inside_icon(event.position, window));
+                }),
             )
             .on_mouse_up(
                 MouseButton::Left,
-                cx.listener(|view, _, _, _| view.finish(true)),
+                cx.listener(|view, event: &MouseUpEvent, window, _| {
+                    view.finish(inside_icon(event.position, window));
+                }),
             )
             .on_mouse_up_out(
                 MouseButton::Left,
@@ -134,7 +150,7 @@ impl IconWindow {
                 is_minimizable: false,
                 window_bounds: Some(WindowBounds::Windowed(Bounds::new(
                     point(px(0.), px(0.)),
-                    size(px(ICON_SIZE), px(ICON_SIZE)),
+                    size(px(ICON_SIZE as f32), px(ICON_SIZE as f32)),
                 ))),
                 ..Default::default()
             };

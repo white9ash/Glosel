@@ -114,6 +114,22 @@ fn icon_left_click_is_internal_but_right_wheel_and_drag_out_cancel() {
 }
 
 #[test]
+fn transparent_icon_corners_cancel_press_and_captured_release() {
+    let center = Anchor { x: 24, y: -30 };
+    let corner = Anchor { x: 12, y: -42 };
+    for (down, up) in [(corner, center), (center, corner)] {
+        let (mut state, rx) = listener(true);
+        state.gesture.area = IconBounds::fixture(Anchor { x: 0, y: -54 });
+        for (message, point) in [(WM_LBUTTONDOWN, down), (WM_LBUTTONUP, up)] {
+            state.mouse(message, point, 0, |_| None, || panic!("透明角落不应取词"));
+        }
+        assert!(matches!(rx.try_recv(), Ok(Command::Input(Input::Press))));
+        assert!(rx.is_empty());
+        assert!(!state.gesture.verifying && !state.gesture.icon_pressed);
+    }
+}
+
+#[test]
 fn internal_drag_scroll_and_cross_window_release_cannot_trigger_reads() {
     for preview in [false, true] {
         let (mut state, rx) = listener(preview);

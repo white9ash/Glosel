@@ -4,16 +4,33 @@ use glosel_core::interaction::Anchor;
 use std::io;
 use windows_sys::Win32::{
     Foundation::{HWND, POINT, RECT},
-    Graphics::Gdi::{
-        CreateRoundRectRgn, DeleteObject, GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO,
-        MonitorFromPoint, SetWindowRgn,
-    },
+    Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint},
     UI::{
         HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI},
         Shell::{DefSubclassProc, SetWindowSubclass},
         WindowsAndMessaging::*,
     },
 };
+
+/// 划词图标的逻辑边长。
+pub const ICON_SIZE: i32 = 24;
+/// 与 GPUI 绘制共用的逻辑圆角半径。
+pub const ICON_RADIUS: i32 = 7;
+
+/// 按图标客户区的物理像素坐标判断点击，边缘像素以中心是否落在圆角内为准。
+pub fn icon_hit_test(x: i32, y: i32, width: i32, height: i32) -> bool {
+    if !(0..width).contains(&x) || !(0..height).contains(&y) {
+        return false;
+    }
+    let radius = width.min(height) as f32 * ICON_RADIUS as f32 / ICON_SIZE as f32;
+    let distance = |pos: i32, span: i32| {
+        let inset = pos.min(span - 1 - pos) as f32 + 0.5;
+        (radius - inset).max(0.)
+    };
+    let dx = distance(x, width);
+    let dy = distance(y, height);
+    dx * dx + dy * dy <= radius * radius
+}
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct IconBounds {
@@ -26,8 +43,8 @@ pub(super) struct IconBounds {
 
 impl IconBounds {
     fn new(point: Anchor, work: RECT, dpi: i32) -> Self {
-        let (x, width) = popup_axis(point.x, 24, work.left, work.right, dpi);
-        let (y, height) = popup_axis(point.y, 24, work.top, work.bottom, dpi);
+        let (x, width) = popup_axis(point.x, ICON_SIZE, work.left, work.right, dpi);
+        let (y, height) = popup_axis(point.y, ICON_SIZE, work.top, work.bottom, dpi);
         Self {
             x,
             y,
@@ -66,7 +83,11 @@ impl IconBounds {
     }
 
     pub(super) fn contains(self, point: Anchor, expanded: bool) -> bool {
-        let gap = if expanded { self.margin } else { 0 };
+        if !expanded {
+            return icon_hit_test(point.x - self.x, point.y - self.y, self.width, self.height);
+        }
+        // 远离检测仍按外扩的矩形，经过透明角落时不提前收起图标。
+        let gap = self.margin;
         (self.x - gap..self.x + self.width + gap).contains(&point.x)
             && (self.y - gap..self.y + self.height + gap).contains(&point.y)
     }
@@ -101,6 +122,22 @@ unsafe extern "system" fn icon_proc(
     // 图标没有标题栏和可拖动边框。整个窗口均为客户区，避免系统预留的左右边框裁掉“T”。
     if message == WM_NCCALCSIZE {
         return 0;
+    }
+    if message == WM_NCHITTEST {
+        // 只限制命中，不裁剪 GPUI 的半透明边缘。副屏的屏幕坐标可能为负。
+        let mut rect = RECT::default();
+        // SAFETY: 子类回调期间窗口有效，系统同步写入栈上的矩形。
+        if unsafe { GetWindowRect(hwnd, &mut rect) } != 0
+            && icon_hit_test(
+                l as i16 as i32 - rect.left,
+                (l >> 16) as i16 as i32 - rect.top,
+                rect.right - rect.left,
+                rect.bottom - rect.top,
+            )
+        {
+            return HTCLIENT as isize;
+        }
+        return HTTRANSPARENT as isize;
     }
     // SAFETY: 子类仅在图标所属线程注册，其他消息按原参数交回 GPUI。
     unsafe { DefSubclassProc(hwnd, message, w, l) }
@@ -137,7 +174,6 @@ pub fn show_icon_with_check(
     let bounds = IconBounds::at(anchor).ok_or_else(|| io::Error::other("无法定位划词图标"))?;
     let hwnd = handle as HWND;
     // SAFETY: 使用同线程 GPUI 弹出的工具窗口，扩展样式原含 TOPMOST。重复安装同一子类只更新数据。
-    // 成功设置区域后所有权归系统，失败时只释放自行创建的区域。
     unsafe {
         let style = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
         let next = if check == super::WindowCheck::Interactive {
@@ -184,23 +220,6 @@ pub fn show_icon_with_check(
             );
             return Err(io::Error::other("划词图标客户区与预定尺寸不一致"));
         }
-        let diameter = bounds.width / 2;
-        let region = CreateRoundRectRgn(
-            0,
-            0,
-            bounds.width + 1,
-            bounds.height + 1,
-            diameter,
-            diameter,
-        );
-        if region.is_null() {
-            return Err(io::Error::last_os_error());
-        }
-        if SetWindowRgn(hwnd, region, 0) == 0 {
-            let error = io::Error::last_os_error();
-            DeleteObject(region);
-            return Err(error);
-        }
         if SetWindowPos(
             hwnd,
             HWND_TOPMOST,
@@ -220,6 +239,38 @@ pub fn show_icon_with_check(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rounded_hits_exclude_transparent_pixels_without_shrinking_the_away_area() {
+        let work = RECT {
+            left: -1920,
+            top: -1080,
+            right: 0,
+            bottom: 0,
+        };
+        for (dpi, side, first_on_top) in [(96, 24, 4), (120, 30, 6), (144, 36, 7), (192, 48, 10)] {
+            let icon = IconBounds::new(Anchor { x: -400, y: -300 }, work, dpi);
+            assert_eq!((icon.width, icon.height), (side, side));
+            let at = |x, y| Anchor {
+                x: icon.x + x,
+                y: icon.y + y,
+            };
+            for x in 0..side {
+                for y in 0..side {
+                    let hit = icon.contains(at(x, y), false);
+                    assert_eq!(hit, icon.contains(at(side - 1 - x, y), false));
+                    assert_eq!(hit, icon.contains(at(y, x), false));
+                    assert!(icon.contains(at(x, y), true));
+                    if y == 0 {
+                        assert_eq!(hit, (first_on_top..side - first_on_top).contains(&x));
+                    }
+                }
+            }
+            assert!(icon.contains(at(side / 2, side / 2), false));
+            assert!(!icon.contains(at(-1, side / 2), false));
+            assert!(!icon.contains(at(side, side / 2), false));
+        }
+    }
 
     #[test]
     fn corners_flip_and_path_from_anchor_stays_inside_even_on_secondary_display() {
