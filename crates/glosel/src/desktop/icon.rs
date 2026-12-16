@@ -10,7 +10,10 @@ use glosel_platform::{Command, WindowCheck, hide_icon, show_icon_with_check};
 use gpui::{prelude::*, *};
 use std::time::Instant;
 
+const ICON_SIZE: f32 = 24.;
+
 struct Icon {
+    letter: gpui::Path,
     id: Option<RequestId>,
     pressed: Option<RequestId>,
     tx: Sender<Command>,
@@ -28,25 +31,51 @@ impl Icon {
     }
 }
 
+// 以图标中心为原点绘制 T，避开不同系统字体的字面宽度和基线差异。
+// 横笔较重，整体略向下移动，让上下留白在小尺寸下更均衡。
+fn letter() -> Result<gpui::Path> {
+    let center = point(px(ICON_SIZE / 2.), px(ICON_SIZE / 2.));
+    let at = |x, y| center + point(px(x), px(y));
+    let mut t = PathBuilder::fill();
+    t.move_to(at(-5., -5.6));
+    t.line_to(at(5., -5.6));
+    t.curve_to(at(6., -4.6), at(6., -5.6));
+    t.line_to(at(6., -4.2));
+    t.curve_to(at(5., -3.2), at(6., -3.2));
+    t.line_to(at(2.2, -3.2));
+    t.curve_to(at(1.3, -2.3), at(1.3, -3.2));
+    t.line_to(at(1.3, 5.6));
+    t.curve_to(at(0.3, 6.6), at(1.3, 6.6));
+    t.line_to(at(-0.3, 6.6));
+    t.curve_to(at(-1.3, 5.6), at(-1.3, 6.6));
+    t.line_to(at(-1.3, -2.3));
+    t.curve_to(at(-2.2, -3.2), at(-1.3, -3.2));
+    t.line_to(at(-5., -3.2));
+    t.curve_to(at(-6., -4.2), at(-6., -3.2));
+    t.line_to(at(-6., -4.6));
+    t.curve_to(at(-5., -5.6), at(-6., -5.6));
+    t.close();
+    t.build()
+}
+
 impl Render for Icon {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let (p, font) = crate::theme::Flyout::resolve(window, cx);
+        let (p, _) = crate::theme::Flyout::resolve(window, cx);
+        let letter = self.letter.clone();
+        let background = linear_gradient(
+            155.,
+            linear_color_stop(p.mark_light, 0.),
+            linear_color_stop(p.mark, 1.),
+        );
         div()
             .id("translate-selection")
             .role(Role::Button)
             .aria_label("翻译选中文字")
             .size_full()
-            .flex()
-            .items_center()
-            .justify_center()
-            // 与原生窗口的圆角半径保持一致。
-            .rounded(px(6.))
-            .bg(p.mark)
+            // 圆角略大于原生窗口裁剪半径，保留边缘的抗锯齿过渡。
+            .rounded(px(7.))
+            .bg(background)
             .text_color(p.on_mark)
-            .font_family(font)
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_size(px(15.))
-            .line_height(px(20.))
             .cursor_pointer()
             .hover(move |s| s.bg(p.mark_hover))
             .active(move |s| s.bg(p.pressed).text_color(p.accent))
@@ -66,7 +95,15 @@ impl Render for Icon {
                 MouseButton::Right,
                 cx.listener(|view, _, _, _| view.finish(false)),
             )
-            .child("T")
+            .child(
+                canvas(
+                    |_, _, _| (),
+                    move |_, _, window, _| {
+                        window.paint_path(letter, window.text_style().color);
+                    },
+                )
+                .size_full(),
+            )
     }
 }
 
@@ -84,8 +121,11 @@ impl IconWindow {
     // 首次创建会让出界面线程。保持隐藏，调用方恢复后先检查排队中的失效事件。
     pub async fn prepare(&mut self, cx: &mut AsyncApp, tx: Sender<Command>) -> Result<()> {
         if self.window.is_none() {
+            // 仅在创建窗口时构造一次路径，GPUI 按当前显示器缩放绘制。
+            let letter = letter()?;
             let options = WindowOptions {
                 kind: WindowKind::PopUp,
+                window_background: WindowBackgroundAppearance::Transparent,
                 titlebar: None,
                 show: false,
                 focus: false,
@@ -94,7 +134,7 @@ impl IconWindow {
                 is_minimizable: false,
                 window_bounds: Some(WindowBounds::Windowed(Bounds::new(
                     point(px(0.), px(0.)),
-                    size(px(24.), px(24.)),
+                    size(px(ICON_SIZE), px(ICON_SIZE)),
                 ))),
                 ..Default::default()
             };
@@ -108,6 +148,7 @@ impl IconWindow {
                         false
                     });
                     cx.new(|_| Icon {
+                        letter,
                         id: None,
                         pressed: None,
                         tx,
@@ -187,6 +228,7 @@ mod tests {
         ] {
             let (tx, rx) = async_channel::unbounded();
             let mut view = Icon {
+                letter: super::letter().unwrap(),
                 id: Some(id),
                 pressed,
                 tx,
