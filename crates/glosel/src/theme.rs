@@ -37,7 +37,7 @@ fn build(cx: &App, appearance: &Appearance) -> Style {
     }
 }
 
-pub(crate) fn resolve(window: &mut Window, cx: &App) -> (Palette, SharedString) {
+fn typography(window: &mut Window, cx: &App) -> (Theme, SharedString) {
     let style = cx
         .try_global::<Preview>()
         .filter(|v| v.0 == window.window_handle().window_id())
@@ -45,9 +45,66 @@ pub(crate) fn resolve(window: &mut Window, cx: &App) -> (Palette, SharedString) 
         .or_else(|| cx.try_global::<Style>());
     window.set_rem_size(px(style.map_or(16, |s| s.size) as f32));
     (
-        Palette::new(style.map_or(Theme::System, |s| s.mode), window.appearance()),
+        style.map_or(Theme::System, |s| s.mode),
         style.map_or_else(|| SYSTEM_FONT.into(), |s| s.family.clone()),
     )
+}
+
+pub(crate) fn resolve(window: &mut Window, cx: &App) -> (Palette, SharedString) {
+    let (mode, font) = typography(window, cx);
+    (Palette::new(mode, window.appearance()), font)
+}
+
+fn colors(mode: Theme, system: WindowAppearance) -> impl Fn(u32, u32) -> Rgba {
+    let dark = match mode {
+        Theme::System => matches!(
+            system,
+            WindowAppearance::Dark | WindowAppearance::VibrantDark
+        ),
+        Theme::Dark => true,
+        Theme::Light => false,
+    };
+    move |light, night| rgb(if dark { night } else { light })
+}
+
+// 阅读浮层单独配色，沿用设置中的主题与字体，不改变其他窗口的外观。
+#[derive(Clone, Copy)]
+pub(crate) struct Flyout {
+    pub surface: Rgba,
+    pub toolbar: Rgba,
+    pub border: Rgba,
+    pub divider: Rgba,
+    pub text: Rgba,
+    pub muted: Rgba,
+    pub accent: Rgba,
+    pub hover: Rgba,
+    pub pressed: Rgba,
+    pub highlight: Rgba,
+    pub warn: Rgba,
+}
+
+impl Flyout {
+    pub(crate) fn resolve(window: &mut Window, cx: &App) -> (Self, SharedString) {
+        let (mode, font) = typography(window, cx);
+        (Self::new(mode, window.appearance()), font)
+    }
+
+    fn new(mode: Theme, system: WindowAppearance) -> Self {
+        let pair = colors(mode, system);
+        Self {
+            surface: pair(0xffffff, 0x292929),
+            toolbar: pair(0xf6f6f6, 0x222222),
+            border: pair(0xbcbec2, 0x57585b),
+            divider: pair(0xe6e6e6, 0x3d3d3d),
+            text: pair(0x1b1b1b, 0xf5f5f5),
+            muted: pair(0x5a5c60, 0xbfc1c5),
+            accent: pair(0x005a9e, 0x89d4ff),
+            hover: pair(0xe9eaec, 0x38393b),
+            pressed: pair(0xdce2e9, 0x414448),
+            highlight: pair(0xcce4fc, 0x214f73),
+            warn: pair(0x945006, 0xffcf86),
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -62,8 +119,6 @@ pub(crate) struct Palette {
     pub hover: Rgba,
     pub highlight: Rgba,
     pub warn: Rgba,
-    pub favorite: Rgba,
-    pub favorite_hover: Rgba,
     pub danger: Rgba,
     pub danger_bg: Rgba,
     pub primary: Rgba,
@@ -71,15 +126,7 @@ pub(crate) struct Palette {
 }
 impl Palette {
     fn new(mode: Theme, system: WindowAppearance) -> Self {
-        let dark = match mode {
-            Theme::System => matches!(
-                system,
-                WindowAppearance::Dark | WindowAppearance::VibrantDark
-            ),
-            Theme::Dark => true,
-            Theme::Light => false,
-        };
-        let pair = |light, night| rgb(if dark { night } else { light });
+        let pair = colors(mode, system);
         Self {
             bg: pair(0xf5f8f7, 0x142020),
             panel: pair(0xffffff, 0x1d2b2b),
@@ -91,8 +138,6 @@ impl Palette {
             hover: pair(0xc9ebdf, 0x30544c),
             highlight: pair(0xbde8db, 0x306458),
             warn: pair(0x805016, 0xffd398),
-            favorite: pair(0xf8f1dd, 0x453921),
-            favorite_hover: pair(0xf5e7bc, 0x584628),
             danger: pair(0x963a25, 0xffb7a8),
             danger_bg: pair(0xffefea, 0x502d29),
             primary: pair(0x116b5b, 0x91e2cb),
@@ -103,7 +148,7 @@ impl Palette {
 
 #[cfg(test)]
 mod tests {
-    use super::{Palette, Theme, WindowAppearance};
+    use super::{Flyout, Palette, Theme, WindowAppearance};
     #[test]
     fn b20_fixed_themes_override_system_and_keep_text_readable() {
         let light = Palette::new(Theme::Light, WindowAppearance::Dark);
@@ -116,13 +161,22 @@ mod tests {
             (WindowAppearance::VibrantDark, dark),
         ] {
             assert_eq!(Palette::new(Theme::System, appearance).bg, p.bg);
+            let f = Flyout::new(Theme::System, appearance);
             for (fg, bg) in [
                 (p.text, p.bg),
                 (p.muted, p.panel),
                 (p.accent, p.tint),
-                (p.warn, p.favorite),
+                (p.warn, p.panel),
                 (p.danger, p.danger_bg),
                 (p.on_primary, p.primary),
+                (f.text, f.surface),
+                (f.text, f.highlight),
+                (f.muted, f.toolbar),
+                (f.muted, f.surface),
+                (f.warn, f.surface),
+                (f.accent, f.toolbar),
+                (f.accent, f.hover),
+                (f.accent, f.pressed),
             ] {
                 let luminance = |v: gpui::Rgba| {
                     let linear = |n: f32| {

@@ -30,22 +30,28 @@ impl Icon {
 
 impl Render for Icon {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let (p, font) = crate::theme::resolve(window, cx);
+        let (p, font) = crate::theme::Flyout::resolve(window, cx);
         div()
             .id("translate-selection")
+            .role(Role::Button)
+            .aria_label("翻译选中文字")
             .size_full()
             .flex()
             .items_center()
             .justify_center()
-            .bg(p.primary)
-            .text_color(p.on_primary)
+            // 原生窗口的圆角半径为宽度的四分之一，边框沿用同一轮廓。
+            .rounded(px(6.))
+            .border_1()
+            .border_color(p.border)
+            .bg(p.surface)
+            .text_color(p.accent)
             .font_family(font)
-            .font_weight(FontWeight::BOLD)
+            .font_weight(FontWeight::SEMIBOLD)
             .text_size(px(15.))
             .line_height(px(20.))
             .cursor_pointer()
-            .hover(move |s| s.bg(p.accent))
-            .active(move |s| s.bg(p.hover).text_color(p.text))
+            .hover(move |s| s.bg(p.hover).border_color(p.accent))
+            .active(move |s| s.bg(p.pressed))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|view, _, _, _| view.pressed = view.id),

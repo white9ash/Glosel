@@ -1,5 +1,5 @@
 //! 仅在一次点击后才创建播放线程。队列最多保留一次待播放请求。
-use super::Popup;
+use super::{Flyout, Popup, action_button};
 use crate::speech_worker::{Settings, Source};
 use async_channel::{Receiver, Sender, bounded};
 use glosel_core::config::Speech;
@@ -207,11 +207,7 @@ impl Popup {
         cx.notify();
     }
 
-    pub(super) fn speech_bar(
-        &self,
-        p: crate::theme::Palette,
-        cx: &mut Context<Self>,
-    ) -> Option<Div> {
+    pub(super) fn speech_bar(&self, p: Flyout, cx: &mut Context<Self>) -> Option<Div> {
         let offer = self.speech.as_ref()?;
         let id = self.id;
         let mut bar = div()
@@ -219,8 +215,13 @@ impl Popup {
             .items_center()
             .flex_wrap()
             .flex_none()
-            .pt_2()
-            .gap_2()
+            .px_2()
+            .py_1()
+            .bg(p.toolbar)
+            .border_t_1()
+            .border_color(p.divider)
+            .gap_x_2()
+            .gap_y_1()
             .text_sm();
         for &action in offer.actions() {
             let (key, label) = match action {
@@ -229,16 +230,8 @@ impl Popup {
                 Action::Read => ("speak-original", "朗读原文"),
             };
             bar = bar.child(
-                div()
-                    .id(key)
-                    .px_2()
-                    .py_1()
-                    .rounded_md()
-                    .bg(p.tint)
-                    .text_color(p.accent)
-                    .cursor_pointer()
-                    .hover(move |s| s.bg(p.hover))
-                    .on_click(cx.listener(move |this, _, _, cx| {
+                action_button(p, key, "\u{e767}", label).on_click(cx.listener(
+                    move |this, _, _, cx| {
                         if this.id == id
                             && let Some(request) = this
                                 .speech
@@ -247,16 +240,14 @@ impl Popup {
                         {
                             this.speak(request, cx);
                         }
-                    }))
-                    .child(label),
+                    },
+                )),
             );
         }
         if let Some(pending) = &self.pending {
             let result = pending.0.clone();
             bar = bar.child(
-                div()
-                    .id("stop-speech")
-                    .cursor_pointer()
+                action_button(p, "stop-speech", "\u{e71a}", "停止")
                     .text_color(p.accent)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if this.id == id && this.finish_speech(&result, None) {
@@ -266,8 +257,7 @@ impl Popup {
                             }
                             cx.notify();
                         }
-                    }))
-                    .child("停止"),
+                    })),
             );
         }
         let settings = cx.try_global::<Settings>().map(|s| s.0).unwrap_or_default();
@@ -316,10 +306,18 @@ impl Popup {
             }
         };
         Some(
-            bar.child(div().text_xs().text_color(p.muted).child(label))
-                .when_some(self.speech_error.clone(), |bar, reason| {
-                    bar.child(div().text_xs().text_color(p.warn).child(reason))
-                }),
+            bar.child(
+                div()
+                    .flex_grow(1.)
+                    .pr_2()
+                    .text_right()
+                    .text_xs()
+                    .text_color(p.muted)
+                    .child(label),
+            )
+            .when_some(self.speech_error.clone(), |bar, reason| {
+                bar.child(div().text_xs().text_color(p.warn).child(reason))
+            }),
         )
     }
 }

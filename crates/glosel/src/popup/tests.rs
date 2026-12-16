@@ -273,7 +273,9 @@ fn b06_dictionary_headings_are_separate_from_the_selectable_body() {
     popup.apply(Update::Dictionary(entry));
     popup.assert_no_write();
     popup.apply(Update::End(Ok(())));
+    assert_eq!(popup.copy_label(), "复制释义");
     popup.assert_result(Source::Dictionary, "vi. 跑");
+    assert_eq!(popup.copy_label(), "已复制");
     popup.check_partial_copy("vi. 跑".len(), "vi. ".len(), "跑");
 
     popup.reset(Some(session.begin()), WEB);
@@ -525,11 +527,13 @@ fn copy_selection_respects_utf8_and_both_drag_directions() {
     popup.apply(Update::Chunk(text.into()));
     popup.apply(Update::End(Ok(())));
     assert_eq!(popup.copy_text(), Some(text));
+    assert_eq!(popup.copy_label(), "复制全文");
     let end = "A中文。📖".len();
     for (anchor, to) in [(1, end), (end, 1)] {
         popup.anchor = Some(anchor);
         popup.select_to(to);
         assert_eq!(popup.copy_text(), Some("中文。📖"));
+        assert_eq!(popup.copy_label(), "复制选区");
     }
     popup.anchor = Some(1);
     popup.select_to(end - 1);
@@ -538,6 +542,10 @@ fn copy_selection_respects_utf8_and_both_drag_directions() {
     assert_eq!(popup.copy_text(), Some("中文。📖\nB"));
     popup.select_to(1);
     assert_eq!(popup.copy_text(), Some(text));
+    assert!(popup.copy_to(|value| assert_eq!(value, text)));
+    assert_eq!(popup.copy_label(), "已复制");
+    popup.select_from(0);
+    assert_eq!(popup.copy_label(), "复制全文");
 }
 
 #[test]

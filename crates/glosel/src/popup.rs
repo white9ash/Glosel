@@ -1,6 +1,7 @@
 pub(crate) mod favorite;
 mod speech;
 use crate::startup::Service;
+use crate::theme::Flyout;
 use anyhow::{Result, bail};
 use glosel_core::dictionary::{DictionaryEntry, DictionarySource, EntryKind};
 use glosel_core::speech::{Access, Language, Offer};
@@ -423,23 +424,43 @@ impl Popup {
     }
 }
 
-impl Render for Popup {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let (p, font) = crate::theme::resolve(window, cx);
-        let id = self.id;
-        let revision = self.revision;
-        let highlight = HighlightStyle {
-            background_color: Some(p.highlight.into()),
-            ..Default::default()
-        };
-        let badge = self.google_badge();
-        let styled = StyledText::new(self.body().to_owned()).with_highlights(
-            (!self.selection.is_empty()).then_some((self.selection.clone(), highlight)),
-        );
-        let layout = styled.layout().clone();
-        let down = layout.clone();
-        let up = layout.clone();
-        let copy_label = if self.copied {
+// 图形使用 Windows 自带的符号字体，文字仍沿用用户设置。
+fn action_button(
+    p: Flyout,
+    id: &'static str,
+    glyph: &'static str,
+    label: &'static str,
+) -> Stateful<Div> {
+    div()
+        .id(id)
+        .role(Role::Button)
+        .aria_label(label)
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap_1()
+        .px_2()
+        .py_1()
+        .rounded(px(4.))
+        .text_size(rems(0.8125))
+        .line_height(rems(1.25))
+        .text_color(p.text)
+        .cursor_pointer()
+        .hover(move |s| s.bg(p.hover))
+        .active(move |s| s.bg(p.pressed))
+        .child(
+            div()
+                .font_family("Segoe MDL2 Assets")
+                .text_size(px(14.))
+                .line_height(px(16.))
+                .child(glyph),
+        )
+        .child(label)
+}
+
+impl Popup {
+    fn copy_label(&self) -> &'static str {
+        if self.copied {
             "已复制"
         } else if self.selection.is_empty() && self.entry.is_some() {
             "复制释义"
@@ -447,66 +468,66 @@ impl Render for Popup {
             "复制全文"
         } else {
             "复制选区"
-        };
-        let header = div()
+        }
+    }
+
+    fn header(&self, p: Flyout, cx: &mut Context<Self>) -> Div {
+        let id = self.id;
+        let revision = self.revision;
+        let badge = self.google_badge();
+        let title = div()
             .flex()
-            .flex_wrap()
             .items_center()
-            .justify_between()
-            .flex_none()
-            .pb_3()
-            .border_b_1()
-            .border_color(p.border)
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .flex_grow(1.)
-                    .flex_shrink_0()
-                    .max_w_full()
-                    .flex_wrap()
-                    .cursor_move()
-                    .window_control_area(WindowControlArea::Drag)
+            .gap_2()
+            .flex_grow(1.)
+            .flex_shrink_0()
+            .max_w_full()
+            .flex_wrap()
+            .min_h(px(28.))
+            .text_xs()
+            .line_height(rems(1.25))
+            .text_color(p.muted)
+            .cursor_move()
+            .window_control_area(WindowControlArea::Drag)
+            .when(badge, |title| {
+                title.child("机器翻译").child(
+                    div()
+                        .bg(rgb(0xffffff))
+                        .rounded_sm()
+                        .p_1()
+                        .child(img(Arc::clone(&GOOGLE_BADGE)).w(px(176.)).h(px(16.))),
+                )
+            })
+            .when(!badge, |title| {
+                title
                     .child(
                         div()
                             .text_color(p.accent)
-                            .font_weight(FontWeight::BOLD)
-                            .child("Glosel"),
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child("译"),
                     )
-                    .when(badge, |title| {
-                        title
-                            .child(div().text_xs().text_color(p.muted).child("机器翻译"))
-                            .child(
-                                div()
-                                    .bg(rgb(0xffffff))
-                                    .rounded_sm()
-                                    .p_1()
-                                    .child(img(Arc::clone(&GOOGLE_BADGE)).w(px(176.)).h(px(16.))),
-                            )
-                    })
-                    .when_some(self.visible_source().filter(|_| !badge), |title, source| {
-                        title.child(div().text_xs().text_color(p.muted).child(source.label()))
-                    }),
-            )
-            .when(self.streaming(), |header| {
-                header.child(div().text_xs().text_color(p.accent).child("翻译中…"))
+                    .child(
+                        self.visible_source()
+                            .map_or_else(|| "Glosel".to_owned(), Source::label),
+                    )
             })
+            .when(self.streaming(), |title| {
+                title.child(div().text_color(p.accent).child("翻译中…"))
+            });
+        // 允许整组操作换行，避免长来源或大字号把按钮挤出可点击区域。
+        let actions = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .justify_end()
+            .gap_1()
             .children(self.favorite_button(p, cx))
             .when(
                 self.missing_dictionary && cx.has_global::<SettingsLink>(),
                 |header| {
                     header.child(
-                        div()
-                            .id("dictionary-settings")
-                            .px_2()
-                            .py_1()
-                            .rounded_md()
-                            .bg(p.tint)
-                            .text_sm()
+                        action_button(p, "dictionary-settings", "\u{e713}", "安装词库")
                             .text_color(p.accent)
-                            .cursor_pointer()
-                            .hover(move |s| s.bg(p.hover))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 if let Some(id) = id
                                     && this.id == Some(id)
@@ -518,39 +539,73 @@ impl Render for Popup {
                                         .0
                                         .try_send(glosel_platform::Command::DictionarySettings(id));
                                 }
-                            }))
-                            .child("安装词库"),
+                            })),
                     )
                 },
             )
             .when(self.can_copy(), |header| {
                 header.child(
-                    div()
-                        .id("copy")
-                        .px_2()
-                        .py_1()
-                        .rounded_md()
-                        .bg(p.tint)
-                        .text_sm()
-                        .text_color(p.accent)
-                        .cursor_pointer()
-                        .hover(move |s| s.bg(p.hover))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            if this.id != id || this.revision != revision {
-                                return;
-                            }
-                            if this.copy_to(|value| {
-                                cx.write_to_clipboard(ClipboardItem::new_string(value.to_owned()));
-                            }) {
-                                cx.notify();
-                            }
-                        }))
-                        .child(copy_label),
+                    action_button(
+                        p,
+                        "copy",
+                        if self.copied { "\u{e73e}" } else { "\u{e8c8}" },
+                        self.copy_label(),
+                    )
+                    .when(self.copied, |button| button.text_color(p.accent))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if this.id != id || this.revision != revision {
+                            return;
+                        }
+                        if this.copy_to(|value| {
+                            cx.write_to_clipboard(ClipboardItem::new_string(value.to_owned()));
+                        }) {
+                            cx.notify();
+                        }
+                    })),
                 )
             });
+        div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .justify_end()
+            .flex_none()
+            .pl_4()
+            .pr_2()
+            .py_2()
+            .bg(p.toolbar)
+            .border_b_1()
+            .border_color(p.divider)
+            .child(title)
+            .child(actions)
+    }
+}
+
+impl Render for Popup {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let (p, font) = Flyout::resolve(window, cx);
+        let id = self.id;
+        let revision = self.revision;
+        let highlight = HighlightStyle {
+            background_color: Some(p.highlight.into()),
+            ..Default::default()
+        };
+        let styled = StyledText::new(self.body().to_owned()).with_highlights(
+            (!self.selection.is_empty()).then_some((self.selection.clone(), highlight)),
+        );
+        let layout = styled.layout().clone();
+        let down = layout.clone();
+        let up = layout.clone();
         let definitions = div()
             .w_full()
             .flex_none()
+            .when(!self.has_result_body(), |body| {
+                body.text_color(if matches!(self.mode, DisplayMode::Failure(_)) {
+                    p.warn
+                } else {
+                    p.muted
+                })
+            })
             .when(self.can_copy(), |body| body.cursor_text())
             .on_mouse_down(
                 MouseButton::Left,
@@ -582,7 +637,8 @@ impl Render for Popup {
             .min_h_0()
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
-            .mt_3()
+            .mx_4()
+            .my_4()
             .child(content);
         let scroll = self.scroll.clone();
         let measurements = self.measurements.clone();
@@ -591,18 +647,17 @@ impl Render for Popup {
             .size_full()
             .flex()
             .flex_col()
-            .p_4()
-            .bg(p.bg)
+            .bg(p.surface)
             .border_1()
             .border_color(p.border)
             .text_color(p.text)
             .font_family(font)
             .text_base()
             .line_height(rems(1.5625))
-            .child(header)
+            .child(self.header(p, cx))
             .children(self.favorite.feedback(p))
-            .children(self.speech_bar(p, cx))
             .child(body)
+            .children(self.speech_bar(p, cx))
             // 只允许从正文起选。拖入弹窗留白时仍按正文布局取相应行的边界。
             .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
                 if event.pressed_button != Some(MouseButton::Left) {
@@ -684,15 +739,15 @@ fn word_details(entry: &DictionaryEntry) -> Vec<String> {
     details
 }
 
-fn entry_heading(p: crate::theme::Palette, entry: &DictionaryEntry) -> Div {
+fn entry_heading(p: Flyout, entry: &DictionaryEntry) -> Div {
     let word = entry.kind() == EntryKind::Word;
     let heading = div().flex().flex_col().w_full().mb_2().gap_1().child(
         div()
             .w_full()
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(p.text)
-            .text_size(rems(if word { 1.375 } else { 1.125 }))
-            .line_height(rems(if word { 1.875 } else { 1.625 }))
+            .text_size(rems(if word { 1.5 } else { 1.25 }))
+            .line_height(rems(if word { 2. } else { 1.75 }))
             .child(entry.original.trim().to_owned()),
     );
     let details = word_details(entry);
@@ -701,8 +756,10 @@ fn entry_heading(p: crate::theme::Palette, entry: &DictionaryEntry) -> Div {
             div()
                 .flex()
                 .flex_wrap()
-                .gap_3()
+                .gap_x_3()
+                .gap_y_1()
                 .text_sm()
+                .line_height(rems(1.25))
                 .text_color(p.muted)
                 .children(details.into_iter().map(|item| div().child(item))),
         )

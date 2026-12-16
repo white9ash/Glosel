@@ -1,5 +1,5 @@
 //! 完整词条只读核对收藏状态。只有用户点击才写入，窗口复用时丢弃旧回复。
-use super::{BodyKind, DisplayMode, Popup};
+use super::{BodyKind, DisplayMode, Flyout, Popup, action_button};
 use async_channel::{Receiver, Sender, TrySendError};
 use glosel_core::{
     RequestId,
@@ -131,11 +131,12 @@ impl State {
         }
     }
 
-    pub(super) fn feedback(&self, p: crate::theme::Palette) -> Option<Div> {
+    pub(super) fn feedback(&self, p: Flyout) -> Option<Div> {
         let text = self.message.clone()?;
         Some(
             div()
                 .flex_none()
+                .px_4()
                 .pt_1()
                 .text_xs()
                 .text_color(if self.failed { p.warn } else { p.accent })
@@ -250,7 +251,7 @@ impl Popup {
 
     pub(super) fn favorite_button(
         &self,
-        p: crate::theme::Palette,
+        p: Flyout,
         cx: &mut Context<Self>,
     ) -> Option<impl IntoElement> {
         let id = self.favorite_target()?;
@@ -258,29 +259,25 @@ impl Popup {
         let revision = self.revision;
         let pending = self.favorite.pending.is_some();
         let label = self.favorite.label();
+        let (key, glyph) = match self.favorite.membership {
+            Membership::Unknown => ("check-favorite", "\u{e72c}"),
+            Membership::Absent => ("save-favorite", "\u{e734}"),
+            Membership::Saved(_) => ("remove-favorite", "\u{e735}"),
+        };
         Some(
-            div()
-                .id(match self.favorite.membership {
-                    Membership::Unknown => "check-favorite",
-                    Membership::Absent => "save-favorite",
-                    Membership::Saved(_) => "remove-favorite",
+            action_button(p, key, glyph, label)
+                .when(
+                    matches!(self.favorite.membership, Membership::Saved(_)),
+                    |button| button.text_color(p.accent),
+                )
+                .when(pending, |button| {
+                    button.cursor(gpui::CursorStyle::Arrow).text_color(p.muted)
                 })
-                .mr_1()
-                .px_2()
-                .py_1()
-                .rounded_md()
-                .text_sm()
-                .bg(p.favorite)
-                .text_color(p.warn)
                 .when(!pending, |button| {
-                    button
-                        .cursor_pointer()
-                        .hover(move |s| s.bg(p.favorite_hover))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.run_favorite(id, revision, &queue, cx);
-                        }))
-                })
-                .child(label),
+                    button.on_click(cx.listener(move |this, _, _, cx| {
+                        this.run_favorite(id, revision, &queue, cx);
+                    }))
+                }),
         )
     }
 }
