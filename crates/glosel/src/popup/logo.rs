@@ -1,54 +1,51 @@
-//! 翻译弹窗标题栏的 Glosel 标志。
-use gpui::{prelude::*, *};
+//! 弹窗专用的 Glosel 字标。轮廓随程序嵌入，不依赖系统字体或用户的正文字体。
+use gpui::{Rgba, Role, prelude::*, px, svg};
 
-// 在 24 × 24 画布上把 G 的左下弧延伸成对话气泡的尾角，内横笔保留清晰的开口。
-fn outline(bounds: Bounds<Pixels>) -> anyhow::Result<Path> {
-    let unit = bounds.size.width.min(bounds.size.height) / 24.;
-    let at = |x: f32, y: f32| bounds.center() + point(unit * (x - 12.), unit * (y - 12.));
-    let mut g = PathBuilder::fill();
-    g.move_to(at(18.6, 7.9));
-    g.line_to(at(17.1, 9.));
-    g.curve_to(at(16.4, 8.9), at(16.7, 9.3));
-    g.cubic_bezier_to(at(7., 11.6), at(13.5, 4.9), at(7., 6.8));
-    g.cubic_bezier_to(at(16.95, 13.45), at(7., 17.7), at(15., 18.8));
-    g.line_to(at(12.5, 13.45));
-    g.curve_to(at(12., 12.95), at(12., 13.45));
-    g.line_to(at(12., 11.35));
-    g.curve_to(at(12.5, 10.85), at(12., 10.85));
-    g.line_to(at(19.45, 10.85));
-    g.curve_to(at(20., 11.4), at(20., 10.85));
-    g.cubic_bezier_to(at(9., 18.85), at(20., 17.15), at(14.7, 20.85));
-    g.line_to(at(4.98, 20.25));
-    g.curve_to(at(4.35, 19.62), at(4.1, 20.55));
-    g.line_to(at(5.45, 15.95));
-    g.cubic_bezier_to(at(4.2, 11.6), at(4.65, 14.7), at(4.2, 13.25));
-    g.cubic_bezier_to(at(18.7, 7.2), at(4.2, 3.8), at(14.3, 1.05));
-    g.curve_to(at(18.6, 7.9), at(19., 7.6));
-    g.close();
-    g.build()
-}
+const WORDMARK: &[u8] = include_bytes!("../../assets/glosel.svg");
+const WIDTH: f32 = 60.;
+const HEIGHT: f32 = 20.;
 
-pub(super) fn mark(ink: Rgba) -> impl IntoElement {
-    canvas(
-        |_, _, _| (),
-        move |bounds, _, window, _| match outline(bounds) {
-            Ok(path) => window.paint_path(path, ink),
-            Err(error) => tracing::warn!(%error, "无法绘制 Glosel 标志"),
-        },
-    )
-    .size_full()
+pub(super) fn wordmark(ink: Rgba) -> impl IntoElement {
+    svg()
+        .data(WORDMARK)
+        .id("glosel-wordmark")
+        .role(Role::Image)
+        .aria_label("Glosel")
+        .flex_none()
+        .w(px(WIDTH))
+        .h(px(HEIGHT))
+        .text_color(ink)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::outline;
-    use gpui::{Bounds, point, px, size};
+    use super::{HEIGHT, WIDTH, WORDMARK};
+    use gpui::{DevicePixels, SvgRenderer, SvgSize, size};
+    use std::sync::Arc;
 
     #[test]
-    fn popup_mark_builds_at_fractional_origins() {
-        for x in [24., 24.25, 24.5, 24.75] {
-            let bounds = Bounds::new(point(px(x), px(18.)), size(px(20.), px(20.)));
-            assert!(outline(bounds).is_ok());
+    fn wordmark_keeps_six_separate_letters_at_popup_scales() {
+        let renderer = SvgRenderer::new(Arc::new(()));
+        let svg = renderer.parse_svg(WORDMARK).unwrap();
+        for scale in [1., 1.25, 1.5, 2.] {
+            let width = (WIDTH * scale) as usize;
+            let height = (HEIGHT * scale) as usize;
+            let dimensions = size(DevicePixels(width as i32), DevicePixels(height as i32));
+            let image = renderer
+                .render_parsed(&svg, SvgSize::Size(dimensions))
+                .unwrap();
+            assert_eq!(image.size(0), dimensions);
+            let pixels = image.as_bytes(0).unwrap();
+            // 以半透明度为界扫描列，检查六个字母彼此分开，左右边缘留白。
+            let ink: Vec<_> = (0..width)
+                .map(|x| (0..height).any(|y| pixels[(y * width + x) * 4 + 3] >= 128))
+                .collect();
+            assert!(!ink[0] && !ink[width - 1]);
+            assert_eq!(
+                ink.windows(2).filter(|pair| !pair[0] && pair[1]).count(),
+                6,
+                "scale={scale}"
+            );
         }
     }
 }

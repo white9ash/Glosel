@@ -554,21 +554,18 @@ impl Popup {
                 )
             })
             .when(!badge, |title| {
-                title
-                    .child(
-                        div()
-                            .size(px(20.))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .rounded(px(5.))
-                            .bg(p.mark)
-                            .child(logo::mark(p.on_mark)),
-                    )
-                    .child(
-                        self.visible_source()
-                            .map_or_else(|| "Glosel".to_owned(), Source::label),
-                    )
+                title.child(logo::wordmark(p.mark)).when_some(
+                    self.visible_source(),
+                    |title, source| {
+                        title.child(
+                            div()
+                                .border_l_1()
+                                .border_color(p.divider)
+                                .pl_2()
+                                .child(source.label()),
+                        )
+                    },
+                )
             })
             .when(self.streaming(), |title| {
                 title.child(div().text_color(p.accent).child("翻译中…"))
