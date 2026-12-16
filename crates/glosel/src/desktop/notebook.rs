@@ -1,10 +1,43 @@
 //! 可独立打开的生词本。检索和删除都经同一个 SQLite 工作线程执行。
 use super::field::{Field, Submitted};
+use crate::ui::{self, button};
 
 #[cfg(test)]
 mod tests {
     use super::Results;
-    use glosel_core::vocabulary::{Page, VocabularyError};
+    use glosel_core::vocabulary::{Item, Page, Record, SavedRecord, VocabularyError};
+
+    #[test]
+    fn details_and_delete_target_stay_hidden_until_the_latest_page_arrives() {
+        let page = || Page {
+            count: 1,
+            index: 0,
+            items: vec![Item {
+                saved: SavedRecord {
+                    id: 7,
+                    record: Record::from_entry(
+                        &crate::popup::sample_entry("跑"),
+                        std::time::UNIX_EPOCH,
+                    )
+                    .unwrap(),
+                },
+                utc: "1970-01-01 00:00:00".into(),
+            }],
+        };
+        let mut state = Results::default();
+        let first = state.begin();
+        assert!(state.finish(first, Ok(page())));
+        assert_eq!(state.current().map(|item| item.saved.id), Some(7));
+        state.confirm = Some(7);
+        let refresh = state.begin();
+        assert!(state.current().is_none());
+        assert!(state.confirm.is_none());
+        assert!(!state.finish(first, Ok(page())));
+        assert!(state.current().is_none());
+        assert!(state.finish(refresh, Ok(page())));
+        assert_eq!(state.current().map(|item| item.saved.id), Some(7));
+        assert!(state.confirm.is_none());
+    }
 
     #[test]
     fn b15_late_search_and_errors_cannot_replace_the_latest_filter() {
@@ -160,7 +193,11 @@ impl Results {
         true
     }
 
+    // 详情与底栏共用当前记录，刷新期间隐藏旧内容和对应的删除入口。
     fn current(&self) -> Option<&Item> {
+        if self.loading {
+            return None;
+        }
         self.page
             .items
             .iter()
@@ -327,52 +364,88 @@ impl Notebook {
     }
 
     fn panel(&self, p: crate::theme::Palette, cx: &mut Context<Self>) -> Div {
-        let body = div().flex().flex_1().min_h_0().mt_3().gap_4();
-        let Some(item) = self.results.current().filter(|_| !self.results.loading) else {
+        let body = div().flex().flex_1().min_h_0();
+        let Some(item) = self.results.current() else {
             return body
+                .p_4()
+                .flex_col()
+                .gap_3()
                 .justify_center()
                 .items_center()
                 .text_color(p.muted)
+                .when(
+                    !self.results.loading && self.results.error.is_none(),
+                    |body| {
+                        let glyph = if self.results.query.is_empty() {
+                            "\u{e734}"
+                        } else {
+                            "\u{e721}"
+                        };
+                        body.child(
+                            ui::symbol(glyph)
+                                .text_size(rems(1.75))
+                                .line_height(rems(2.))
+                                .text_color(p.mark),
+                        )
+                    },
+                )
                 .child(self.results.empty_label());
         };
         let generation = self.results.generation;
         let list = div()
             .id("items")
-            .w(px(250.))
+            .role(Role::ListBox)
+            .aria_label("收藏列表")
+            .w(relative(0.32))
+            .max_w(rems(22.))
+            .border_r_1()
+            .border_color(p.divider)
             .flex_none()
             .overflow_y_scroll()
             .track_scroll(&self.list)
             .children(self.results.page.items.iter().map(|row| {
                 let id = row.saved.id;
+                let selected = self.results.selected == Some(id);
+                let record = &row.saved.record;
+                let label = record
+                    .original
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ");
                 div()
                     .id(("word", id as u64))
+                    .role(Role::ListBoxOption)
+                    .aria_label(label.clone())
+                    .aria_selected(selected)
                     .px_3()
                     .py_2()
-                    .mb_1()
-                    .rounded_md()
+                    .border_l(px(3.))
+                    .border_color(if selected { p.accent } else { p.surface })
                     .cursor_pointer()
-                    .bg(if self.results.selected == Some(id) {
-                        p.tint
-                    } else {
-                        p.panel
-                    })
-                    .hover(move |s| s.bg(p.hover))
+                    .when(selected, |row| row.bg(p.tint).text_color(p.accent))
+                    .when(!selected, |row| row.hover(move |s| s.bg(p.hover)))
+                    .active(move |s| s.bg(p.pressed))
                     .child(
                         div()
                             .truncate()
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child(row.saved.record.original.trim().to_owned()),
+                            .child(label),
                     )
                     .child(
-                        div().text_xs().text_color(p.muted).truncate().child(
-                            row.saved
-                                .record
-                                .definition
-                                .lines()
-                                .next()
-                                .unwrap_or_default()
-                                .to_owned(),
-                        ),
+                        div()
+                            .text_xs()
+                            .line_height(rems(1.25))
+                            .text_color(p.muted)
+                            .truncate()
+                            .child(
+                                record
+                                    .definition
+                                    .trim_start()
+                                    .lines()
+                                    .next()
+                                    .unwrap_or_default()
+                                    .to_owned(),
+                            ),
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if !this.busy() && this.results.generation == generation {
@@ -384,7 +457,6 @@ impl Notebook {
                     }))
             }));
         let record = &item.saved.record;
-        let id = item.saved.id;
         let kind = match record.kind {
             EntryKind::Word => "单词",
             EntryKind::Phrase => "短语",
@@ -393,95 +465,79 @@ impl Notebook {
             Source::Ecdict => "ECDICT",
             Source::User => "用户导入",
         };
-        let confirm = self.results.confirm == Some(id);
-        let details = div()
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_w_0()
-            .bg(p.panel)
-            .p_4()
-            .rounded_lg()
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(p.muted)
-                    .child(format!("{kind}   ·   {source}   ·   {} UTC", item.utc)),
-            )
-            .child(
-                div()
-                    .id("detail")
-                    .flex_1()
-                    .min_h_0()
-                    .my_3()
-                    .overflow_y_scroll()
-                    .track_scroll(&self.detail)
-                    .child(
-                        div()
-                            .text_xl()
-                            .font_weight(FontWeight::BOLD)
-                            .mb_3()
-                            .child(record.original.clone()),
-                    )
-                    .child(
-                        div()
-                            .line_height(rems(1.625))
-                            .child(record.definition.clone()),
-                    ),
-            )
-            .child(
-                div()
-                    .flex()
-                    .gap_2()
-                    .justify_end()
-                    .when(confirm, |bar| {
-                        bar.child(button(p, "cancel", "取消").on_click(cx.listener(
-                            |this, _, _, cx| {
-                                this.results.confirm = None;
-                                cx.notify();
-                            },
-                        )))
-                    })
-                    .child(
-                        button(
-                            p,
-                            "delete",
-                            if self.deleting {
-                                "正在删除…"
-                            } else if confirm {
-                                "确认删除"
-                            } else {
-                                "删除"
-                            },
-                        )
-                        .text_color(p.danger)
-                        .bg(p.danger_bg)
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            if this.results.generation == generation
-                                && confirm == (this.results.confirm == Some(id))
-                            {
-                                this.delete(id, cx);
-                            }
-                        })),
-                    ),
-            );
+        let details = div().flex().flex_col().flex_1().min_w_0().child(
+            div()
+                .id("detail")
+                .flex_1()
+                .min_h_0()
+                .px_4()
+                .py_3()
+                .overflow_y_scroll()
+                .track_scroll(&self.detail)
+                .child(ui::entry_title(
+                    p,
+                    record.kind == EntryKind::Word,
+                    &record.original,
+                ))
+                .child(
+                    div()
+                        .mt_1()
+                        .text_xs()
+                        .line_height(rems(1.25))
+                        .text_color(p.muted)
+                        .child(format!("{kind}  ·  {source}  ·  {} UTC", item.utc)),
+                )
+                .child(
+                    div()
+                        .mt_3()
+                        .text_base()
+                        .line_height(rems(1.5625))
+                        .child(record.definition.clone()),
+                ),
+        );
         body.child(list).child(details)
     }
-}
 
-fn button(p: crate::theme::Palette, id: &'static str, label: &'static str) -> Stateful<Div> {
-    div()
-        .id(id)
-        .flex_none()
-        .cursor_pointer()
-        .py_1()
-        .px_3()
-        .rounded_md()
-        .text_sm()
-        .bg(p.tint)
-        .text_color(p.accent)
-        .hover(move |s| s.bg(p.hover))
-        .child(label)
+    fn delete_actions(&self, p: crate::theme::Palette, id: i64, cx: &mut Context<Self>) -> Div {
+        let generation = self.results.generation;
+        let confirm = self.results.confirm == Some(id);
+        div()
+            .flex()
+            .items_center()
+            .gap_1()
+            .when(confirm, |bar| {
+                bar.child(
+                    button(p, "cancel", "取消").on_click(cx.listener(|this, _, _, cx| {
+                        this.results.confirm = None;
+                        cx.notify();
+                    })),
+                )
+            })
+            .child(
+                ui::action_button(
+                    p,
+                    "delete",
+                    "\u{e74d}",
+                    if self.deleting {
+                        "正在删除…"
+                    } else if confirm {
+                        "确认删除"
+                    } else {
+                        "删除"
+                    },
+                )
+                .text_color(p.danger)
+                .when(confirm, |b| b.bg(p.danger_bg))
+                .hover(move |b| b.bg(p.danger_bg))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if this.results.generation == generation
+                        && confirm == (this.results.confirm == Some(id))
+                    {
+                        this.delete(id, cx);
+                    }
+                })),
+            )
+    }
 }
 
 impl Render for Notebook {
@@ -496,12 +552,11 @@ impl Render for Notebook {
             .size_full()
             .flex()
             .flex_col()
-            .p_5()
-            .bg(p.bg)
+            .bg(p.surface)
             .font_family(font)
-            .text_base()
+            .text_sm()
             .text_color(p.text)
-            .line_height(rems(1.5))
+            .line_height(rems(1.375))
             .when_some(
                 cx.try_global::<super::perf::Controls>(),
                 |body, controls| {
@@ -540,58 +595,59 @@ impl Render for Notebook {
                 },
             )
             .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .mb_3()
-                    .child(
-                        div()
-                            .text_xl()
-                            .font_weight(FontWeight::BOLD)
-                            .child("生词本"),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .gap_2()
-                            .child(
-                                button(p, "import", "导入").on_click(
-                                    cx.listener(|this, _, _, cx| this.exchange(None, cx)),
-                                ),
-                            )
-                            .child(button(p, "csv", "导出全部 CSV").on_click(
-                                cx.listener(|this, _, _, cx| this.exchange(Some("glosel.csv"), cx)),
-                            ))
-                            .child(button(p, "json", "导出全部 JSON").on_click(
+                ui::window_header(p, "生词本").child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .flex_wrap()
+                        .gap_1()
+                        .child(
+                            button(p, "import", "导入")
+                                .on_click(cx.listener(|this, _, _, cx| this.exchange(None, cx))),
+                        )
+                        .child(button(p, "csv", "导出全部 CSV").on_click(
+                            cx.listener(|this, _, _, cx| this.exchange(Some("glosel.csv"), cx)),
+                        ))
+                        .child(button(p, "json", "导出全部 JSON").on_click(
+                            cx.listener(|this, _, _, cx| this.exchange(Some("glosel.json"), cx)),
+                        ))
+                        .child(
+                            ui::toolbar_button(p, "refresh", "\u{e72c}", "刷新").on_click(
                                 cx.listener(|this, _, _, cx| {
-                                    this.exchange(Some("glosel.json"), cx)
+                                    this.load(this.results.page.index, cx)
                                 }),
-                            ))
-                            .child(button(p, "refresh", "刷新").on_click(cx.listener(
-                                |this, _, _, cx| this.load(this.results.page.index, cx),
-                            ))),
-                    ),
+                            ),
+                        ),
+                ),
             )
             .child(
                 div()
                     .flex()
                     .items_center()
-                    .gap_2()
+                    .gap_1()
+                    .flex_none()
+                    .px_4()
+                    .py_2()
+                    .border_b_1()
+                    .border_color(p.divider)
                     .child(field)
                     .child(
-                        button(p, "find", "搜索")
+                        ui::action_button(p, "find", "\u{e721}", "搜索")
+                            .text_color(p.accent)
                             .on_click(cx.listener(|this, _, _, cx| this.submit(cx))),
                     )
-                    .child(button(p, "clear", "清空搜索").on_click(cx.listener(
-                        |this, _, window, cx| {
-                            this.search.update(cx, |field, cx| field.clear(window, cx))
-                        },
-                    )))
                     .child(
-                        button(
+                        ui::toolbar_button(p, "clear", "\u{e894}", "清空搜索").on_click(
+                            cx.listener(|this, _, window, cx| {
+                                this.search.update(cx, |field, cx| field.clear(window, cx))
+                            }),
+                        ),
+                    )
+                    .child(
+                        ui::action_button(
                             p,
                             "order",
+                            if oldest { "\u{e74a}" } else { "\u{e74b}" },
                             if oldest {
                                 "最早优先"
                             } else {
@@ -612,43 +668,52 @@ impl Render for Notebook {
             .when_some(self.results.error.as_ref(), |body, e| {
                 body.child(
                     div()
-                        .mt_2()
-                        .text_sm()
+                        .px_4()
+                        .py_1()
+                        .bg(p.danger_bg)
                         .text_color(p.danger)
                         .child(e.to_string()),
                 )
             })
             .when_some(self.notice.clone(), |body, text| {
-                body.child(div().mt_2().text_sm().text_color(p.muted).child(text))
+                body.child(
+                    div()
+                        .px_4()
+                        .py_1()
+                        .bg(p.tint)
+                        .text_color(p.muted)
+                        .child(text),
+                )
             })
             .child(self.panel(p, cx))
             .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .mt_3()
-                    .gap_2()
-                    .text_sm()
-                    .text_color(p.muted)
-                    .when(!self.results.loading, |bar| {
-                        bar.child(format!("共 {} 条", page.count))
-                            .when(pages > 1, |bar| {
-                                bar.child(format!("第 {} / {} 页", index + 1, pages))
-                                    .when(index > 0, |bar| {
-                                        bar.child(button(p, "previous", "上一页").on_click(
-                                            cx.listener(move |this, _, _, cx| {
-                                                this.load(index - 1, cx)
-                                            }),
-                                        ))
-                                    })
-                                    .when(index + 1 < pages, |bar| {
-                                        bar.child(button(p, "next", "下一页").on_click(
-                                            cx.listener(move |this, _, _, cx| {
-                                                this.load(index + 1, cx)
-                                            }),
-                                        ))
-                                    })
-                            })
+                ui::window_footer(p)
+                    .min_h(rems(2.25))
+                    .child(div().flex().items_center().flex_wrap().gap_2().when(
+                        !self.results.loading,
+                        |bar| {
+                            bar.child(format!("共 {} 条", page.count))
+                                .when(pages > 1, |bar| {
+                                    bar.child(format!("第 {} / {} 页", index + 1, pages))
+                                        .when(index > 0, |bar| {
+                                            bar.child(button(p, "previous", "上一页").on_click(
+                                                cx.listener(move |this, _, _, cx| {
+                                                    this.load(index - 1, cx)
+                                                }),
+                                            ))
+                                        })
+                                        .when(index + 1 < pages, |bar| {
+                                            bar.child(button(p, "next", "下一页").on_click(
+                                                cx.listener(move |this, _, _, cx| {
+                                                    this.load(index + 1, cx)
+                                                }),
+                                            ))
+                                        })
+                                })
+                        },
+                    ))
+                    .when_some(self.results.current(), |bar, item| {
+                        bar.child(self.delete_actions(p, item.saved.id, cx))
                     }),
             )
     }

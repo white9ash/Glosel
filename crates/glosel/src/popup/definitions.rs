@@ -1,5 +1,5 @@
 //! 词性和释义可分别换行。布局使用局部索引，选字和复制始终使用原正文的 UTF-8 字节索引。
-use super::{Flyout, Popup};
+use super::{Palette, Popup};
 use gpui::{prelude::*, *};
 use std::{ops::Range, rc::Rc};
 
@@ -63,7 +63,7 @@ pub(super) fn local_selection(
 }
 
 impl Popup {
-    pub(super) fn definitions(&self, p: Flyout) -> (Div, Rc<Definitions>) {
+    pub(super) fn definitions(&self, p: Palette) -> (Div, Rc<Definitions>) {
         let text = self.body();
         let mut layouts = Vec::new();
         let mut body = div().w_full().flex_none().flex().flex_col().gap_1();

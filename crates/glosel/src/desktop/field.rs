@@ -212,12 +212,13 @@ impl Render for Field {
             .min_w_0()
             .border_1()
             .border_color(p.border)
-            .rounded_md()
-            .px_3()
+            .rounded(px(4.))
+            .px_2()
             .py_1()
-            .bg(p.panel)
+            .bg(p.surface)
             .cursor_text()
             .track_focus(&focus)
+            .focus(move |s| s.border_color(p.accent))
             .on_key_down(cx.listener(Self::key))
             .on_mouse_down(
                 MouseButton::Left,
@@ -258,7 +259,7 @@ impl Render for Field {
                                     && let Some(pos) = layout.position_for_index(cursor)
                                 {
                                     window.paint_quad(fill(
-                                        Bounds::new(pos, size(px(1.5), px(22.))),
+                                        Bounds::new(pos, size(px(1.5), window.line_height())),
                                         p.accent,
                                     ));
                                 }

@@ -12,6 +12,8 @@ mod speech_worker;
 mod startup;
 #[cfg(windows)]
 mod theme;
+#[cfg(windows)]
+mod ui;
 
 #[cfg(windows)]
 fn subscriber(perf: bool) -> impl tracing::Subscriber + Send + Sync {

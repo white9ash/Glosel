@@ -1,5 +1,5 @@
 //! 关于和托盘操作反馈共用一个窗口，避免连续点击反复弹出。
-use super::preferences::button;
+use crate::ui;
 use glosel_engine::update::{self, CheckError, Update};
 use gpui::{prelude::*, *};
 use tokio::{
@@ -159,14 +159,14 @@ impl Notice {
                 .gap_2()
                 .mt_3()
                 .when(available, |row| {
-                    row.child(button(p, "release-page", "打开发布页", true).on_click(
+                    row.child(ui::primary(p, "release-page", "打开发布页").on_click(
                         cx.listener(|this, _, _, cx| {
                             this.check.open_page(|page| cx.open_url(page))
                         }),
                     ))
                 });
         let action = if running {
-            button(p, "cancel-update", "取消检查", false).on_click(cx.listener(|this, _, _, cx| {
+            ui::button(p, "cancel-update", "取消检查").on_click(cx.listener(|this, _, _, cx| {
                 if matches!(this.check, Check::Running(_)) {
                     this.check = Check::Cancelled;
                     cx.notify();
@@ -174,15 +174,19 @@ impl Notice {
             }))
         } else {
             let label = if failed { "重试" } else { "检查更新" };
-            button(p, "check-update", label, !available)
-                .on_click(cx.listener(|this, _, _, cx| this.check(cx)))
+            if available {
+                ui::button(p, "check-update", label)
+            } else {
+                ui::primary(p, "check-update", label)
+            }
+            .on_click(cx.listener(|this, _, _, cx| this.check(cx)))
         };
         div()
             .mt_4()
             .rounded_lg()
             .border_1()
             .border_color(p.border)
-            .bg(p.panel)
+            .bg(p.surface)
             .p_3()
             .text_sm()
             .child(div().font_weight(FontWeight::SEMIBOLD).child("应用更新"))
@@ -205,7 +209,7 @@ impl Render for Notice {
             .overflow_y_scroll()
             .p_5()
             .font_family(font)
-            .bg(p.bg)
+            .bg(p.toolbar)
             .text_color(p.text)
             .child(
                 div()

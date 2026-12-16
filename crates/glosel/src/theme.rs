@@ -67,12 +67,12 @@ fn colors(mode: Theme, system: WindowAppearance) -> impl Fn(u32, u32) -> Rgba {
     move |light, night| rgb(if dark { night } else { light })
 }
 
-// 阅读浮层单独配色，沿用设置中的主题与字体，不改变其他窗口的外观。
+// 划词弹窗、设置和生词本共用同一组文字、表面与交互颜色。
 #[derive(Clone, Copy)]
-pub(crate) struct Flyout {
+pub(crate) struct Palette {
     pub surface: Rgba,
     pub toolbar: Rgba,
-    pub sound: Rgba,
+    pub tint: Rgba,
     pub border: Rgba,
     pub divider: Rgba,
     pub text: Rgba,
@@ -83,20 +83,18 @@ pub(crate) struct Flyout {
     pub highlight: Rgba,
     pub warn: Rgba,
     pub mark: Rgba,
+    pub danger: Rgba,
+    pub danger_bg: Rgba,
+    pub on_accent: Rgba,
 }
 
-impl Flyout {
-    pub(crate) fn resolve(window: &mut Window, cx: &App) -> (Self, SharedString) {
-        let (mode, font) = typography(window, cx);
-        (Self::new(mode, window.appearance()), font)
-    }
-
-    pub(crate) fn new(mode: Theme, system: WindowAppearance) -> Self {
+impl Palette {
+    fn new(mode: Theme, system: WindowAppearance) -> Self {
         let pair = colors(mode, system);
         Self {
             surface: pair(0xffffff, 0x292929),
             toolbar: pair(0xf6f6f6, 0x222222),
-            sound: pair(0xf0f5fa, 0x313e4a),
+            tint: pair(0xf0f5fa, 0x313e4a),
             border: pair(0xc8cbd0, 0x57585b),
             divider: pair(0xe6e6e6, 0x3d3d3d),
             text: pair(0x1b1b1b, 0xf5f5f5),
@@ -107,6 +105,9 @@ impl Flyout {
             highlight: pair(0xcce4fc, 0x214f73),
             warn: pair(0x945006, 0xffcf86),
             mark: pair(0x245f94, 0xa2d0fa),
+            danger: pair(0x963a25, 0xffb7a8),
+            danger_bg: pair(0xffefea, 0x502d29),
+            on_accent: pair(0xffffff, 0x112d41),
         }
     }
 }
@@ -137,81 +138,50 @@ impl IconColors {
     }
 }
 
-#[derive(Clone, Copy)]
-pub(crate) struct Palette {
-    pub bg: Rgba,
-    pub panel: Rgba,
-    pub text: Rgba,
-    pub muted: Rgba,
-    pub border: Rgba,
-    pub accent: Rgba,
-    pub tint: Rgba,
-    pub hover: Rgba,
-    pub highlight: Rgba,
-    pub warn: Rgba,
-    pub danger: Rgba,
-    pub danger_bg: Rgba,
-    pub primary: Rgba,
-    pub on_primary: Rgba,
-}
-impl Palette {
-    fn new(mode: Theme, system: WindowAppearance) -> Self {
-        let pair = colors(mode, system);
-        Self {
-            bg: pair(0xf5f8f7, 0x142020),
-            panel: pair(0xffffff, 0x1d2b2b),
-            text: pair(0x192f35, 0xecf6f1),
-            muted: pair(0x526963, 0xb2c6c2),
-            border: pair(0xc3d7d1, 0x46615d),
-            accent: pair(0x096051, 0x92edd3),
-            tint: pair(0xe0f1eb, 0x22443e),
-            hover: pair(0xc9ebdf, 0x30544c),
-            highlight: pair(0xbde8db, 0x306458),
-            warn: pair(0x805016, 0xffd398),
-            danger: pair(0x963a25, 0xffb7a8),
-            danger_bg: pair(0xffefea, 0x502d29),
-            primary: pair(0x116b5b, 0x91e2cb),
-            on_primary: pair(0xffffff, 0x103831),
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{Flyout, IconColors, Palette, Theme, WindowAppearance};
+    use super::{IconColors, Palette, Theme, WindowAppearance};
     #[test]
     fn b20_fixed_themes_override_system_and_keep_text_readable() {
         let light = Palette::new(Theme::Light, WindowAppearance::Dark);
         let dark = Palette::new(Theme::Dark, WindowAppearance::Light);
-        assert_ne!(light.bg, dark.bg);
+        assert_ne!(light.toolbar, dark.toolbar);
         for (appearance, p) in [
             (WindowAppearance::Light, light),
             (WindowAppearance::VibrantLight, light),
             (WindowAppearance::Dark, dark),
             (WindowAppearance::VibrantDark, dark),
         ] {
-            assert_eq!(Palette::new(Theme::System, appearance).bg, p.bg);
-            let f = Flyout::new(Theme::System, appearance);
+            assert_eq!(Palette::new(Theme::System, appearance).toolbar, p.toolbar);
             let icon = IconColors::new(Theme::System, appearance);
             for (fg, bg) in [
-                (p.text, p.bg),
-                (p.muted, p.panel),
+                (p.text, p.surface),
+                (p.text, p.toolbar),
+                (p.text, p.tint),
+                (p.text, p.highlight),
+                (p.text, p.hover),
+                (p.text, p.pressed),
+                (p.muted, p.toolbar),
+                (p.muted, p.surface),
+                (p.muted, p.highlight),
+                (p.muted, p.tint),
+                (p.muted, p.hover),
+                (p.muted, p.pressed),
+                (p.mark, p.surface),
+                (p.warn, p.surface),
+                (p.warn, p.toolbar),
+                (p.warn, p.tint),
+                (p.accent, p.surface),
                 (p.accent, p.tint),
-                (p.warn, p.panel),
+                (p.accent, p.toolbar),
+                (p.accent, p.hover),
+                (p.accent, p.pressed),
+                (p.accent, p.highlight),
+                (p.on_accent, p.accent),
+                (p.danger, p.surface),
+                (p.danger, p.toolbar),
+                (p.danger, p.pressed),
                 (p.danger, p.danger_bg),
-                (p.on_primary, p.primary),
-                (f.text, f.surface),
-                (f.text, f.highlight),
-                (f.muted, f.toolbar),
-                (f.muted, f.surface),
-                (f.muted, f.highlight),
-                (f.mark, f.surface),
-                (f.warn, f.surface),
-                (f.text, f.sound),
-                (f.accent, f.sound),
-                (f.accent, f.toolbar),
-                (f.accent, f.hover),
-                (f.accent, f.pressed),
             ]
             .into_iter()
             .chain(

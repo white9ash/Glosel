@@ -6,7 +6,10 @@ use super::{
     field::Field,
     services,
 };
-use crate::settings::Settings;
+use crate::{
+    settings::Settings,
+    ui::{self, primary},
+};
 use anyhow::{Context as _, Result, bail};
 use glosel_core::config::{Config, TranslationService, draft::Draft};
 use glosel_engine::Google;
@@ -358,7 +361,7 @@ impl Preferences {
     }
 
     fn dictionary(&self, p: crate::theme::Palette, cx: &mut Context<Self>) -> Div {
-        let csv = button(p, "csv", "选择 ecdict.csv 并建库", true)
+        let csv = primary(p, "csv", "选择 ecdict.csv 并建库")
             .on_click(cx.listener(|this, _, _, cx| this.install(Format::Csv, cx)));
         let upstream = button(p, "upstream", "打开 ECDICT 页面 ↗", false).on_click(cx.listener(
             |this, _, _, cx| {
@@ -379,14 +382,14 @@ impl Preferences {
         let ipa = button(p, "ipa", "选择音标文件目录", false)
             .on_click(cx.listener(|this, _, _, cx| this.install(Format::Ipa, cx)));
         section(p)
-            .child(title("首次安装 ECDICT"))
+            .child(title(p, "首次安装 ECDICT"))
             .child(dictionary_update::CSV_HELP)
             .child(row().child(upstream).child(csv))
-            .child(title("安装或更新词库包"))
+            .child(subtitle(p, "安装或更新词库包"))
             .child("选择含 manifest.json 和 ecdict-p03.sqlite 的可信目录。已有托管词库时，请用更高版本的词库包更新。")
             .child(row().child(package))
-            .child(div().text_color(p.muted).child("安装不会改写收藏。安装后请重新选词查询。"))
-            .child(title("离线英美音标（可选）"))
+            .child("安装不会改写收藏。安装后请重新选词查询。")
+            .child(subtitle(p, "离线英美音标（可选）"))
             .child("下载 en_UK.txt 和 en_US.txt 原文件，放在同一目录。安装后重启生效，仅补充 ECDICT 的单词音标。")
             .child(row().child(ipa_source).child(ipa))
     }
@@ -395,7 +398,7 @@ impl Preferences {
         let (route, probe) = service_notice(config);
         let draft = config.draft();
         section(p)
-            .child(title("核对设置"))
+            .child(title(p, "核对设置"))
             .child(shortcuts::describe(config.hotkeys()))
             .child(format!(
                 "外观　{}　{}　{} px",
@@ -434,8 +437,7 @@ impl Preferences {
                     TranslationService::OpenAi(ai) => format!("{}　{}", ai.base_url(), ai.model()),
                 };
                 let target = CredentialTarget::for_service(service);
-                section(p)
-                    .bg(p.bg)
+                inset(p)
                     .child(row().child(format!("{}. {id}", index + 1)).child(
                         button(p, ("test", index), "测试连接", false).on_click(
                             cx.listener(move |this, _, _, cx| this.probe(id.clone(), cx)),
@@ -499,36 +501,42 @@ fn row() -> Div {
     div().flex().items_center().gap_2().flex_wrap()
 }
 fn section(p: crate::theme::Palette) -> Div {
-    div()
-        .flex()
-        .flex_col()
-        .gap_3()
-        .p_4()
-        .bg(p.panel)
-        .rounded_lg()
+    div().flex().flex_col().gap_3().p_4().text_color(p.muted)
 }
-fn title(label: &'static str) -> Div {
+
+fn title(p: crate::theme::Palette, label: &'static str) -> Div {
     div()
         .text_base()
+        .text_color(p.text)
         .font_weight(FontWeight::SEMIBOLD)
         .child(label)
 }
-pub(super) fn button(
+
+fn subtitle(p: crate::theme::Palette, label: &'static str) -> Div {
+    title(p, label)
+        .mt_1()
+        .pt_4()
+        .border_t_1()
+        .border_color(p.divider)
+}
+
+fn inset(p: crate::theme::Palette) -> Div {
+    section(p).p_3().gap_2().bg(p.toolbar).rounded(px(4.))
+}
+
+fn button(
     p: crate::theme::Palette,
     id: impl Into<ElementId>,
     label: &'static str,
-    active: bool,
+    selected: bool,
 ) -> Stateful<Div> {
-    div()
-        .id(id)
-        .flex_none()
-        .px_3()
-        .py_1()
-        .cursor_pointer()
-        .rounded_md()
-        .bg(if active { p.primary } else { p.tint })
-        .text_color(if active { p.on_primary } else { p.accent })
-        .hover(|s| s.opacity(0.85))
+    ui::action(p, id, label)
+        .bg(p.tint)
+        .text_color(p.accent)
+        .hover(move |s| s.bg(p.hover))
+        .when(selected, |b| {
+            b.bg(p.highlight).child(ui::symbol("\u{e73e}"))
+        })
         .child(label)
 }
 
@@ -546,28 +554,40 @@ impl Render for Preferences {
                 Tab::Dictionary => self.dictionary(p, cx),
             },
         };
-        let tabs = row().children(
-            [
-                (Tab::Selection, "selection", "取词与权限"),
-                (Tab::Translation, "translation", "翻译服务"),
-                (Tab::Dictionary, "dictionary", "词库"),
-                (Tab::Appearance, "appearance", "外观"),
-                (Tab::Shortcuts, "shortcuts", "快捷键与启动"),
-            ]
-            .into_iter()
-            .map(|(tab, id, label)| {
-                button(p, id, label, self.tab == tab).on_click(cx.listener(
-                    move |this, _, _, cx| {
-                        if !this.busy {
-                            this.recording = None;
-                            this.tab = tab;
-                            this.message = None;
-                            cx.notify();
-                        }
-                    },
-                ))
-            }),
-        );
+        let tabs = row()
+            .gap_1()
+            .id("settings-tabs")
+            .role(Role::TabList)
+            .aria_label("设置分类")
+            .children(
+                [
+                    (Tab::Selection, "selection", "取词与权限"),
+                    (Tab::Translation, "translation", "翻译服务"),
+                    (Tab::Dictionary, "dictionary", "词库"),
+                    (Tab::Appearance, "appearance", "外观"),
+                    (Tab::Shortcuts, "shortcuts", "快捷键与启动"),
+                ]
+                .into_iter()
+                .map(|(tab, id, label)| {
+                    let selected = self.tab == tab;
+                    ui::action(p, id, label)
+                        .role(Role::Tab)
+                        .aria_selected(selected)
+                        .border_b_2()
+                        .border_color(if selected { p.accent } else { p.surface })
+                        .text_color(if selected { p.accent } else { p.muted })
+                        .hover(move |s| s.bg(p.hover))
+                        .child(label)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if !this.busy {
+                                this.recording = None;
+                                this.tab = tab;
+                                this.message = None;
+                                cx.notify();
+                            }
+                        }))
+                }),
+            );
         div()
             .id("settings")
             .role(Role::Group)
@@ -581,24 +601,12 @@ impl Render for Preferences {
             .size_full()
             .flex()
             .flex_col()
-            .gap_3()
-            .p_5()
             .font_family(font)
-            .bg(p.bg)
+            .bg(p.surface)
             .text_color(p.text)
             .text_sm()
-            .line_height(rems(1.4375))
-            .child(
-                row()
-                    .justify_between()
-                    .child(
-                        div()
-                            .text_xl()
-                            .font_weight(FontWeight::BOLD)
-                            .child("Glosel 设置"),
-                    )
-                    .when(editing, |bar| bar.child(tabs)),
-            )
+            .line_height(rems(1.375))
+            .child(ui::window_header(p, "设置").when(editing, |bar| bar.child(tabs)))
             .child(
                 div()
                     .id(if editing {
@@ -618,37 +626,49 @@ impl Render for Preferences {
                     .child(content),
             )
             .when_some(self.message.clone(), |body, msg| {
-                body.child(div().text_color(p.warn).child(msg))
+                body.child(
+                    div()
+                        .id("settings-message")
+                        .max_h(rems(4.5))
+                        .overflow_y_scroll()
+                        .bg(p.tint)
+                        .text_color(p.warn)
+                        .px_4()
+                        .py_1()
+                        .child(msg),
+                )
             })
             .child(
-                row()
-                    .justify_end()
+                ui::window_footer(p)
                     .child(if editing && self.tab == Tab::Dictionary {
-                        "词库安装后立即生效，无需保存设置"
+                        "词库安装后立即生效，音标库需重启"
                     } else {
                         "配置保存后重启生效"
                     })
-                    .when(editing, |bar| {
-                        bar.child(
-                            button(p, "review", "校验并预览", true)
-                                .on_click(cx.listener(|this, _, _, cx| this.review(cx))),
-                        )
-                    })
-                    .when(!editing, |bar| {
-                        bar.child(button(p, "return", "返回编辑", false).on_click(cx.listener(
-                            |this, _, _, cx| {
-                                if !this.busy {
-                                    this.preview = None;
-                                    this.message = None;
-                                    cx.notify();
-                                }
-                            },
-                        )))
-                        .child(
-                            button(p, "save", "确认保存", true)
-                                .on_click(cx.listener(|this, _, _, cx| this.save(cx))),
-                        )
-                    }),
+                    .child(
+                        row()
+                            .when(editing, |bar| {
+                                bar.child(
+                                    primary(p, "review", "校验并预览")
+                                        .on_click(cx.listener(|this, _, _, cx| this.review(cx))),
+                                )
+                            })
+                            .when(!editing, |bar| {
+                                bar.child(button(p, "return", "返回编辑", false).on_click(
+                                    cx.listener(|this, _, _, cx| {
+                                        if !this.busy {
+                                            this.preview = None;
+                                            this.message = None;
+                                            cx.notify();
+                                        }
+                                    }),
+                                ))
+                                .child(
+                                    primary(p, "save", "确认保存")
+                                        .on_click(cx.listener(|this, _, _, cx| this.save(cx))),
+                                )
+                            }),
+                    ),
             )
     }
 }

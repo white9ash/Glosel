@@ -1,9 +1,9 @@
 mod definitions;
 pub(crate) mod favorite;
-mod logo;
 mod speech;
 use crate::startup::Service;
-use crate::theme::Flyout;
+use crate::theme::Palette;
+use crate::ui::{self, action_button, toolbar_button};
 use anyhow::{Result, bail};
 use glosel_core::dictionary::{DictionaryEntry, DictionarySource, EntryKind};
 use glosel_core::speech::{Access, Language, Offer};
@@ -430,87 +430,6 @@ impl Popup {
     }
 }
 
-struct ActionHint(Flyout, SharedString);
-
-impl Render for ActionHint {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let Self(p, label) = self;
-        div()
-            .max_w(px(320.))
-            .rounded_md()
-            .border_1()
-            .border_color(p.border)
-            .bg(p.surface)
-            .text_color(p.text)
-            .text_sm()
-            .px_2()
-            .py_1()
-            .child(label.clone())
-    }
-}
-
-fn symbol(glyph: &'static str) -> Div {
-    div()
-        .font_family("Segoe MDL2 Assets")
-        .flex_none()
-        .text_size(px(14.))
-        .line_height(px(16.))
-        .child(glyph)
-}
-
-fn action_icon(
-    p: Flyout,
-    id: &'static str,
-    icon: impl IntoElement,
-    label: &'static str,
-) -> Stateful<Div> {
-    div()
-        .id(id)
-        .role(Role::Button)
-        .aria_label(label)
-        .flex()
-        .flex_none()
-        .items_center()
-        .gap_1()
-        .px_2()
-        .py_1()
-        .rounded(px(4.))
-        .text_size(rems(0.8125))
-        .line_height(rems(1.25))
-        .text_color(p.text)
-        .cursor_pointer()
-        .active(move |s| s.bg(p.pressed))
-        .child(icon)
-}
-
-const TOOLBAR_BUTTON_SIZE: f32 = 30.;
-
-fn toolbar_button(
-    p: Flyout,
-    id: &'static str,
-    glyph: &'static str,
-    label: &'static str,
-) -> Stateful<Div> {
-    action_icon(p, id, symbol(glyph), label)
-        .hover(move |s| s.bg(p.hover))
-        .size(px(TOOLBAR_BUTTON_SIZE))
-        .p_0()
-        .justify_center()
-        .text_color(p.muted)
-        .tooltip(move |_, cx| cx.new(|_| ActionHint(p, label.into())).into())
-}
-
-fn action_button(
-    p: Flyout,
-    id: &'static str,
-    glyph: &'static str,
-    label: &'static str,
-) -> Stateful<Div> {
-    action_icon(p, id, symbol(glyph), label)
-        .hover(move |s| s.bg(p.hover))
-        .child(label)
-}
-
 impl Popup {
     fn is_word(&self) -> bool {
         matches!(
@@ -532,7 +451,7 @@ impl Popup {
         }
     }
 
-    fn header(&self, p: Flyout, cx: &mut Context<Self>) -> Div {
+    fn header(&self, p: Palette, cx: &mut Context<Self>) -> Div {
         let id = self.id;
         let revision = self.revision;
         let badge = self.google_badge();
@@ -560,18 +479,7 @@ impl Popup {
                 )
             })
             .when(!badge, |title| {
-                title.child(logo::wordmark(p.mark)).when_some(
-                    self.visible_source(),
-                    |title, source| {
-                        title.child(
-                            div()
-                                .border_l_1()
-                                .border_color(p.divider)
-                                .pl_2()
-                                .child(source.label()),
-                        )
-                    },
-                )
+                ui::brand(title, p, self.visible_source().map(Source::label))
             })
             .when(self.streaming(), |title| {
                 title.child(div().text_color(p.accent).child("翻译中…"))
@@ -637,25 +545,13 @@ impl Popup {
                     })),
                 )
             });
-        div()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .justify_end()
-            .flex_none()
-            .pl_4()
-            .pr_2()
-            .py(px(4.))
-            .border_b_1()
-            .border_color(p.divider)
-            .child(title)
-            .child(actions)
+        ui::header(p).child(title).child(actions)
     }
 }
 
 impl Render for Popup {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let (p, font) = Flyout::resolve(window, cx);
+        let (p, font) = crate::theme::resolve(window, cx);
         let id = self.id;
         let revision = self.revision;
         let (definitions, layout) = self.definitions(p);
@@ -723,13 +619,7 @@ impl Render for Popup {
             .children(self.favorite.feedback(p))
             .child(body)
             .when(!self.is_word() && self.speech.is_some(), |popup| {
-                let footer = div()
-                    .px_2()
-                    .py_1()
-                    .rounded_b(px((POPUP_RADIUS - 1) as f32))
-                    .bg(p.toolbar)
-                    .border_t_1()
-                    .border_color(p.divider);
+                let footer = ui::footer(p).rounded_b(px((POPUP_RADIUS - 1) as f32));
                 popup.child(self.speech_bar(footer, p, cx))
             })
             // 只允许从正文起选。拖入弹窗留白时仍按正文布局取相应行的边界。
@@ -817,17 +707,14 @@ fn word_details(entry: &DictionaryEntry, grouped: bool) -> Vec<WordDetail<'_>> {
 }
 
 impl Popup {
-    fn entry_heading(&self, p: Flyout, entry: &DictionaryEntry, cx: &mut Context<Self>) -> Div {
+    fn entry_heading(&self, p: Palette, entry: &DictionaryEntry, cx: &mut Context<Self>) -> Div {
         let word = self.is_word();
-        let heading = div().flex().flex_col().w_full().mb_2().child(
-            div()
-                .w_full()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(p.text)
-                .text_size(rems(if word { 1.5 } else { 1.25 }))
-                .line_height(rems(if word { 2. } else { 1.75 }))
-                .child(entry.original.trim().to_owned()),
-        );
+        let heading = div()
+            .flex()
+            .flex_col()
+            .w_full()
+            .mb_2()
+            .child(ui::entry_title(p, word, &entry.original));
         if !word {
             return heading;
         }

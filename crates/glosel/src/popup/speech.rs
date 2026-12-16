@@ -1,7 +1,8 @@
 //! 仅在一次点击后才创建播放线程。队列最多保留一次待播放请求。
 mod speaker;
-use super::{ActionHint, Flyout, Popup, action_icon};
+use super::{Palette, Popup};
 use crate::speech_worker::{Settings, Source};
+use crate::ui::{ActionHint, action_icon};
 use async_channel::{Receiver, Sender, bounded};
 use glosel_core::config::Speech;
 use glosel_core::dictionary::Phonetics;
@@ -126,7 +127,7 @@ fn readings(sound: &str) -> (&str, Vec<&str>) {
 }
 
 pub(super) fn phonetic_label(
-    p: Flyout,
+    p: Palette,
     prefix: &'static str,
     sound: &str,
     revision: u64,
@@ -286,7 +287,7 @@ impl Popup {
             && !matches!(self.speech_source, None | Some(Source::Loading))
     }
 
-    pub(super) fn speech_bar(&self, bar: Div, p: Flyout, cx: &mut Context<Self>) -> Div {
+    pub(super) fn speech_bar(&self, bar: Div, p: Palette, cx: &mut Context<Self>) -> Div {
         let id = self.id;
         let mut bar = bar
             .flex()
@@ -318,7 +319,7 @@ impl Popup {
             if let Some(entry) = self.entry.as_ref().filter(|_| self.is_word()) {
                 let (accent, ipa) = accent_label(action, &entry.phonetics);
                 button = button
-                    .bg(p.sound)
+                    .bg(p.tint)
                     .rounded(px(6.))
                     .flex_row_reverse()
                     .gap(px(6.))

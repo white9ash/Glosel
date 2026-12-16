@@ -1,4 +1,4 @@
-//! 弹窗专用的 Glosel 字标。轮廓随程序嵌入，不依赖系统字体或用户的正文字体。
+//! 共享的 Glosel 字标。轮廓随程序嵌入，不依赖系统字体或用户的正文字体。
 use gpui::{Rgba, Role, prelude::*, px, svg};
 
 const WORDMARK: &[u8] = include_bytes!("../../assets/glosel.svg");

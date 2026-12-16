@@ -1,5 +1,6 @@
 //! 完整词条只读核对收藏状态。只有用户点击才写入，窗口复用时丢弃旧回复。
-use super::{BodyKind, DisplayMode, Flyout, Popup, TOOLBAR_BUTTON_SIZE, toolbar_button};
+use super::{BodyKind, DisplayMode, Palette, Popup};
+use crate::ui::{TOOLBAR_BUTTON_SIZE, toolbar_button};
 use async_channel::{Receiver, Sender, TrySendError};
 use glosel_core::{
     RequestId,
@@ -140,7 +141,7 @@ impl State {
         }
     }
 
-    pub(super) fn feedback(&self, p: Flyout) -> Option<Div> {
+    pub(super) fn feedback(&self, p: Palette) -> Option<Div> {
         let text = self.message.clone()?;
         Some(
             div()
@@ -253,7 +254,7 @@ impl Popup {
 
     pub(super) fn favorite_button(
         &self,
-        p: Flyout,
+        p: Palette,
         cx: &mut Context<Self>,
     ) -> Option<impl IntoElement> {
         let id = self.favorite_target()?;

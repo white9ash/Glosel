@@ -269,8 +269,8 @@ fn control(
         .py_2()
         .rounded_md()
         .text_sm()
-        .bg(if active { p.primary } else { p.tint })
-        .text_color(if active { p.on_primary } else { p.accent })
+        .bg(if active { p.accent } else { p.tint })
+        .text_color(if active { p.on_accent } else { p.accent })
         .hover(|s| s.opacity(0.85))
         .child(label)
 }
@@ -435,7 +435,7 @@ impl Render for Welcome {
         // 主操作和错误提示固定在滚动区外，避免长目录挤走保存、取消入口。
         let footer = div()
             .flex_none()
-            .bg(p.panel)
+            .bg(p.surface)
             .border_t_1()
             .border_color(p.border)
             .px_6()
@@ -483,7 +483,7 @@ impl Render for Welcome {
             .size_full()
             .flex()
             .flex_col()
-            .bg(p.bg)
+            .bg(p.toolbar)
             .font_family(font)
             .text_color(p.text)
             .text_sm()
