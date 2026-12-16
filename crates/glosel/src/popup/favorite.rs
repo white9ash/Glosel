@@ -1,5 +1,5 @@
 //! 完整词条只读核对收藏状态。只有用户点击才写入，窗口复用时丢弃旧回复。
-use super::{BodyKind, DisplayMode, Flyout, Popup, action_button};
+use super::{BodyKind, DisplayMode, Flyout, Popup, toolbar_button};
 use async_channel::{Receiver, Sender, TrySendError};
 use glosel_core::{
     RequestId,
@@ -265,7 +265,7 @@ impl Popup {
             Membership::Saved(_) => ("remove-favorite", "\u{e735}"),
         };
         Some(
-            action_button(p, key, glyph, label)
+            toolbar_button(p, key, glyph, label)
                 .when(
                     matches!(self.favorite.membership, Membership::Saved(_)),
                     |button| button.text_color(p.accent),

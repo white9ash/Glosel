@@ -62,15 +62,28 @@ pub struct DictionaryEntry {
 impl DictionaryEntry {
     /// 按词典顺序拼接非空释义，弹窗与生词本快照共用这一份正文。
     pub fn definitions(&self) -> String {
-        self.senses
-            .iter()
-            .filter(|sense| !sense.meaning.trim().is_empty())
-            .map(|sense| match &sense.part_of_speech {
-                Some(pos) => format!("{pos} {}", sense.meaning),
-                None => sense.meaning.clone(),
-            })
-            .collect::<Vec<_>>()
-            .join("\n")
+        self.definitions_with_tags(|_| {})
+    }
+
+    /// 拼接同一份释义，并依次报告各义项词性在结果中的 UTF-8 字节范围。
+    pub fn definitions_with_tags(&self, mut tag: impl FnMut(std::ops::Range<usize>)) -> String {
+        let mut text = String::new();
+        for sense in &self.senses {
+            if sense.meaning.trim().is_empty() {
+                continue;
+            }
+            if !text.is_empty() {
+                text.push('\n');
+            }
+            if let Some(pos) = &sense.part_of_speech {
+                let start = text.len();
+                text.push_str(pos);
+                tag(start..text.len());
+                text.push(' ');
+            }
+            text.push_str(&sense.meaning);
+        }
+        text
     }
 
     /// 按实际词头分型，避免把精确命中的驼峰专名误作短语。

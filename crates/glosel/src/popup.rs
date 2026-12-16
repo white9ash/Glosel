@@ -136,6 +136,7 @@ pub struct Popup {
     last_measurement: Rc<Cell<Option<Measurement>>>,
     revision: u64,
     text: String,
+    tags: Vec<Range<usize>>,
     entry: Option<Box<DictionaryEntry>>,
     original: Option<String>,
     access: Access,
@@ -304,7 +305,7 @@ impl Popup {
                 });
                 self.access = access;
                 self.mode = DisplayMode::Querying(BodyKind::Entry(entry.kind()));
-                self.text = entry.definitions();
+                self.text = entry.definitions_with_tags(|range| self.tags.push(range));
                 self.entry = Some(entry);
             }
             Update::EmptySelection => {
@@ -424,8 +425,26 @@ impl Popup {
     }
 }
 
+struct ActionHint(Flyout, &'static str);
+
+impl Render for ActionHint {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let Self(p, label) = *self;
+        div()
+            .rounded_md()
+            .border_1()
+            .border_color(p.border)
+            .bg(p.surface)
+            .text_color(p.text)
+            .text_sm()
+            .px_2()
+            .py_1()
+            .child(label)
+    }
+}
+
 // 图形使用 Windows 自带的符号字体，文字仍沿用用户设置。
-fn action_button(
+fn action_icon(
     p: Flyout,
     id: &'static str,
     glyph: &'static str,
@@ -455,10 +474,40 @@ fn action_button(
                 .line_height(px(16.))
                 .child(glyph),
         )
-        .child(label)
+}
+
+fn toolbar_button(
+    p: Flyout,
+    id: &'static str,
+    glyph: &'static str,
+    label: &'static str,
+) -> Stateful<Div> {
+    action_icon(p, id, glyph, label)
+        .size(px(30.))
+        .p_0()
+        .justify_center()
+        .text_color(p.muted)
+        .tooltip(move |_, cx| cx.new(|_| ActionHint(p, label)).into())
+}
+
+fn action_button(
+    p: Flyout,
+    id: &'static str,
+    glyph: &'static str,
+    label: &'static str,
+) -> Stateful<Div> {
+    action_icon(p, id, glyph, label).child(label)
 }
 
 impl Popup {
+    fn is_word(&self) -> bool {
+        matches!(
+            self.mode,
+            DisplayMode::Querying(BodyKind::Entry(EntryKind::Word))
+                | DisplayMode::Ready(BodyKind::Entry(EntryKind::Word))
+        )
+    }
+
     fn copy_label(&self) -> &'static str {
         if self.copied {
             "已复制"
@@ -502,7 +551,15 @@ impl Popup {
                 title
                     .child(
                         div()
-                            .text_color(p.accent)
+                            .size(px(20.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded(px(5.))
+                            .bg(p.mark)
+                            .text_color(p.on_mark)
+                            .text_size(px(12.))
+                            .line_height(px(16.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .child("译"),
                     )
@@ -521,6 +578,10 @@ impl Popup {
             .items_center()
             .justify_end()
             .gap_1()
+            // 单词的发音行会随长释义滚出视区，停止操作始终放在固定栏。
+            .when(self.is_word(), |actions| {
+                actions.children(self.stop_button(p, cx))
+            })
             .children(self.favorite_button(p, cx))
             .when(
                 self.missing_dictionary && cx.has_global::<SettingsLink>(),
@@ -545,7 +606,7 @@ impl Popup {
             )
             .when(self.can_copy(), |header| {
                 header.child(
-                    action_button(
+                    toolbar_button(
                         p,
                         "copy",
                         if self.copied { "\u{e73e}" } else { "\u{e8c8}" },
@@ -572,7 +633,7 @@ impl Popup {
             .flex_none()
             .pl_4()
             .pr_2()
-            .py_2()
+            .py(px(6.))
             .bg(p.toolbar)
             .border_b_1()
             .border_color(p.divider)
@@ -586,13 +647,7 @@ impl Render for Popup {
         let (p, font) = Flyout::resolve(window, cx);
         let id = self.id;
         let revision = self.revision;
-        let highlight = HighlightStyle {
-            background_color: Some(p.highlight.into()),
-            ..Default::default()
-        };
-        let styled = StyledText::new(self.body().to_owned()).with_highlights(
-            (!self.selection.is_empty()).then_some((self.selection.clone(), highlight)),
-        );
+        let styled = StyledText::new(self.body().to_owned()).with_highlights(self.highlights(p));
         let layout = styled.layout().clone();
         let down = layout.clone();
         let up = layout.clone();
@@ -628,7 +683,7 @@ impl Render for Popup {
             .w_full()
             .flex_none()
             .when_some(self.entry.as_deref(), |content, entry| {
-                content.child(entry_heading(p, entry))
+                content.child(self.entry_heading(p, entry, cx))
             })
             .child(definitions);
         let body = div()
@@ -638,7 +693,8 @@ impl Render for Popup {
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
             .mx_4()
-            .my_4()
+            .when(self.entry.is_some(), |body| body.my_3())
+            .when(self.entry.is_none(), |body| body.my_4())
             .child(content);
         let scroll = self.scroll.clone();
         let measurements = self.measurements.clone();
@@ -657,7 +713,15 @@ impl Render for Popup {
             .child(self.header(p, cx))
             .children(self.favorite.feedback(p))
             .child(body)
-            .children(self.speech_bar(p, cx))
+            .when(!self.is_word() && self.speech.is_some(), |popup| {
+                let footer = div()
+                    .px_2()
+                    .py_1()
+                    .bg(p.toolbar)
+                    .border_t_1()
+                    .border_color(p.divider);
+                popup.child(self.speech_bar(footer, p, cx))
+            })
             // 只允许从正文起选。拖入弹窗留白时仍按正文布局取相应行的边界。
             .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
                 if event.pressed_button != Some(MouseButton::Left) {
@@ -739,31 +803,45 @@ fn word_details(entry: &DictionaryEntry) -> Vec<String> {
     details
 }
 
-fn entry_heading(p: Flyout, entry: &DictionaryEntry) -> Div {
-    let word = entry.kind() == EntryKind::Word;
-    let heading = div().flex().flex_col().w_full().mb_2().gap_1().child(
-        div()
-            .w_full()
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(p.text)
-            .text_size(rems(if word { 1.5 } else { 1.25 }))
-            .line_height(rems(if word { 2. } else { 1.75 }))
-            .child(entry.original.trim().to_owned()),
-    );
-    let details = word_details(entry);
-    heading.when(!details.is_empty(), |heading| {
-        heading.child(
-            div()
-                .flex()
-                .flex_wrap()
-                .gap_x_3()
-                .gap_y_1()
-                .text_sm()
-                .line_height(rems(1.25))
-                .text_color(p.muted)
-                .children(details.into_iter().map(|item| div().child(item))),
+impl Popup {
+    fn highlights(&self, p: Flyout) -> impl Iterator<Item = (Range<usize>, HighlightStyle)> {
+        // 合并重叠的词性与选区样式。正文始终只有一个布局，选中时不改变字形和字节索引。
+        let tag = HighlightStyle {
+            color: Some(p.muted.into()),
+            font_style: Some(FontStyle::Italic),
+            ..Default::default()
+        };
+        let selection = HighlightStyle {
+            background_color: Some(p.highlight.into()),
+            ..Default::default()
+        };
+        combine_highlights(
+            self.tags.iter().cloned().map(move |range| (range, tag)),
+            (!self.selection.is_empty()).then_some((self.selection.clone(), selection)),
         )
-    })
+    }
+
+    fn entry_heading(&self, p: Flyout, entry: &DictionaryEntry, cx: &mut Context<Self>) -> Div {
+        let word = self.is_word();
+        let heading = div().flex().flex_col().w_full().mb_2().child(
+            div()
+                .w_full()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(p.text)
+                .text_size(rems(if word { 1.5 } else { 1.25 }))
+                .line_height(rems(if word { 2. } else { 1.75 }))
+                .child(entry.original.trim().to_owned()),
+        );
+        if !word {
+            return heading;
+        }
+        let details = div().line_height(rems(1.25)).text_color(p.muted).children(
+            word_details(entry)
+                .into_iter()
+                .map(|item| div().child(item)),
+        );
+        heading.child(self.speech_bar(details, p, cx))
+    }
 }
 
 #[cfg(test)]

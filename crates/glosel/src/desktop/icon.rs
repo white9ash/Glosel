@@ -39,19 +39,17 @@ impl Render for Icon {
             .flex()
             .items_center()
             .justify_center()
-            // 原生窗口的圆角半径为宽度的四分之一，边框沿用同一轮廓。
+            // 与原生窗口的圆角半径保持一致。
             .rounded(px(6.))
-            .border_1()
-            .border_color(p.border)
-            .bg(p.surface)
-            .text_color(p.accent)
+            .bg(p.mark)
+            .text_color(p.on_mark)
             .font_family(font)
             .font_weight(FontWeight::SEMIBOLD)
             .text_size(px(15.))
             .line_height(px(20.))
             .cursor_pointer()
-            .hover(move |s| s.bg(p.hover).border_color(p.accent))
-            .active(move |s| s.bg(p.pressed))
+            .hover(move |s| s.bg(p.mark_hover))
+            .active(move |s| s.bg(p.pressed).text_color(p.accent))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|view, _, _, _| view.pressed = view.id),

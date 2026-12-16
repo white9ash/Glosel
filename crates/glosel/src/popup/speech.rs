@@ -207,22 +207,41 @@ impl Popup {
         cx.notify();
     }
 
-    pub(super) fn speech_bar(&self, p: Flyout, cx: &mut Context<Self>) -> Option<Div> {
-        let offer = self.speech.as_ref()?;
+    pub(super) fn stop_button(
+        &self,
+        p: Flyout,
+        cx: &mut Context<Self>,
+    ) -> Option<impl IntoElement> {
+        let result = self.pending.as_ref()?.0.clone();
         let id = self.id;
-        let mut bar = div()
+        Some(
+            action_button(p, "stop-speech", "\u{e71a}", "停止")
+                .text_color(p.accent)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if this.id == id && this.finish_speech(&result, None) {
+                        this.speech_source = None;
+                        if let Some(player) = &mut this.player {
+                            player.release();
+                        }
+                        cx.notify();
+                    }
+                })),
+        )
+    }
+
+    pub(super) fn speech_bar(&self, bar: Div, p: Flyout, cx: &mut Context<Self>) -> Div {
+        let id = self.id;
+        let mut bar = bar
             .flex()
             .items_center()
             .flex_wrap()
             .flex_none()
-            .px_2()
-            .py_1()
-            .bg(p.toolbar)
-            .border_t_1()
-            .border_color(p.divider)
-            .gap_x_2()
+            .gap_x_1()
             .gap_y_1()
             .text_sm();
+        let Some(offer) = self.speech.as_ref() else {
+            return bar;
+        };
         for &action in offer.actions() {
             let (key, label) = match action {
                 Action::American => ("speak-us", "美式"),
@@ -230,8 +249,9 @@ impl Popup {
                 Action::Read => ("speak-original", "朗读原文"),
             };
             bar = bar.child(
-                action_button(p, key, "\u{e767}", label).on_click(cx.listener(
-                    move |this, _, _, cx| {
+                action_button(p, key, "\u{e767}", label)
+                    .text_color(p.accent)
+                    .on_click(cx.listener(move |this, _, _, cx| {
                         if this.id == id
                             && let Some(request) = this
                                 .speech
@@ -240,25 +260,11 @@ impl Popup {
                         {
                             this.speak(request, cx);
                         }
-                    },
-                )),
-            );
-        }
-        if let Some(pending) = &self.pending {
-            let result = pending.0.clone();
-            bar = bar.child(
-                action_button(p, "stop-speech", "\u{e71a}", "停止")
-                    .text_color(p.accent)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        if this.id == id && this.finish_speech(&result, None) {
-                            this.speech_source = None;
-                            if let Some(player) = &mut this.player {
-                                player.release();
-                            }
-                            cx.notify();
-                        }
                     })),
             );
+        }
+        if !self.is_word() {
+            bar = bar.children(self.stop_button(p, cx));
         }
         let settings = cx.try_global::<Settings>().map(|s| s.0).unwrap_or_default();
         let label = match self.speech_source.as_ref() {
@@ -305,20 +311,17 @@ impl Popup {
                 }
             }
         };
-        Some(
-            bar.child(
-                div()
-                    .flex_grow(1.)
-                    .pr_2()
-                    .text_right()
-                    .text_xs()
-                    .text_color(p.muted)
-                    .child(label),
-            )
-            .when_some(self.speech_error.clone(), |bar, reason| {
-                bar.child(div().text_xs().text_color(p.warn).child(reason))
-            }),
+        bar.child(
+            div()
+                .flex_grow(1.)
+                .text_right()
+                .text_xs()
+                .text_color(p.muted)
+                .child(label),
         )
+        .when_some(self.speech_error.clone(), |bar, reason| {
+            bar.child(div().text_xs().text_color(p.warn).child(reason))
+        })
     }
 }
 

@@ -81,6 +81,9 @@ pub(crate) struct Flyout {
     pub pressed: Rgba,
     pub highlight: Rgba,
     pub warn: Rgba,
+    pub mark: Rgba,
+    pub mark_hover: Rgba,
+    pub on_mark: Rgba,
 }
 
 impl Flyout {
@@ -89,7 +92,7 @@ impl Flyout {
         (Self::new(mode, window.appearance()), font)
     }
 
-    fn new(mode: Theme, system: WindowAppearance) -> Self {
+    pub(crate) fn new(mode: Theme, system: WindowAppearance) -> Self {
         let pair = colors(mode, system);
         Self {
             surface: pair(0xffffff, 0x292929),
@@ -103,6 +106,9 @@ impl Flyout {
             pressed: pair(0xdce2e9, 0x414448),
             highlight: pair(0xcce4fc, 0x214f73),
             warn: pair(0x945006, 0xffcf86),
+            mark: pair(0x245f94, 0xa2d0fa),
+            mark_hover: pair(0x164d80, 0xc1e1ff),
+            on_mark: pair(0xffffff, 0x0d2b47),
         }
     }
 }
@@ -173,6 +179,9 @@ mod tests {
                 (f.text, f.highlight),
                 (f.muted, f.toolbar),
                 (f.muted, f.surface),
+                (f.muted, f.highlight),
+                (f.on_mark, f.mark),
+                (f.on_mark, f.mark_hover),
                 (f.warn, f.surface),
                 (f.accent, f.toolbar),
                 (f.accent, f.hover),

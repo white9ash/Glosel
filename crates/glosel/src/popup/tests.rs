@@ -252,6 +252,51 @@ fn dictionary_result_does_not_inherit_google_badge() {
 }
 
 #[test]
+fn dictionary_tag_styles_preserve_multiline_selection_and_clear_on_reuse() {
+    use glosel_core::{config::Theme, dictionary::Sense};
+    let mut popup = Popup::default();
+    let mut entry = super::sample_entry("奔跑");
+    entry.senses[0].part_of_speech = Some("vi.".into());
+    for (pos, meaning) in [
+        (Some("v."), "  "),
+        (None, "运转\n运行"),
+        (Some("n."), "跑步"),
+    ] {
+        entry.senses.push(Sense {
+            part_of_speech: pos.map(str::to_owned),
+            meaning: meaning.into(),
+        });
+    }
+    let text = "vi. 奔跑\n运转\n运行\nn. 跑步";
+    assert_eq!(entry.definitions(), text);
+    popup.apply(Update::Dictionary(entry));
+    popup.apply(Update::End(Ok(())));
+    assert!(popup.is_word());
+    let end = text.find("n.").unwrap();
+    assert_eq!(popup.tags, [0..3, end..end + 2]);
+    popup.select_from(end + 1);
+    popup.finish_selection(1);
+    let palette = super::Flyout::new(Theme::Light, gpui::WindowAppearance::Light);
+    let runs = popup.highlights(palette).collect::<Vec<_>>();
+    assert_eq!(runs.len(), 5);
+    for (range, style) in runs {
+        assert_eq!(
+            style.background_color.is_some(),
+            popup.selection.contains(&range.start)
+        );
+        assert_eq!(
+            style.font_style == Some(gpui::FontStyle::Italic),
+            popup.tags.iter().any(|r| r.contains(&range.start))
+        );
+    }
+    assert_eq!(popup.copy_text(), Some("i. 奔跑\n运转\n运行\nn"));
+    popup.apply(Update::Reset);
+    popup.apply(Update::Chunk("新的译文".into()));
+    assert!(!popup.is_word());
+    assert!(popup.highlights(palette).next().is_none());
+}
+
+#[test]
 fn b06_dictionary_headings_are_separate_from_the_selectable_body() {
     use glosel_core::dictionary::{EntryKind, Sense};
     let mut session = Session::default();
