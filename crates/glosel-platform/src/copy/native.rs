@@ -187,6 +187,18 @@ fn edit_bounds(hwnd: HWND) -> Result<usize, CopyError> {
     Ok(bounds)
 }
 
+// EM_GETSEL 可能阻塞，返回时即使边界未变，原请求也可能已取消或超时。
+fn checked_edit_bounds(
+    read: impl FnOnce() -> Result<usize, CopyError>,
+    current: impl FnOnce() -> bool,
+) -> Result<usize, CopyError> {
+    let bounds = read()?;
+    if !current() {
+        return Err(CopyError::Changed);
+    }
+    Ok(bounds)
+}
+
 fn keys_released() -> bool {
     [
         VK_MENU, VK_CONTROL, VK_SHIFT, VK_LWIN, VK_RWIN, VK_Q, VK_F24,
@@ -287,12 +299,23 @@ struct Native<'a> {
     target: Foreground,
     process: u32,
     action: Action,
+    current: &'a dyn Fn() -> bool,
     valid: &'a dyn Fn() -> bool,
     bounds: Option<usize>,
     owner: HWND,
 }
 
 impl Native<'_> {
+    fn current_edit_bounds(&self) -> Result<usize, CopyError> {
+        checked_edit_bounds(
+            || {
+                self.profile
+                    .time(Stage::Bounds, || edit_bounds(self.target.focus as HWND))
+            },
+            || (self.current)() && self.target.is_current(),
+        )
+    }
+
     fn valid(&self) -> bool {
         self.profile.time(Stage::Validate, || self.check_target())
     }
@@ -362,14 +385,11 @@ impl Clipboard for Native<'_> {
         // 同一个 Edit 内改选不会改变焦点。快照后及条件恢复后均复核边界，
         // 读取失败、改为密码样式或选区消失时丢弃结果，不能跳过已发出复制的恢复。
         self.bounds.is_none_or(|expected| {
-            let same = self
-                .profile
-                .time(Stage::Bounds, || edit_bounds(self.target.focus as HWND))
-                .is_ok_and(|now| now == expected);
+            let same = self.current_edit_bounds().is_ok_and(|now| now == expected);
             if !same {
-                tracing::info!(stage = "edit-selection", "选区已改变或无法复核");
+                tracing::info!(stage = "edit-selection", "请求已失效或无法确认原选区");
             }
-            same && self.target.is_current()
+            same
         })
     }
 
@@ -378,12 +398,7 @@ impl Clipboard for Native<'_> {
             return Err(CopyError::Changed);
         }
         match self.action {
-            Action::EditMessage => {
-                self.bounds = Some(
-                    self.profile
-                        .time(Stage::Bounds, || edit_bounds(self.target.focus as HWND))?,
-                )
-            }
+            Action::EditMessage => self.bounds = Some(self.current_edit_bounds()?),
             _ if !keys_released() => return Err(CopyError::Changed),
             _ => {}
         }
@@ -455,6 +470,7 @@ pub(crate) fn copy_from(
     mode: &CopyMode,
     failure: SelectionError,
     profile: Profile<'_>,
+    current: &dyn Fn() -> bool,
     valid: impl Fn() -> bool,
 ) -> Result<(String, SelectionSource), SelectionError> {
     let active = target.active as HWND;
@@ -499,6 +515,7 @@ pub(crate) fn copy_from(
         target,
         process,
         action,
+        current,
         valid: &valid,
         bounds: None,
         owner: null_mut(),

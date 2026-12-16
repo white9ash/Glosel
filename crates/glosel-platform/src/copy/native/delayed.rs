@@ -8,6 +8,7 @@ struct Delayed {
     sequence: u32,
     data: &'static str,
     cancelled: bool,
+    cancel_during_bounds: Option<usize>,
     restores: usize,
 }
 
@@ -19,6 +20,7 @@ impl Delayed {
             sequence: 10,
             data: "old",
             cancelled: false,
+            cancel_during_bounds: None,
             restores: 0,
         }
     }
@@ -44,7 +46,21 @@ impl Clipboard for Delayed {
     type Snapshot = &'static str;
 
     fn is_current(&self) -> bool {
-        !self.cancelled || self.now == 0
+        let live = Cell::new(!self.cancelled || self.now == 0);
+        if !live.get() {
+            return false;
+        }
+        checked_edit_bounds(
+            || {
+                // 模拟跨线程取边界时关闭弹窗。控件和选区均未改变。
+                if self.cancel_during_bounds == Some(self.restores) {
+                    live.set(false);
+                }
+                Ok(0x0005_0000)
+            },
+            || live.get(),
+        )
+        .is_ok()
     }
 
     fn snapshot(&mut self) -> Result<(u32, Self::Snapshot), CopyError> {
@@ -80,6 +96,26 @@ impl Clipboard for Delayed {
         self.sequence += 1;
         Ok(())
     }
+}
+
+#[test]
+fn c05_cancel_during_edit_bounds_prevents_dispatch() {
+    let mut target = Delayed::new(100);
+    target.cancel_during_bounds = Some(0);
+    assert!(matches!(target.run(), Err(CopyError::Changed)));
+    assert_eq!(
+        (target.now, target.sequence, target.data, target.restores),
+        (0, 10, "old", 0)
+    );
+
+    // 第二次复核发生在恢复之后。丢弃结果，不能重复恢复。
+    let mut sent = Delayed::new(100);
+    sent.cancel_during_bounds = Some(1);
+    assert!(matches!(sent.run(), Err(CopyError::Changed)));
+    assert_eq!(
+        (sent.now, sent.sequence, sent.data, sent.restores),
+        (100, 12, "old", 1)
+    );
 }
 
 #[test]

@@ -580,7 +580,7 @@ impl Foreground {
             return Err(SelectionError::Changed);
         }
         resolve_uia(mode, result, |error| {
-            let (text, source) = copy::copy_from(self, mode, error, profile, || {
+            let (text, source) = copy::copy_from(self, mode, error, profile, &current, || {
                 if !current() || !self.is_current() || check_access(&focused).is_err() {
                     return false;
                 }

@@ -3,6 +3,7 @@ A01,配置与子进程,config_commands_are_isolated_and_redacted
 A02,预览时序,release_deadline_and_read_completion_gate_exactly_one_icon
 A03 A05 B21 C03,图标复核,desktop::work::tests::recheck_rejects_changed_text_bounds_source_focus_policy_and_lost_selection
 A07 B21 C05,复制恢复,newer_writes_survive_before_copy_and_before_restore
+A07 B21 C05,经典 Edit 取边界期间取消,copy::native::delayed::c05_cancel_during_edit_bounds_prevents_dispatch
 A07 B21 C05,复制外发权限,desktop::work::upload::blocked_unsafe_or_stale_selection_never_reaches_either_service
 A10,模拟调度与回退,timeout_then_broken_stream_then_clean_fallback
 A08,凭据隔离,desktop::loopback::cloud_credential_failure_prevents_both_clients_from_starting

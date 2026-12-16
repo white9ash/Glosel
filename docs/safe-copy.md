@@ -80,7 +80,7 @@ allow_copy_upload = false
 
 无配置时 `--copy-edit 应用.exe` 只按进程文件名授权，同名程序无法区分，不能使用路径、通配符或与 VS Code 参数组合。仅在 UIA 不支持且焦点对应经典 Edit 时检查密码样式、选区起止位置，再向该控件发送 [WM_COPY](https://learn.microsoft.com/en-us/windows/win32/dataxchg/wm-copy)。空选区、位置无法确认、权限未知或样式不安全时跳过。RichEdit、现代记事本和普通网页不走这条路径。
 
-经典 Edit 在恢复后再次检查选区边界。若窗口或焦点变化、同一控件改选、无法确认边界，则丢弃结果。只选空格时可能实际复制一次，再恢复并返回空。用 `--copy-edit 应用.exe --check` 可额外比对公开样例的弹窗正文，按 Esc 退出验证模式。详见[受限测试方法和实测结果](archive/phase-0/classic-edit.md)。
+经典 Edit 每次读取选区边界后都会复核请求和前台焦点。等待控件响应期间取消或超时，尚未发送的复制命令会被拦截。已确认属于本次请求的写入仍须按序号尝试恢复。恢复后若请求已失效、窗口或焦点变化、同一控件改选或无法确认边界，则丢弃结果。只选空格时可能实际复制一次，再恢复并返回空。用 `--copy-edit 应用.exe --check` 可额外比对公开样例的弹窗正文，按 Esc 退出验证模式。详见[受限测试方法和实测结果](archive/phase-0/classic-edit.md)。
 
 ## Edge 内置 PDF
 
