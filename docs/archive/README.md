@@ -9,7 +9,7 @@
 | 技术原型 | [验收报告](phase-0/phase-0-acceptance.md) · [原始记录](phase-0/) |
 | 首个可用版本 | [验收报告](phase-1/phase-1-acceptance.md) · [原始记录](phase-1/) |
 | 功能迭代 | [验收报告](phase-2/phase-2-acceptance.md) · [原始记录](phase-2/) |
-| 发布前专项 | [兼容性](phase-3/phase-3-compatibility.md) · [性能](phase-3/phase-3-performance.md) · [稳定性](phase-3/phase-3-stability.md) · [原始记录](phase-3/) |
+| 发布前专项 | [原始计划](phase-3/phase-3.md) · [兼容性](phase-3/phase-3-compatibility.md) · [性能](phase-3/phase-3-performance.md) · [稳定性](phase-3/phase-3-stability.md) · [原始记录](phase-3/) |
 
 ## Phase 0　技术原型
 
