@@ -149,7 +149,7 @@ VS Code 对照用 Computer Use 操作。普通启动时首词高亮，逐次核�
 
 耗时取平台 `total_us`，不含排队或界面绘制。18 次均记录到焦点未变，14 次复制均记录到 `restored`。PDF 两组结束后、VS Code 结束后、经典 Edit 结束后分别在记事本粘贴，均为原标记，随即撤销临时粘贴。该标记已替换实测前的剪贴板内容。
 
-- Edge 使用关闭同步的访客窗口。单栏末词和双栏右下末词均为 `EdgePdfNoRangeCopy`，只允许本地使用。单栏首词为 `ParentDocument`。其余七次为 `EdgePdfCopy`。单栏第二行前十字符回显 GloselBrav，跨行部分选择也未补齐末字母。第一次反向拖选少高亮首字母，回显同样从小写 l 开始，扩大范围后两行完整。两次部分选区日志分类为 other，按屏幕高亮与回显核对。双栏左侧部分和完整两行、右侧完整两行均未串栏。两次清空选区未复用旧文。单栏退出标记后出现两条 GPUI 移动和缩放回调 `window not found`，见[既有记录](../archive/phase-3/phase-3-performance.md)，仍待处理。
+- Edge 使用关闭同步的访客窗口。单栏末词和双栏右下末词均为 `EdgePdfNoRangeCopy`，只允许本地使用。单栏首词为 `ParentDocument`。其余七次为 `EdgePdfCopy`。单栏第二行前十字符回显 GloselBrav，跨行部分选择也未补齐末字母。第一次反向拖选少高亮首字母，回显同样从小写 l 开始，扩大范围后两行完整。两次部分选区日志分类为 other，按屏幕高亮与回显核对。双栏左侧部分和完整两行、右侧完整两行均未串栏。两次清空选区未复用旧文。单栏退出标记后出现两条 GPUI 移动和缩放回调 `window not found`，见[既有记录](../archive/phase-3/phase-3-performance.md)，后续[退出复测](#c12查词后退出)已覆盖这一现象。
 - VS Code 受限模式，使用独立用户目录和扩展目录，仅临时绑定[有选区条件的 F24](../safe-copy.md#vs-code)，未启用读屏优化。首词、次词、两行全选均匹配。单击后状态栏仍为 24 字符选中，再次返回两行。按左箭头确认为插入点后，热键未取得新内容，742.1 ms 提示空选区，没有返回整行。普通启动的默认只读限制仍见 C02。
 - 经典 Edit 的 `classic_edit_hotkey` 只收到一次 WM_COPY，两行内容、选区、焦点和标记均通过断言。此项使用真实 Alt + Q，下方回环联测单独运行。
 
@@ -176,6 +176,22 @@ cargo test --locked --offline -p glosel-platform --test native_selection classic
 $env:GLOSEL_C05_EDIT = (Resolve-Path 'target/debug/build/glosel-platform/<构建编号>/out/native_selection-<构建编号>.exe').Path
 cargo test --locked --offline -p glosel --bin glosel desktop::work::upload::c05_desktop_edit_local_only -- --ignored --exact --nocapture
 ```
+
+## C12　查词后退出
+
+2026-12-16，沿用 Windows 11 单屏 125% 环境及已安装的托管 ECDICT。Computer Use 操作记事本[双入口样例](../../fixtures/Glosel-P13.txt)。开启 `GLOSEL_PERF=1`，以 `--measure-latency` 启动隔离便携版，关闭复制和联网。每轮独立启动，四次查词并收到末次结果排版后自动退出。等进程结束后再检查退出码、标准错误和完整日志。
+
+| 版本及操作 | 正常退出 | 选区匹配、命中、排版及焦点检查 | 退出标记后出现窗口错误的进程 |
+| --- | ---: | ---: | ---: |
+| 修复前，选中 bilingual 后连续按四次 Alt + Q | 5/5 | 20/20 | 3/5 |
+| 修复后，同一选区与操作 | 8/8 | 32/32 | 0/8 |
+| 修复后，首查或末查点击图标，其余用热键 | 2/2 | 8/8 | 0/2 |
+
+基线为上方 C05 同一程序。首轮准备时 Shift + End 选了含换行的 10 字符，四次查库命中但样例不符，且退出后有两条错误。按 Shift + Left 缩短至 9 字符再开始表中对照。修复版基于 `ba486ab`，SHA-256 为 `23AC444C78B791F06A232F016BB19C412BBCEB6BACC6E759FCB5CEDD9483F736`。混合组先以图标查 actioned 再热键复查三次，下一轮先热键查 actioned 三次再用图标改查 bilingual。
+
+Windows 原生窗口在 GPUI 移除句柄后仍可能触发移动和缩放回调。退出时先关闭会话、收起图标和弹窗、清空正文并停声，窗口由 GPUI 在消息循环退出后统一销毁。基线失败进程各记录两条 `window not found`，与[历史记录](../archive/phase-3/phase-3-performance.md)一致。修复后另跑 `./scripts/measure-phase2.ps1 -Scenario Probe -RunLabel exitverify01`，40 次离线演示复用同一弹窗，创建一次，正常退出。
+
+复测时使用新的 RunLabel。Phase 3 采样现已启用[计时导出脚本](../../scripts/export-phase3-timing.ps1)的 `-RequireCleanExit`，检查唯一退出标记和包括末尾在内的错误日志。单独导出历史数据仍可保留异常样本。以上结果只覆盖进程退出和排版事件，未测屏幕首帧及真实托盘退出。
 
 ## 阶段报告
 

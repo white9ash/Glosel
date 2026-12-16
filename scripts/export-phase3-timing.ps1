@@ -1,7 +1,8 @@
 # 从本机日志中仅提取固定枚举、请求序号和计时。保留取消、缺少排版及只显示图标的行。
 param(
     [Parameter(Mandatory)][string]$Log,
-    [Parameter(Mandatory)][ValidatePattern('^[0-9a-f]{32}$')][string]$RunId
+    [Parameter(Mandatory)][ValidatePattern('^[0-9a-f]{32}$')][string]$RunId,
+    [switch]$RequireCleanExit
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -17,7 +18,15 @@ $columns = [ordered]@{
     result_layout = 'AfterTerminalUs'
 }
 $queries = [ordered]@{}
+$exits = 0
 foreach ($line in [IO.File]::ReadLines((Resolve-Path -LiteralPath $Log).Path)) {
+    # 退出标记早于 GPUI 消息循环结束，必须检查到进程日志末尾。
+    if ($RequireCleanExit) {
+        if ($line -cmatch '退出原型 completed=[1-9]\d*$') { $exits++ }
+        if ($line -cmatch '^\s*ERROR\b|退出时未能收起弹窗') {
+            throw '窗口或运行时错误，请检查本机日志'
+        }
+    }
     if ($line -cnotmatch ' stage="([a-z_]+)" id=RequestId\(([0-9]+)\)' -or !$columns.Contains($Matches[1])) { continue }
     $stage = $Matches[1]
     $id = $Matches[2]
@@ -37,4 +46,5 @@ foreach ($line in [IO.File]::ReadLines((Resolve-Path -LiteralPath $Log).Path)) {
     if ($stage -eq 'terminal' -and $line -cmatch ' ok=(true|false) ') { $row.Ok = $Matches[1] }
 }
 if (!$queries.Count) { throw '没有可关联的计时事件' }
+if ($RequireCleanExit -and $exits -ne 1) { throw '缺少唯一的退出标记' }
 foreach ($record in $queries.Values) { [pscustomobject]$record }

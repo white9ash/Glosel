@@ -794,13 +794,16 @@ fn start_session(
                 }
             }
             flow.apply(Input::Close);
-            icon.destroy(cx);
+            // GPUI 在消息循环结束后统一销毁窗口。提前移除会让 Windows 的
+            // 移动、缩放回调找不到原窗口。退出前只收起界面、清空正文并停声。
+            icon.hide(cx);
             if let Some(PopupWindow { window, .. }) = popup {
                 tray.set_visible(None);
-                let _ = window.update(cx, |view, w, _| {
-                    view.reset(None, Source::Echo);
-                    w.remove_window();
-                });
+                if let Err(error) = reset_popup(window, cx, None, Source::Echo)
+                    .and_then(|hwnd| hide_popup(hwnd).map_err(Into::into))
+                {
+                    tracing::warn!(%error, "退出时未能收起弹窗");
+                }
             }
             if measuring { tracing::info!(created, "弹窗创建次数"); }
             tracing::info!(completed = count, "退出原型");

@@ -128,6 +128,22 @@ try {
     $parsed = @(Import-Csv -LiteralPath $timing)
     if ($parsed.Count -ne 2 -or $parsed[1].TerminalUs -or $parsed[0].LookupUs -ne '20' -or
         (Select-String -LiteralPath $timing -Pattern 'private-marker' -Quiet)) { throw '计时提取异常' }
+    $export = Join-Path $PSScriptRoot 'export-phase3-timing.ps1'
+    try {
+        $null = & $export -Log $log -RunId $info.RunId -RequireCleanExit
+        throw '错误接受了未退出的日志'
+    } catch {
+        if ($_.Exception.Message -notmatch '缺少唯一的退出标记') { throw }
+    }
+    Add-Content -LiteralPath $log -Value ' INFO 退出原型 completed=1'
+    $null = & $export -Log $log -RunId $info.RunId -RequireCleanExit
+    Add-Content -LiteralPath $log -Value 'ERROR handling resize for window WindowId(1v1): window not found'
+    try {
+        $null = & $export -Log $log -RunId $info.RunId -RequireCleanExit
+        throw '错误接受了退出标记后的窗口错误'
+    } catch {
+        if ($_.Exception.Message -notmatch '窗口或运行时错误') { throw }
+    }
     $template = Import-Csv -LiteralPath (Join-Path $archive 'samples.csv') | Select-Object -First 1
     $requests = @(Import-Csv -LiteralPath (Join-Path $archive 'timing.csv'))
     foreach ($q in $requests[0..2]) { $q.Via = 'hotkey'; $q.Hit = 'true'; $q.LookupUs = '20' }

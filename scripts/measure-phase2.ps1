@@ -163,7 +163,7 @@ if ($phase3) {
     if ($probe -and ($info.Completed -ne 40 -or !($lines -match '弹窗创建次数 created=1$'))) {
         throw '离线探针未在同一弹窗完成 40 次请求'
     }
-    & "$PSScriptRoot/export-phase3-timing.ps1" -Log $log -RunId $run |
+    & "$PSScriptRoot/export-phase3-timing.ps1" -Log $log -RunId $run -RequireCleanExit |
         Export-Csv -LiteralPath (Join-Path $dir 'timing.csv') -NoTypeInformation
     $info | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $environmentPath
 }
