@@ -79,6 +79,19 @@ Word 16.0.20326.20468 以 UTF-8 打开[双入口样例](../../fixtures/Glosel-P1
 
 **排队改进由离线并发测试验证。** `c03_hotkey_finishes_before_blocked_preview_returns` 阻塞第一次预览，排入第二次预览后触发热键。热键读取和查库均交付后才放行旧调用，两个旧预览均未返回结果。桌面操作没有精确覆盖慢调用与热键重叠的时间窗口。
 
+#### C03　首次预览并行准备图标
+
+两组都重新启动 Word 和 Glosel，依次双击 bilingual、actioned 两轮。用 `GLOSEL_PERF=1` 和 `--measure-phase2` 记录毫秒数。首词剩余耗时按图标事件 `elapsed_us` 减去预览的 `since_trigger_us` 和 `total_us` 估算，包含检查和调度开销。
+
+| 版本 | 首词平台读取 | 首词剩余耗时 | 松开至图标事件，依次四次 | 中位数 |
+| --- | ---: | ---: | --- | ---: |
+| 基线 `d5ee096` | 517.5 | 47.3 | 565.1、207.7、235.8、269.3 | 252.5 |
+| 并行预建 | 293.2 | 24.1 | 317.5、414.8、263.9、334.8 | 326.1 |
+
+新版首词的 `icon_prepare` 为 40.2 ms，在平台读取结束前完成。另一次沿用原 Word 进程时，预建 36.8 ms，首词剩余耗时 10.4 ms。首次显示少等了窗口创建，首词总耗时差异主要来自 Word 焦点调用。各版只有一次新进程首选，四次中位数反而上升，无法认定连续取词普遍提速。单独复用 UIA 客户端试验有两次预览超过 400 ms，已撤掉。
+
+末次点击查到 actioned，Ctrl + Home 收起结果，Ctrl + Shift + Right 后按 Alt + Q 查到 bilingual。再双击第二行后立即按右箭头，预览在焦点调用返回后中止，未获取文本接口，未显示图标或查库。此项覆盖取消，尚未验证慢调用中直接改选另一词。
+
 ### C02　默认编辑器与 PDF
 
 | 环境与选区 | 取词与查库 | 安全拒绝 |
@@ -90,6 +103,8 @@ Word 16.0.20326.20468 以 UTF-8 打开[双入口样例](../../fixtures/Glosel-P1
 | [双栏](../../fixtures/Glosel-P02-columns.pdf)左栏正向拖选完整两行、右栏反向拖选部分两行 | 高亮各自在对应栏内，均无图标 | 2/2 热键提示无法确认 PDF 选区，零查库 |
 
 VS Code 对照用 Computer Use 操作。普通启动时首词高亮，逐次核对 11 次均未匹配。执行 `glosel.exe --vscode --isolated <尚不存在的目录绝对路径> <Glosel-P02.txt 绝对路径>`，确认状态栏显示 Screen Reader Optimized。两词分别运行 `selection_probe a --series` 和 `selection_probe b --series`，各 11/11 逐字匹配，均来自 `Focused`，焦点和剪贴板序号稳定。同一次选区的重复读取不等于独立启动。未实际点击托盘菜单，菜单映射由单测覆盖。普通启动仍可能返回空范围。
+
+完成 Word 复测后保持同一个 Glosel 验收进程，按上面的独立启动步骤改用 [Glosel-P13.txt](../../fixtures/Glosel-P13.txt)。首词点击图标显示 bilingual「双语的」，改选次词按 Alt + Q 显示 actioned 和原形 action。两次均命中本地词典并保持焦点。
 
 另用[选区探针](../../crates/glosel-platform/examples/selection_probe.rs)的 `--series` 核对 Edge。单栏首词同一选区连续 11 次匹配，来源均为 `ParentDocument`。单栏末词、单栏按 Ctrl + A 后、双栏左侧两行各在首次读取时返回 `pdf_unavailable` 并退出，均未通过文本匹配。上述探针采样中焦点和剪贴板序号稳定，未测试多格式剪贴板恢复。安全拒绝通过的场景仍计为取词受限。
 

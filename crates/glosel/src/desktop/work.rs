@@ -179,7 +179,9 @@ pub(super) fn preview_worker(
     incoming: Receiver<Job<Foreground>>,
     results: Sender<Reply<Foreground, Output>>,
     plan: &LaunchPlan,
+    prepare: impl FnOnce(RequestId),
 ) {
+    let mut first = Some(prepare);
     serve(
         incoming,
         results,
@@ -188,9 +190,17 @@ pub(super) fn preview_worker(
             if !matches!(job.work, Work::Preview(_)) {
                 return Err(SelectionError::Denied);
             }
-            process(job, plan, false, |_, _| {
-                Lookup::Failed(Failure::Unavailable)
-            })
+            process(
+                job,
+                plan,
+                false,
+                |id| {
+                    if let Some(prepare) = first.take() {
+                        prepare(id);
+                    }
+                },
+                |_, _| Lookup::Failed(Failure::Unavailable),
+            )
         },
     )
 }
@@ -208,7 +218,7 @@ pub(super) fn worker(
         super::dictionary_update::installed,
     );
     serve(incoming, results, warn_clipboard, |job| {
-        process(job, plan, check, &resolve)
+        process(job, plan, check, |_| {}, &resolve)
     });
 }
 
@@ -216,6 +226,7 @@ fn process(
     job: &mut Job<Foreground>,
     plan: &LaunchPlan,
     check: bool,
+    prepare: impl FnOnce(RequestId),
     resolve: impl FnOnce(String, bool) -> Lookup,
 ) -> Result<Output, SelectionError> {
     let start = Instant::now();
@@ -253,6 +264,10 @@ fn process(
         identity.as_deref(),
         |copy| {
             if preview {
+                // 只有 execute 核准应用身份和图标权限后才通知界面。
+                if !verify {
+                    prepare(id);
+                }
                 if tracing::enabled!(target: "glosel_perf", tracing::Level::DEBUG) {
                     let (result, timing) = target.measure_preview(current);
                     tracing::debug!(target:"glosel_perf", stage="preview_timing", verify,
@@ -418,6 +433,16 @@ impl<T: Copy + PartialEq> Coordinator<T> {
         self.input.icon_deadline()
     }
 
+    pub fn can_prepare_icon(&self, id: RequestId, now: Instant) -> bool {
+        // 热键已有结果窗，点击复核已有候选。两者都不需要预建窗口。
+        self.popup_id().is_none()
+            && self.candidate.is_none()
+            && self.session.accepts(id)
+            && self.reading().is_some_and(|(current, start)| {
+                id == current && now.saturating_duration_since(start) < READ_LIMIT
+            })
+    }
+
     pub fn icon_target(&mut self, id: RequestId, now: Instant) -> Option<(T, Anchor)> {
         let candidate = self.candidate.as_ref()?;
         if candidate.id != id || !self.session.accepts(id) || !self.input.show_icon(id, now) {
@@ -581,6 +606,40 @@ mod tests {
         assert!(flow.icon_deadline().is_none());
         assert!(rx.is_empty());
         (flow, rx, id)
+    }
+
+    #[test]
+    fn c03_preparing_hidden_icon_cannot_display_or_revive_a_preview() {
+        let (tx, rx) = async_channel::bounded(1);
+        let mut flow = Coordinator::new(tx);
+        let at = Instant::now();
+        let Action::Preview(first, ..) = flow.apply(Input::Release(7, POINT, at)) else {
+            panic!()
+        };
+        let old = rx.try_recv().unwrap();
+        let late = at + Duration::from_millis(300);
+        assert!(flow.can_prepare_icon(first, at));
+        assert!(!flow.can_prepare_icon(first, at + READ_LIMIT));
+        assert!(flow.icon_target(first, late).is_none());
+        let Action::Preview(second, ..) = flow.apply(Input::Release(8, POINT, late)) else {
+            panic!()
+        };
+        assert!(!flow.can_prepare_icon(first, late));
+        assert!(flow.can_prepare_icon(second, late));
+        assert!(
+            flow.deliver((old, Ok(Output::Read(snapshot("old")))), |_| true)
+                .is_none()
+        );
+        flow.apply(Input::Key);
+        assert!(!flow.can_prepare_icon(second, late));
+        assert!(flow.icon_deadline().is_none());
+        let Action::Query(hotkey, ..) = flow.apply(Input::Hotkey(8, late)) else {
+            panic!()
+        };
+        assert!(!flow.can_prepare_icon(hotkey, late));
+        let (mut flow, _rx, id) = visible(&online_plan());
+        assert_eq!(flow.apply(Input::Click(id, late)), Action::Verify(id, late));
+        assert!(!flow.can_prepare_icon(id, late));
     }
 
     #[test]

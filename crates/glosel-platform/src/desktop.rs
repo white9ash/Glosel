@@ -177,6 +177,8 @@ pub enum Command {
     Input(Input<Foreground>),
     /// 点击图标后发生的外部前台切换，句柄仅用于比对事件来源。
     IconForeground(isize),
+    /// 首个获准预览可并行准备隐藏窗口，不携带选区，也不授权显示。
+    PrepareIcon(RequestId),
     /// 左击托盘，打开可滚动的离线样例。
     Demo,
     /// 仅离线交互验收使用的长文本和播放取消样例。

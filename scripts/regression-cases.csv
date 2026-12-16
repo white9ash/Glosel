@@ -118,6 +118,7 @@ C02,编辑器空选区,desktop::work::permissions::c02_unreadable_editor_selecti
 C02,按进程启动 VS Code 读屏优化,vscode::tests::c02_vscode_uses_installed_executable_and_process_only_accessibility
 C02,PDF 全部矩形,selection::tests::c02_pdf_checks_all_rows_in_either_direction
 C03,预览取消不启动读取,selection::tests::c03_cancelled_preview_never_starts_com_even_when_measured
+C03,预建隐藏图标不能显示或恢复过期选区,desktop::work::tests::c03_preparing_hidden_icon_cannot_display_or_revive_a_preview
 C03,Word 选区变化只收起对应弹窗,desktop::listener::tests::c03_word_selection_change_dismisses_only_the_watched_popup_once
 C03,热键不等待阻塞预览,desktop::work::tests::c03_hotkey_finishes_before_blocked_preview_returns
 A05 C03,阻塞后改选,desktop::work::tests::c03_reselection_discards_blocked_preview_and_verification_before_hotkey

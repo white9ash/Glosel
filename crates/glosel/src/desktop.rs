@@ -367,13 +367,17 @@ fn start_session(
     let (results, selections) = async_channel::unbounded();
     let plan = Arc::new(plan);
     let (previews, preview_worker) = if switch.is_some() {
+        let prepare = tx.clone();
         let (tx, rx) = async_channel::bounded(1);
         let plan = plan.clone();
         let results = results.clone();
         match thread::Builder::new()
             .name("uia-preview".into())
-            .spawn(move || work::preview_worker(rx, results, &plan))
-        {
+            .spawn(move || {
+                work::preview_worker(rx, results, &plan, move |id| {
+                    let _ = prepare.try_send(Command::PrepareIcon(id));
+                })
+            }) {
             Ok(handle) => (tx, Some(handle)),
             Err(error) => {
                 tracing::warn!(%error, "无法启动独立预览线程，沿用串行取词");
@@ -474,9 +478,9 @@ fn start_session(
                 let icon_due = flow.icon_deadline();
                 let mut sample = perf::ORIGINAL;
                 let deadline = icon_due.or_else(|| flow.reading().map(|(id, start)| (id, start + READ_LIMIT)));
-                let timer = deadline.map(|(_, due)| {
-                    cx.background_executor().timer(due.saturating_duration_since(Instant::now()))
-                });
+                // Word 慢预览返回时常已过显示时间，避免再排一次零时长定时器。
+                let timer = deadline.and_then(|(_, due)| due.checked_duration_since(Instant::now()))
+                    .map(|delay| cx.background_executor().timer(delay));
                 let (id, trigger) = tokio::select! {
                     biased;
                     command = commands.recv() => {
@@ -557,6 +561,17 @@ fn start_session(
                                 tracing::debug!(target:"glosel_perf",stage="verify_switch");
                                 Input::Switch
                             }
+                            Ok(Command::PrepareIcon(id)) => {
+                                if commands.is_empty() && flow.can_prepare_icon(id, Instant::now()) {
+                                    let start = Instant::now();
+                                    if let Err(error) = icon.prepare(cx, close_tx.clone()).await {
+                                        tracing::debug!(%error, "预建图标窗口失败，显示前重试");
+                                    } else {
+                                        tracing::debug!(target:"glosel_perf",stage="icon_prepare",?id,elapsed_us=start.elapsed().as_micros());
+                                    }
+                                }
+                                continue;
+                            }
                             Ok(Command::Input(input)) => input,
                         };
                         let visible = flow.popup_id().is_some();
@@ -631,11 +646,8 @@ fn start_session(
                         }
                     }
                     _ = async {
-                        match timer {
-                            Some(timer) => timer.await,
-                            None => std::future::pending().await,
-                        }
-                    } => {
+                        if let Some(timer) = timer { timer.await; }
+                    }, if deadline.is_some() => {
                         if let Some((id, due)) = icon_due {
                             if let Err(error) = icon.prepare(cx, close_tx.clone()).await {
                                 tracing::warn!(%error, "无法创建划词图标");
