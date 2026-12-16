@@ -1,4 +1,4 @@
-//! 内存剪贴板和仅监听 IPv4 回环的 HTTP 服务验证外发边界。
+//! 仅用 IPv4 回环验证外发边界。常规测试用内存剪贴板，桌面专项需另行授权。
 use super::*;
 use crate::{
     desktop::{
@@ -284,6 +284,116 @@ pub(super) async fn check_restricted_copy(servers: &Endpoints, plan: &LaunchPlan
     ] {
         assert_eq!(servers.count(plan, CODE, case).await, (1, 1, 0));
     }
+}
+
+// 与平台的 classic_edit_hotkey 配对。父进程核对公开标记、序号、复制次数及恢复后的选区。
+#[tokio::test]
+#[ignore = "需先授权覆盖剪贴板，启动 classic_edit_hotkey 并指定样例程序完整路径"]
+async fn c05_desktop_edit_local_only() {
+    let path = std::env::var("GLOSEL_C05_EDIT").expect("缺少测试程序完整路径");
+    let file = std::path::Path::new(&path);
+    assert!(file.is_absolute() && file.extension().is_some_and(|ext| ext == "exe"));
+    let hash = file
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .and_then(|s| s.strip_prefix("native_selection-"))
+        .expect("只允许平台测试程序");
+    assert!(hash.len() == 16 && hash.bytes().all(|b| b.is_ascii_hexdigit()));
+
+    let servers = Endpoints::bind().await;
+    // 用合成数据确认同一回环端点确实能收到请求，真实选区只允许本地使用。
+    assert_eq!(
+        servers
+            .count(&plan("google-web", true), EDIT, Case::Miss)
+            .await,
+        (1, 1, 1)
+    );
+    let config = Config::parse(&format!(
+        "version=1\ntranslation.provider='google-web'\nselection.copy_enabled=true\n\
+         [[apps]]\npath={path:?}\nselection='uia'\ncopy='edit'\nallow_copy_upload=false"
+    ))
+    .unwrap();
+    let enabled = RunMode::Resident.plan(Some(config)).unwrap();
+    let disabled = RunMode::Resident
+        .plan(Some(Config::parse("version=1").unwrap()))
+        .unwrap();
+    println!("READY 请在 10 秒内切回 Glosel UIA，保留底部两行选区");
+    tokio::time::sleep(Duration::from_secs(10)).await;
+    let target = Foreground::capture();
+    assert!(
+        target.app_path().as_deref() == Some(path.as_str()),
+        "请激活测试窗口"
+    );
+    let (tx, rx) = async_channel::bounded(1);
+    let mut flow = Coordinator::new(tx);
+    let read = |plan: &LaunchPlan| {
+        let mut job = rx.try_recv().unwrap();
+        let result = process(&mut job, plan, false, |_| {}, |_, _| panic!("不应提前查库"));
+        (job, result)
+    };
+    flow.apply(Input::Hotkey(target, Instant::now()));
+    let off = read(&disabled);
+    assert!(matches!(off.1, Err(SelectionError::Unsupported)));
+    assert!(matches!(
+        flow.deliver(off, Foreground::is_current),
+        Some(Delivery::Finished(
+            _,
+            _,
+            Access::LocalOnly,
+            Err(SelectionError::Unsupported)
+        ))
+    ));
+    assert!(rx.is_empty());
+    flow.apply(Input::Release(
+        target,
+        Anchor { x: 0, y: 0 },
+        Instant::now(),
+    ));
+    let preview = read(&enabled);
+    assert!(matches!(preview.1, Err(SelectionError::Unsupported)));
+    assert!(flow.deliver(preview, Foreground::is_current).is_none());
+    assert!(rx.is_empty());
+
+    flow.apply(Input::Hotkey(target, Instant::now()));
+    let selected = read(&enabled);
+    assert!(matches!(&selected.1, Ok(Output::Read(s))
+        if s.source == SelectionSource::EditCopy && s.text == "GloselAlpha\r\nGloselBravo"));
+    assert!(matches!(
+        flow.deliver(selected, Foreground::is_current),
+        Some(Delivery::Querying(..))
+    ));
+    let mut lookup = rx.try_recv().unwrap();
+    let result = process(
+        &mut lookup,
+        &enabled,
+        false,
+        |_| {},
+        |_, local| {
+            assert!(local);
+            Lookup::Failed(Failure::DictionaryMiss)
+        },
+    );
+    let Some(Delivery::Finished(id, _, Access::LocalOnly, result)) =
+        flow.deliver((lookup, result), Foreground::is_current)
+    else {
+        panic!("未获得仅本地结果");
+    };
+    let service = servers.assemble(&enabled, || panic!()).unwrap();
+    let (tx, mut updates) = unbounded_channel();
+    assert!(!finish_lookup(
+        &mut flow.session,
+        id,
+        result,
+        &service,
+        &Handle::current(),
+        &tx
+    ));
+    assert_eq!(
+        flow.session.take_update(updates.try_recv().unwrap()),
+        Some(Update::End(Err(Failure::CopyLocalOnly)))
+    );
+    servers.assert_idle().await;
+    println!("PASS disabled=blocked preview=blocked source=EditCopy local_only=true requests=0");
 }
 
 #[tokio::test]

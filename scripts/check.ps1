@@ -19,6 +19,7 @@ $manual = @(
     'speech_worker::tests::b08_missing_model_and_bad_recording_use_system'
     'speech_worker::tests::b09_stop_local_model_does_not_restart_with_system'
     'desktop::popup_check::copy_loopback_result_on_desktop'
+    'desktop::work::upload::c05_desktop_edit_local_only'
     'dictionary::tests::verify_local_p03_dictionary'
     'desktop::welcome::tests::c07_local_csv_first_word_and_restart'
     'speech::tests::b08_windows_session_recovers_and_reuses_complete_audio'

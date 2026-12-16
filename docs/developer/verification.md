@@ -136,6 +136,47 @@ VS Code 对照用 Computer Use 操作。普通启动时首词高亮，逐次核�
 
 本机尝试 `cargo test --locked --offline -p glosel-platform --lib copy::snapshot::station::isolated_clipboard -- --ignored --exact --nocapture`。沙箱内和沙箱外均在新建非交互窗口站时收到系统错误 5，未访问剪贴板。该结果只说明未能建立隔离环境。交互桌面专项需按[受限复制约定](../safe-copy.md)另行授权，不能作为自动回退。
 
+#### 2026-12-16　真实剪贴板与快捷键
+
+**本机通过。** 获用户明确授权后，助手用 Computer Use 在上述 Windows 11 单屏 125% 环境操作。基于 `ea7da8c`，另加本节的联测。release 程序 SHA-256 为 `3FB10EE0755F71C25F0160E02F8187C4E40E485414DC3BA39CCA20516DD85E3D`。记事本先复制 18 字符公开标记。三份独立便携配置分别只允许一个应用的完整路径，`--check-config` 均为离线、外发规则 0。用 [--copy-* 专项](../safe-copy.md)加 `--check` 在本地回显，不查询在线翻译。
+
+| Alt + Q 目标 | 触发 | 复制并恢复 | UIA 直接读取 | 空选区 | 成功取词的耗时，按操作顺序，单位 ms |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Edge 159.0.4402.55 [单栏](../../fixtures/Glosel-P02.pdf) | 7 | 5 | 1 | 1 | 81.9、62.3、60.0、58.5、66.0、32.8 |
+| 同版本 [双栏](../../fixtures/Glosel-P02-columns.pdf) | 5 | 4 | 0 | 1 | 85.4、62.4、64.4、53.7 |
+| VS Code 1.150.0 [纯文本](../../fixtures/Glosel-P02.txt) | 5 | 4 | 0 | 1 | 123.2、90.9、84.7、85.3 |
+| 自建经典 Edit 两行 | 1 | 1 | 0 | 0 | 42.6 |
+
+耗时取平台 `total_us`，不含排队或界面绘制。18 次均记录到焦点未变，14 次复制均记录到 `restored`。PDF 两组结束后、VS Code 结束后、经典 Edit 结束后分别在记事本粘贴，均为原标记，随即撤销临时粘贴。该标记已替换实测前的剪贴板内容。
+
+- Edge 使用关闭同步的访客窗口。单栏末词和双栏右下末词均为 `EdgePdfNoRangeCopy`，只允许本地使用。单栏首词为 `ParentDocument`。其余七次为 `EdgePdfCopy`。单栏第二行前十字符回显 GloselBrav，跨行部分选择也未补齐末字母。第一次反向拖选少高亮首字母，回显同样从小写 l 开始，扩大范围后两行完整。两次部分选区日志分类为 other，按屏幕高亮与回显核对。双栏左侧部分和完整两行、右侧完整两行均未串栏。两次清空选区未复用旧文。单栏退出标记后出现两条 GPUI 移动和缩放回调 `window not found`，见[既有记录](../archive/phase-3/phase-3-performance.md)，仍待处理。
+- VS Code 受限模式，使用独立用户目录和扩展目录，仅临时绑定[有选区条件的 F24](../safe-copy.md#vs-code)，未启用读屏优化。首词、次词、两行全选均匹配。单击后状态栏仍为 24 字符选中，再次返回两行。按左箭头确认为插入点后，热键未取得新内容，742.1 ms 提示空选区，没有返回整行。普通启动的默认只读限制仍见 C02。
+- 经典 Edit 的 `classic_edit_hotkey` 只收到一次 WM_COPY，两行内容、选区、焦点和标记均通过断言。此项使用真实 Alt + Q，下方回环联测单独运行。
+
+#### 平台专项与本机回环
+
+按[剪贴板专项](../archive/phase-0/clipboard-safety.md)和[经典 Edit 专项](../archive/phase-0/classic-edit.md)运行调试构建。多格式、并发及超时分组验证，未逐应用注入所有故障。
+
+| 专项 | 实测结果 |
+| --- | --- |
+| `guarded_desktop` | Unicode、HTML、RTF 同时恢复，文本和两种富文本有效字节匹配，8.287 ms。DIB、文件列表和未知格式均跳过且序号不变。同窗和另一窗口新写入均保留。锁占用 84 ms 后返回不可用，最终恢复标记 |
+| `notepad_rewrite` | 记事本在临时写入后再次复制，测试进程拒绝过期恢复，保留新序号、所有者和内容 |
+| `native_selection` | 14 项只读对照通过，含受保护控件、未授权程序和取消，均未发出 WM_COPY |
+| `classic_edit_copy` | 首次等待 60 秒未获得前台，复制前退出。重跑 9 次均只复制一次且恢复。覆盖中英文、两行、空白、失焦、同框改选、发送后取消、300 ms 延迟及再次取词 |
+| `classic_edit_late` | 故意延迟 1300 ms。返回恢复未确认错误并丢弃结果，随后控件写入同一标记，核对所有者证明未恢复。下一次取词及恢复正常。此项验证错误返回，未目视验证系统托盘通知 |
+
+新增[桌面与回环联测](../../crates/glosel/src/desktop/work/upload.rs)。同一回环端点先接受一次获准的合成请求。真实 Edit 禁用复制的热键和开启复制后的图标预览均返回不支持，未排队查库。允许本地复制的热键取得两行 `EditCopy`，模拟未命中后返回 `CopyLocalOnly`，回环请求 0。平台窗口核实三步共一次 WM_COPY，选区与剪贴板均恢复。应用层直接投递触发事件，真实窗口、UIA 和剪贴板参与。VS Code 和 Edge 的服务请求计数由[内存与回环对照](../archive/phase-3/phase-3-compatibility.md#p3-15-受限复制离线对照)覆盖。
+
+复测前先准备两个终端和命令，按[受限复制约定](../safe-copy.md)另存重要数据并获得授权。在记事本只复制 `GLOSEL-P02-TEST-42`，之后不要复制命令。在第一终端运行 `classic_edit_hotkey`，按需激活 Glosel UIA。看到 READY 后，将第二终端的 `GLOSEL_C05_EDIT` 设为本次 Cargo 输出的样例程序绝对路径。第二终端提示 READY 后 10 秒内切回 Glosel UIA，保留底部两行高亮，**不要再按 Alt + Q**。两边均须通过。
+
+```powershell
+# 第一终端
+cargo test --locked --offline -p glosel-platform --test native_selection classic_edit_hotkey -- --ignored --exact --nocapture
+# 第二终端，路径随构建变化
+$env:GLOSEL_C05_EDIT = (Resolve-Path 'target/debug/build/glosel-platform/<构建编号>/out/native_selection-<构建编号>.exe').Path
+cargo test --locked --offline -p glosel --bin glosel desktop::work::upload::c05_desktop_edit_local_only -- --ignored --exact --nocapture
+```
+
 ## 阶段报告
 
 | 阶段 | 记录 |
