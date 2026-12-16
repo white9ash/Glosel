@@ -337,6 +337,9 @@ impl Preferences {
                         .background_spawn(async move { format.install(&paths[0]) })
                         .await;
                     match result {
+                        Ok(()) if format == Format::Ipa => {
+                            "英美音标库已安装。请退出并重新启动 Glosel。".to_owned()
+                        }
                         Ok(()) => "词库已启用。请重新选中 bilingual 查词，无需重启。".to_owned(),
                         Err(error) => error.to_string(),
                     }
@@ -366,6 +369,15 @@ impl Preferences {
         ));
         let package = button(p, "install", "选择词库包目录", false)
             .on_click(cx.listener(|this, _, _, cx| this.install(Format::Package, cx)));
+        let ipa_source = button(p, "ipa-source", "打开 IPA Dictionary ↗", false).on_click(
+            cx.listener(|this, _, _, cx| {
+                if !this.busy {
+                    cx.open_url(glosel_engine::ipa::SOURCE);
+                }
+            }),
+        );
+        let ipa = button(p, "ipa", "选择音标文件目录", false)
+            .on_click(cx.listener(|this, _, _, cx| this.install(Format::Ipa, cx)));
         section(p)
             .child(title("首次安装 ECDICT"))
             .child(dictionary_update::CSV_HELP)
@@ -374,6 +386,9 @@ impl Preferences {
             .child("选择含 manifest.json 和 ecdict-p03.sqlite 的可信目录。已有托管词库时，请用更高版本的词库包更新。")
             .child(row().child(package))
             .child(div().text_color(p.muted).child("安装不会改写收藏。安装后请重新选词查询。"))
+            .child(title("离线英美音标（可选）"))
+            .child("下载 en_UK.txt 和 en_US.txt 原文件，放在同一目录。安装后重启生效，仅补充 ECDICT 的单词音标。")
+            .child(row().child(ipa_source).child(ipa))
     }
 
     fn summary(&self, p: crate::theme::Palette, config: &Config, cx: &mut Context<Self>) -> Div {

@@ -5,6 +5,7 @@ mod dictionary;
 pub use collins::CollinsLoopback;
 mod google;
 mod http;
+pub mod ipa;
 mod openai;
 pub use openai::{OpenAi, check_openai_connection};
 pub mod package;

@@ -3,7 +3,7 @@ use super::dictionary_update::Managed;
 use crate::startup::{LaunchPlan, Service, routing::Candidate};
 use anyhow::{Result, bail};
 use glosel_core::{Event, Failure, RequestId, Update};
-use glosel_engine::{Dictionary, Mock};
+use glosel_engine::{Dictionary, Mock, ipa::IpaDictionary};
 use glosel_platform::{SelectionError, copy::CopyError};
 use std::{
     cell::{LazyCell, RefCell},
@@ -103,6 +103,56 @@ pub(super) fn local_dictionary() -> LocalDb {
         .executable_dir()
         .map_err(|_| Failure::DictionaryUnavailable)?;
     open_manual(dir, !profile.is_portable())
+}
+
+fn local_ipa() -> Option<IpaDictionary> {
+    let profile = glosel_platform::DataProfile::current().ok()?;
+    let managed = profile.root().join("dictionaries");
+    let exe = profile.executable_dir().ok()?;
+    open_ipa(&managed, exe)
+}
+
+fn open_ipa(managed: &Path, exe: &Path) -> Option<IpaDictionary> {
+    for dir in [managed, exe] {
+        let path = dir.join(super::dictionary_update::IPA_FILE);
+        match fs::symlink_metadata(&path) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+            Ok(info) if info.is_file() => {
+                if let Ok(db) = IpaDictionary::open(&path) {
+                    return Some(db);
+                }
+            }
+            _ => {}
+        }
+        tracing::warn!("离线音标库不可用，继续使用 ECDICT 自带音标");
+        break;
+    }
+    None
+}
+
+// 音标库只在词典命中后按需打开。连接跨 ECDICT 更新复用，失败不改变查询结果或外发权限。
+pub(super) fn desktop_resolver(plan: &LaunchPlan) -> impl Fn(String, bool) -> Lookup {
+    let resolve =
+        resolver_with_updates(plan, local_dictionary, super::dictionary_update::installed);
+    with_ipa(resolve, local_ipa)
+}
+
+fn with_ipa(
+    resolve: impl Fn(String, bool) -> Lookup,
+    open: impl FnOnce() -> Option<IpaDictionary>,
+) -> impl Fn(String, bool) -> Lookup {
+    let ipa = LazyCell::new(open);
+    move |text, only_local| {
+        let mut result = resolve(text, only_local);
+        if let Lookup::Local(entry) = &mut result
+            && entry.kind() == glosel_core::dictionary::EntryKind::Word
+            && let Some(db) = ipa.as_ref()
+            && db.supplement(entry).is_err()
+        {
+            tracing::warn!("音标查询失败，继续使用 ECDICT 自带音标");
+        }
+        result
+    }
 }
 
 #[cfg(test)]
@@ -240,6 +290,14 @@ pub(super) fn check_dictionary() -> Result<()> {
         None => local_dictionary(),
     };
     validate_samples(&db)?;
+    if let Some(ipa) = local_ipa()
+        && let Lookup::Local(mut entry) = lookup(&db, true, "bilingual".into())
+    {
+        let both = ipa.supplement(&mut entry).is_ok()
+            && entry.phonetics.british.is_some()
+            && entry.phonetics.american.is_some();
+        tracing::info!(both, "离线英美音标样例检查");
+    }
     tracing::info!("本地词典检查通过，精确命中、原形和整句未命中均符合预期");
     Ok(())
 }
@@ -268,6 +326,56 @@ mod tests {
     use super::*;
     use crate::{sandbox::Sandbox, startup::RunMode};
     use glosel_core::config::Provider;
+
+    #[test]
+    fn ipa_uses_the_ecdict_headword_and_cannot_turn_a_miss_into_a_hit() -> Result<()> {
+        let dir = Sandbox::new();
+        let exe = dir.path();
+        let managed = exe.join("dictionaries");
+        fs::create_dir(&managed)?;
+        rusqlite::Connection::open(exe.join("ecdict-p03.sqlite"))?.execute_batch(
+            "CREATE TABLE entries(word TEXT PRIMARY KEY COLLATE NOCASE, translation TEXT, phonetic TEXT);
+             CREATE TABLE forms(form TEXT PRIMARY KEY COLLATE NOCASE, lemma TEXT);
+             INSERT INTO entries VALUES('action','行动','通用');
+             INSERT INTO forms VALUES('actioned','action');",
+        )?;
+        let file = super::super::dictionary_update::IPA_FILE;
+        assert!(open_ipa(&managed, exe).is_none());
+        let install = |dir: &Path, sound: &str| -> Result<()> {
+            let db = rusqlite::Connection::open(dir.join(file))?;
+            db.execute_batch(
+                "CREATE TABLE ipa(word TEXT PRIMARY KEY COLLATE NOCASE, uk TEXT, us TEXT);
+                 INSERT INTO ipa VALUES('actioned','变体','变体'),('onlyipa','缺词','缺词');",
+            )?;
+            db.execute("INSERT INTO ipa VALUES('ACTION',?,'美')", [sound])?;
+            Ok(())
+        };
+        install(exe, "随附")?;
+        let plan = RunMode::CheckDictionary.plan(None)?;
+        let resolve = || with_ipa(resolver(&plan, || open_in(exe)), || open_ipa(&managed, exe));
+        let check = |uk: Option<&str>| {
+            let resolve = resolve();
+            assert_eq!(
+                resolve("onlyipa".into(), true),
+                Lookup::Failed(Failure::DictionaryMiss)
+            );
+            let Lookup::Local(entry) = resolve("actioned".into(), true) else {
+                panic!("应保留原形命中");
+            };
+            assert_eq!(entry.original, "actioned");
+            assert_eq!(entry.headword, "action");
+            assert_eq!(entry.definitions(), "行动");
+            assert_eq!(entry.phonetics.general.as_deref(), Some("通用"));
+            assert_eq!(entry.phonetics.british.as_deref(), uk);
+            assert_eq!(entry.phonetics.american.as_deref(), uk.map(|_| "美"));
+        };
+        check(Some("随附"));
+        install(&managed, "托管")?;
+        check(Some("托管"));
+        fs::write(managed.join(file), b"broken")?;
+        check(None);
+        Ok(())
+    }
 
     #[tokio::test]
     async fn empty_and_failed_reads_end_the_session_without_submitting_text() {

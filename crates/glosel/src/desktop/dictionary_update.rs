@@ -13,6 +13,7 @@ use std::{
 };
 
 const ACTIVE: &str = "active.json";
+pub(super) const IPA_FILE: &str = "ipa-dict.sqlite";
 
 pub(super) const ECDICT_PAGE: &str =
     "https://github.com/skywind3000/ECDICT/tree/39cfb9672c0906b63569e0453c2e6abfb9ab182a";
@@ -22,18 +23,20 @@ pub(super) const CSV_HELP: &str = "没有词库？在浏览器打开 ECDICT 指�
 pub(super) enum Format {
     Csv,
     Package,
+    Ipa,
 }
 
 impl Format {
     pub(super) fn prompt(self) -> gpui::PathPromptOptions {
         gpui::PathPromptOptions {
             files: self == Self::Csv,
-            directories: self == Self::Package,
+            directories: self != Self::Csv,
             multiple: false,
             prompt: Some(
                 match self {
                     Self::Csv => "选择原始 ecdict.csv",
                     Self::Package => "选择包含 manifest.json 和 ecdict-p03.sqlite 的目录",
+                    Self::Ipa => "选择包含 en_UK.txt 和 en_US.txt 的目录",
                 }
                 .into(),
             ),
@@ -54,6 +57,7 @@ impl Format {
         );
         match self {
             Self::Csv => build_local(path, &dir),
+            Self::Ipa => build_ipa(path, &dir),
             Self::Package => tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .build()
@@ -181,6 +185,16 @@ fn install_lock(dir: &Path) -> Result<File> {
         .open(dir.join("install.lock"))?;
     lock.try_lock().context("已有词库更新正在进行")?;
     Ok(lock)
+}
+
+fn build_ipa(input: &Path, dir: &Path) -> Result<()> {
+    let _lock = install_lock(dir).context("无法写入词库目录，请检查权限或等待其他安装完成。")?;
+    let (temp, file) = Pending::create(dir, "ipa").context("无法创建临时音标库。")?;
+    drop(file);
+    glosel_engine::ipa::build(input, &temp.0)?;
+    // 与 ECDICT 的版本清单相互独立，校验失败时保留当前音标库。
+    publish_config(&temp.0, &dir.join(IPA_FILE), true)
+        .context("无法替换音标库，请退出 Glosel 常驻进程后重试。")
 }
 
 fn build_local(input: &Path, dir: &Path) -> Result<()> {

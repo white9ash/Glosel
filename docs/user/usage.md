@@ -209,6 +209,16 @@ AI 检查向配置的 Base URL 追加 `/chat/completions`，用配置的模型�
 
 使用默认的 `target/release` 或 `target/debug` 目录运行非便携版时，程序优先使用托管词库，其次查找程序旁的精简库，最后才会读取 `target/p03`。如果只生成了开发用词库，在引导中跳过词库包安装即可。便携版不会读取 `target/p03`。
 
+### 离线英美音标
+
+已有 ECDICT 时可以单独补装音标库。查词和建库都在本机完成，Glosel 不会自动下载数据。
+
+1. 打开「设置 → 词库 → 打开 IPA Dictionary」，从[指定版本](https://github.com/open-dict-data/ipa-dict/tree/972cd67dd5f96bc5660e28070cde26e3928abcd7/data)分别下载 [en_UK.txt](https://raw.githubusercontent.com/open-dict-data/ipa-dict/972cd67dd5f96bc5660e28070cde26e3928abcd7/data/en_UK.txt) 和 [en_US.txt](https://raw.githubusercontent.com/open-dict-data/ipa-dict/972cd67dd5f96bc5660e28070cde26e3928abcd7/data/en_US.txt)。保留[来源和许可说明](../source-acceptance.md#独立离线音标库)，将两个原文件放在同一目录，不要重新保存。
+2. 点击「选择音标文件目录」并选中该目录。也可运行 `.\target\release\glosel.exe --install-ipa "C:\Example\ipa"`。程序校验原文件后生成独立数据库，安装失败会保留旧库。
+3. 从托盘退出并重新启动 Glosel。选中 `water` 按 **Alt + Q** 检查英、美两组音标。按 `--check-dictionary` 检查时，日志中的 `both=true` 表示样例 `bilingual` 两种音标均可用。
+
+音标库优先使用当前数据目录下的 `dictionaries\ipa-dict.sqlite`，该文件不存在时读取程序旁的同名库。单独更新 ECDICT 不会覆盖音标库。音标以命中词头为准，例如 `actioned` 还原到 `action` 时显示原形音标。多个读音用逗号分隔，不按上下文猜读法。仅有一种口音时只标注该口音，两者都缺少时保留原有通用音标。音标库不提供录音，播放设置沿用原配置。
+
 ### 本地英文单词和短语
 
 已有 [ECDICT 精简库](../source-acceptance.md)时，可先运行 `.\target\release\glosel.exe --check-dictionary` 检查词库，再运行 `.\target\release\glosel.exe --dictionary`。选中英文单词或短语按 **Alt + Q**。未命中或词库异常时显示提示，不联网、不读取密钥。此模式不提供整句翻译。

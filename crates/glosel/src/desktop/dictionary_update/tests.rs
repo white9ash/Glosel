@@ -29,6 +29,35 @@ fn local(dir: &Sandbox) -> PackageSource {
     PackageSource::new(dir.path().to_str().unwrap()).unwrap()
 }
 
+#[test]
+fn invalid_ipa_import_preserves_both_databases_and_manifest() -> Result<()> {
+    let target = Sandbox::new();
+    let source = Sandbox::new();
+    let dir = target.path();
+    let mode = RunMode::parse(&["--install-ipa".into(), "音标库".into()])?;
+    assert!(matches!(mode, RunMode::InstallIpa(_)));
+    assert!(RunMode::parse(&["--install-ipa".into()]).is_err());
+    assert!(RunMode::parse(&["--install-ipa".into(), "--google".into()]).is_err());
+    for file in [IPA_FILE, ACTIVE, "ecdict-p03.sqlite"] {
+        fs::write(dir.join(file), b"original")?;
+    }
+    fs::write(source.path().join("en_UK.txt"), b"modified")?;
+    assert!(
+        Format::Ipa
+            .install_in(source.path(), dir.to_owned())
+            .is_err()
+    );
+    for file in [IPA_FILE, ACTIVE, "ecdict-p03.sqlite"] {
+        assert_eq!(fs::read(dir.join(file))?, b"original");
+    }
+    assert!(
+        !fs::read_dir(dir)?
+            .flatten()
+            .any(|e| e.path().extension().is_some_and(|ext| ext == "tmp"))
+    );
+    Ok(())
+}
+
 #[tokio::test]
 async fn c12_preopen_rechecks_manifest_before_first_lookup() {
     let source = Sandbox::new();

@@ -109,6 +109,7 @@ Google 与 AI 复用[内存 LRU](../crates/glosel-engine/src/cache.rs)，每个�
 | API Key | Windows 凭据管理器，通过平台接口访问。配置只提供定位凭据所需的服务信息。导出与未来便携包均不携带密钥 |
 | 生词本 | `glosel-core` 复用词典的 bundled rusqlite，独立线程通过有界队列串行操作 `vocabulary.sqlite`。按需迁移，类型与规范化原文联合唯一，读写不依赖词库。见[数据约定](developer/vocabulary.md) |
 | ECDICT | 独立精简 SQLite 文件。引导和设置支持本机 CSV 建库和本机包安装，命令行还支持回环源。当前数据目录的 `dictionaries` 托管库优先于 EXE 旁手动库，未接入公共下载 |
+| 英美音标 | [IPA Dictionary](source-acceptance.md#独立离线音标库) 单独生成 `ipa-dict.sqlite`。取词工作线程在 ECDICT 单词首次命中后按需打开只读连接，优先托管目录，未安装时查 EXE 旁。按词头查一次索引，只填缺失的口音，原形命中时仍保留原选区。连接跨 ECDICT 更新复用，重启重新加载 |
 | 翻译与音频 | 有容量上限的内存 LRU 缓存，退出清空，不建立翻译历史 |
 
 首次引导在后台检查已有词库，区分缺库和校验失败。用户主动打开 ECDICT 页面时，系统浏览器访问固定版本链接。[CSV 建库](../crates/glosel-engine/src/dictionary/import.rs)复用工作区已有的跨平台 `csv` 库，在后台核对原始文件大小和 SHA-256，生成临时 SQLite，检查完整性和词条数。仅在没有托管清单时创建版本 1，与包安装共用写锁和激活流程。

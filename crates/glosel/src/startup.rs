@@ -18,6 +18,7 @@ pub enum RunMode {
     CheckWindow,
     CheckUia,
     CheckDictionary,
+    InstallIpa(std::path::PathBuf),
     OpenVocabulary,
     Exchange {
         path: std::path::PathBuf,
@@ -53,6 +54,9 @@ impl RunMode {
             ["--check-uia"] => CheckUia,
             ["--dictionary"] => Service(Offline),
             ["--check-dictionary"] => CheckDictionary,
+            ["--install-ipa", path] if !path.is_empty() && !path.starts_with("--") => {
+                InstallIpa(path.into())
+            }
             [flag @ ("--import-vocabulary" | "--export-vocabulary"), path]
                 if !path.is_empty() && !path.starts_with("--") =>
             {
@@ -101,7 +105,7 @@ impl RunMode {
                 Copy(CopyMode::Edit((*exe).into()), !tail.is_empty())
             }
             _ => bail!(
-                "用法 glosel [--version | --licenses | --about | --vscode [--isolated 新目录 样例文件] | --init-config | --check-config | --settings | --credential-target 服务ID | --check-credentials | --check-service 服务ID | --dictionary | --check-dictionary | --vocabulary | --import-vocabulary 文件 | --export-vocabulary 文件 | --check-vocabulary | --check-dictionary-update 来源 | --update-dictionary 来源 | --google-web | --check-google-web | --check-google-web-en | --check-google-web-window | --google | --check-google | --demo | --measure | --measure-long | --check-uia | --check-window | --copy-edge-pdf [--check] | --copy-vscode [--check] | --copy-edit 应用.exe [--check]]"
+                "用法 glosel [--version | --licenses | --about | --vscode [--isolated 新目录 样例文件] | --init-config | --check-config | --settings | --credential-target 服务ID | --check-credentials | --check-service 服务ID | --dictionary | --check-dictionary | --install-ipa 目录 | --vocabulary | --import-vocabulary 文件 | --export-vocabulary 文件 | --check-vocabulary | --check-dictionary-update 来源 | --update-dictionary 来源 | --google-web | --check-google-web | --check-google-web-en | --check-google-web-window | --google | --check-google | --demo | --measure | --measure-long | --check-uia | --check-window | --copy-edge-pdf [--check] | --copy-vscode [--check] | --copy-edit 应用.exe [--check]]"
             ),
         })
     }
@@ -116,6 +120,7 @@ impl RunMode {
                 | Self::CheckCredentials
                 | Self::CheckService(_)
                 | Self::CheckDictionary
+                | Self::InstallIpa(_)
                 | Self::Exchange { .. }
                 | Self::OpenVocabulary
                 | Self::CheckVocabulary

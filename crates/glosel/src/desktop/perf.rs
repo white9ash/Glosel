@@ -6,13 +6,7 @@ use std::time::Instant;
 // 每次重开都重新构造常驻解析器。最后一次的连接继续用于热查询，避免额外预热。
 pub(super) fn measure_dictionary() -> anyhow::Result<()> {
     let plan = crate::startup::RunMode::CheckDictionary.plan(None)?;
-    let fresh = || {
-        super::query::resolver_with_updates(
-            &plan,
-            super::query::local_dictionary,
-            super::dictionary_update::installed,
-        )
-    };
+    let fresh = || super::query::desktop_resolver(&plan);
     let mut resolve = fresh();
     for (mode, count) in [("reopen", 30), ("warm", 100)] {
         for index in 0..count {

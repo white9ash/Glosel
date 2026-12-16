@@ -212,11 +212,7 @@ pub(super) fn worker(
     check: bool,
     warn_clipboard: impl FnMut(),
 ) {
-    let resolve = query::resolver_with_updates(
-        plan,
-        query::local_dictionary,
-        super::dictionary_update::installed,
-    );
+    let resolve = query::desktop_resolver(plan);
     serve(incoming, results, warn_clipboard, |job| {
         process(job, plan, check, |_| {}, &resolve)
     });

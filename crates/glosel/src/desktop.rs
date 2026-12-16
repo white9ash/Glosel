@@ -199,6 +199,11 @@ pub fn run() -> Result<()> {
             return services::run(&mode);
         }
         RunMode::CheckDictionary => return query::check_dictionary(),
+        RunMode::InstallIpa(path) => {
+            dictionary_update::Format::Ipa.install(&path)?;
+            println!("英美音标库已安装。请退出并重新启动 Glosel。");
+            return Ok(());
+        }
         RunMode::OpenVocabulary => return notebook::run(),
         RunMode::Exchange { path, import } => return exchange::run(&path, import),
         RunMode::CheckVocabulary => {

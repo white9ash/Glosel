@@ -81,6 +81,17 @@ Google Cloud Translation Basic v2 支持 API Key 或 OAuth。使用前需开启 
 
 [Collins API 条款](https://blog.collinsdictionary.com/terms-conditions-collins-api/)要求按应用或服务取得相应密钥、保留版权与来源标示，并限制通过缓存省去后续请求。个人非商业使用与商业许可条件有别。接入前需确认公开分发、中文义项展示、裁剪、音频重放和生词本持久化权限。未确认时建议将 Collins 释义与音频排除在通用结果缓存、持久化和导出之外。真人录音与合成语音应在界面上明确区分。
 
+## 独立离线音标库
+
+使用 [IPA Dictionary 固定版本 972cd67](https://github.com/open-dict-data/ipa-dict/tree/972cd67dd5f96bc5660e28070cde26e3928abcd7)。[上游来源说明](https://github.com/open-dict-data/ipa-dict/blob/972cd67dd5f96bc5660e28070cde26e3928abcd7/README.md#credits)列出英式数据来自 ipacards（GPL 3.0），美式数据基于 cmudict-ipa（MIT）并使用 syllabify。第三方数据保留原许可。仓库和发布包只提供导入器和读取器，不附带文本或派生数据库。重新分发前须核对各来源授权、署名及源码提供要求。
+
+| 原始文件 | 字节 | SHA-256 |
+|---|---:|---|
+| en_UK.txt | 1,684,124 | `221394caef0cf723b4f2df81a98ac33191293257b88aed5b1fb89466d3a0dc77` |
+| en_US.txt | 3,180,267 | `2af6f154a5c363275f052d1f85acedef38ed185ca9745aa4314be77f6b70de67` |
+
+[安装与检查](user/usage.md#离线英美音标)。本机导入后共 147,488 个不同拼写，英式 65,119 个，美式 125,927 个，其中 43,558 个同时有两种口音。这是音标库自身的统计，实际可显示的词还取决于 ECDICT 命中情况。两份数据使用的重音和音素记法可能不同，保留来源符号，不从通用音标推测口音。
+
 ## ECDICT 数据与分发
 
 固定上游 [39cfb967](https://github.com/skywind3000/ECDICT/tree/39cfb9672c0906b63569e0453c2e6abfb9ab182a) 的 `ecdict.csv`，不执行上游代码。[许可证](https://github.com/skywind3000/ECDICT/blob/39cfb9672c0906b63569e0453c2e6abfb9ab182a/LICENSE)为 MIT，版权声明为 Copyright (c) 2025 Linwei。已在本地数据旁保存许可证。复制或分发时应保留适用的版权及许可声明。[上游来源说明](https://github.com/skywind3000/ECDICT#readme)提到多种既有词表、资料和贡献，仓库许可没有逐条说明第三方内容的授权链。当前仅在本机验证，公开分发前仍需核对来源权利、准备许可清单及版本校验信息。
