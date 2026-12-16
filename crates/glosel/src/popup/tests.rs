@@ -95,8 +95,7 @@ impl Popup {
     pub(crate) fn check_partial_copy(&mut self, from: usize, to: usize, expected: &str) {
         self.select_from(from);
         assert!(!self.copied);
-        self.select_to(to);
-        self.anchor = None;
+        self.finish_selection(to);
         let mut value = String::new();
         assert!(self.copy_to(|s| value.push_str(s)));
         assert_eq!(value, expected);
@@ -538,6 +537,30 @@ fn copy_selection_respects_utf8_and_both_drag_directions() {
     popup.select_to(usize::MAX);
     assert_eq!(popup.copy_text(), Some("中文。📖\nB"));
     popup.select_to(1);
+    assert_eq!(popup.copy_text(), Some(text));
+}
+
+#[test]
+fn release_uses_final_line_boundary_even_without_a_move_event() {
+    let mut popup = Popup::default();
+    let text = "前文\n按自己的节奏阅读。📖\n下文";
+    popup.apply(Update::Reset);
+    popup.apply(Update::Chunk(text.into()));
+    popup.apply(Update::End(Ok(())));
+    let start = "前文\n".len();
+    let end = start + "按自己的节奏阅读。📖".len();
+    popup.select_from(end);
+    popup.finish_selection(start);
+    assert_eq!(popup.copy_text(), Some("按自己的节奏阅读。📖"));
+    assert!(popup.anchor.is_none());
+    popup.finish_selection(0);
+    assert_eq!(popup.copy_text(), Some("按自己的节奏阅读。📖"));
+    popup.select_from(start);
+    popup.select_to(end - '📖'.len_utf8());
+    popup.finish_selection(end);
+    assert_eq!(popup.copy_text(), Some("按自己的节奏阅读。📖"));
+    popup.select_from(start);
+    popup.finish_selection(start);
     assert_eq!(popup.copy_text(), Some(text));
 }
 

@@ -98,6 +98,7 @@ B19,托盘图标和权限,settings::tests::b19_tray_toggle_preserves_exclusions_
 B17 C07,引导与设置跨重启,desktop::welcome::tests::b17_to_b20_install_upgrade_edit_and_restart_keep_access_boundaries
 C06,拖动松手后的弹窗边界,desktop::popup::input::tests::c06_drop_keeps_all_edges_inside_the_destination_work_area
 C06,大字号与弹窗最小高度,popup::tests::c06_minimum_height_tracks_wrapped_header_and_large_text
+C06,快速选字按松手位置确定行边界,popup::tests::release_uses_final_line_boundary_even_without_a_move_event
 C07,引导安装失败后跳过,desktop::welcome::tests::c07_skip_after_failed_install_keeps_offline_choices_on_restart
 C07,首次查词与缺库提示,desktop::welcome::tests::c07_guidance_distinguishes_missing_broken_and_installed
 C07 C09,缺库补装后双入口查词,desktop::work::queries::c07_missing_then_install_and_retry_both_entries_without_restart

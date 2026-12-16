@@ -397,6 +397,11 @@ impl Popup {
         }
     }
 
+    fn finish_selection(&mut self, pos: usize) {
+        self.select_to(pos);
+        self.anchor = None;
+    }
+
     fn copy_text(&self) -> Option<&str> {
         if !self.can_copy() {
             return None;
@@ -433,6 +438,7 @@ impl Render for Popup {
         );
         let layout = styled.layout().clone();
         let down = layout.clone();
+        let up = layout.clone();
         let copy_label = if self.copied {
             "已复制"
         } else if self.selection.is_empty() && self.entry.is_some() {
@@ -559,26 +565,6 @@ impl Render for Popup {
                     cx.notify();
                 }),
             )
-            .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
-                if event.pressed_button != Some(MouseButton::Left) {
-                    this.anchor = None;
-                }
-                if this.anchor.is_some() {
-                    let pos = layout
-                        .index_for_position(event.position)
-                        .unwrap_or_else(|n| n);
-                    this.select_to(pos);
-                    cx.notify();
-                }
-            }))
-            .on_mouse_up(
-                MouseButton::Left,
-                cx.listener(|this, _, _, _| this.anchor = None),
-            )
-            .on_mouse_up_out(
-                MouseButton::Left,
-                cx.listener(|this, _, _, _| this.anchor = None),
-            )
             .child(styled);
         // 保持滚动容器只有一个测量项，词头和音标参与排版但不参与正文选取。
         let content = div()
@@ -617,6 +603,34 @@ impl Render for Popup {
             .children(self.favorite.feedback(p))
             .children(self.speech_bar(p, cx))
             .child(body)
+            // 只允许从正文起选。拖入弹窗留白时仍按正文布局取相应行的边界。
+            .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
+                if event.pressed_button != Some(MouseButton::Left) {
+                    this.anchor = None;
+                }
+                if this.anchor.is_some() && this.id == id && this.revision == revision {
+                    let pos = layout
+                        .index_for_position(event.position)
+                        .unwrap_or_else(|n| n);
+                    this.select_to(pos);
+                    cx.notify();
+                }
+            }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(move |this, event: &MouseUpEvent, _, cx| {
+                    if this.anchor.is_some() && this.id == id && this.revision == revision {
+                        // 快速拖动可能没有中间移动事件，松手时再核对一次终点。
+                        let pos = up.index_for_position(event.position).unwrap_or_else(|n| n);
+                        this.finish_selection(pos);
+                        cx.notify();
+                    }
+                }),
+            )
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(|this, _, _, _| this.anchor = None),
+            )
             .on_children_prepainted(move |_, window, _| {
                 // 滚动容器把子项布局保存在 ScrollHandle 中，滚动偏移不改变其高度。
                 let (Some(id), Some(tx), Some(text)) =
