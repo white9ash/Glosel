@@ -13,7 +13,7 @@
 
 ## 应用兼容性
 
-[桌面对照](../archive/phase-3/phase-3-compatibility.md)覆盖 Windows 11 x86_64、单屏、125% 缩放。Windows 10 22H2 是最低目标，Windows 10 虚拟机已有一例记事本取词失败反馈。多屏、其他缩放和 Windows 10 的完整对照仍待复测。暂不提供 ARM64 或其他系统的构建。
+[桌面对照](../archive/phase-3/phase-3-compatibility.md)覆盖 Windows 11 x86_64、单屏、125% 缩放。[Windows 10 虚拟机手测](../developer/phase-3-distribution.md#windows-10-虚拟机反馈)中，浏览器查词成功，记事本首次取词失败，启用「原生 Edit」并保持「复制仅本地」后查词成功。Windows 10 22H2 是最低目标，多屏、其他缩放和 Windows 10 的完整对照仍待复测。暂不提供 ARM64 或其他系统的构建。
 
 | 应用 | 已观察到的行为及处理 |
 | --- | --- |
