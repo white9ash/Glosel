@@ -31,7 +31,7 @@
 | 功能 | 已验证的范围 | 出现问题时 |
 | --- | --- | --- |
 | 本地 ECDICT | [英文单词、短语与原形](../archive/phase-3/phase-3-services.md)可用。程序不附词库，不提供公共词库下载或真实 Collins 查询 | 在程序目录运行 `.\glosel.exe --check-dictionary`。托管库优先。摘要异常时停止查询，从可信来源安装更高版本或[恢复备份](installation.md#失败后恢复) |
-| Google 网页翻译 | [早期英日样例](../archive/phase-1/phase-1-tasks.md)曾成功。2026-12-15 [公开英文复测](../archive/phase-3/phase-3-services.md)首条返回 HTTP 429，稳定性未确认 | 遇到限流停止请求，等提示结束再决定是否重试。可改用离线查词 |
+| Google 网页翻译 | 2026-12-16 [公开样例复测](../developer/verification.md#c10网页翻译)中，命令行英日样例均成功，随后从记事本查英文时返回 HTTP 429。服务可能间歇限流 | 遇到限流停止请求，等提示结束再决定是否重试。可改用离线查词 |
 | Google Cloud、OpenAI 兼容服务 | [本机回环与模拟凭据](../archive/phase-2/phase-2-ai-acceptance.md#真实连接与桌面待验)覆盖请求和异常，兼容服务另测了流式返回。真实账户、额度及译文质量未验证 | 检查服务顺序、[凭据地址](usage.md#独立服务凭据)和模型。`--check-credentials` 只核对本机凭据，纯离线时返回失败属预期。主动测试可能计费，成功也不能证明流式可用 |
 | Windows、Piper、单词录音 | [本机实听](../archive/phase-3/phase-3-services.md)确认 `apple` 两种录音、Piper 短语和整句、长句停止及 Windows 回退。未附录音、模型或系统音色 | 按[语音设置](usage.md#windows-系统朗读)核对开关、原文语言和本机音色。缺少英式音色时不能用美式替代。离线模式不下载录音 |
 
