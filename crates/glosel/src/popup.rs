@@ -1,5 +1,6 @@
 mod definitions;
 pub(crate) mod favorite;
+mod saved;
 mod speech;
 use crate::startup::Service;
 use crate::theme::Palette;
@@ -141,6 +142,7 @@ pub struct Popup {
     text: String,
     tags: Vec<Range<usize>>,
     entry: Option<Box<DictionaryEntry>>,
+    saved: Option<saved::Heading>,
     original: Option<String>,
     access: Access,
     language: Option<Language>,
@@ -442,7 +444,7 @@ impl Popup {
     fn copy_label(&self) -> &'static str {
         if self.copied {
             "已复制"
-        } else if self.selection.is_empty() && self.entry.is_some() {
+        } else if self.selection.is_empty() && (self.entry.is_some() || self.saved.is_some()) {
             "复制释义"
         } else if self.selection.is_empty() {
             "复制全文"
@@ -454,6 +456,18 @@ impl Popup {
     fn header(&self, p: Palette, cx: &mut Context<Self>) -> Div {
         let id = self.id;
         let revision = self.revision;
+        if let Some(saved) = &self.saved {
+            return ui::header(p)
+                .justify_between()
+                .child(
+                    div()
+                        .text_size(rems(0.8125))
+                        .line_height(rems(1.25))
+                        .text_color(p.muted)
+                        .child(saved.caption.clone()),
+                )
+                .child(self.copy_button(p, cx));
+        }
         let badge = self.google_badge();
         let title = div()
             .flex()
@@ -514,38 +528,42 @@ impl Popup {
                 },
             )
             .when(self.can_copy(), |header| {
-                header.child(
-                    toolbar_button(
-                        p,
-                        "copy",
-                        if self.copied { "\u{e73e}" } else { "\u{e8c8}" },
-                        self.copy_label(),
-                    )
-                    .when(self.copied, |button| button.text_color(p.accent))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        if this.id != id || this.revision != revision {
-                            return;
-                        }
-                        if this.copy_to(|value| {
-                            cx.write_to_clipboard(ClipboardItem::new_string(value.to_owned()));
-                        }) {
-                            // 替换任务或复用窗口会取消旧计时，连续复制从最后一次重新计算。
-                            let delay = cx
-                                .background_executor()
-                                .timer(std::time::Duration::from_millis(1500));
-                            this.copy_feedback = Some(cx.spawn(async move |this, cx| {
-                                delay.await;
-                                let _ = this.update(cx, |popup, cx| {
-                                    popup.copied = false;
-                                    cx.notify();
-                                });
-                            }));
-                            cx.notify();
-                        }
-                    })),
-                )
+                header.child(self.copy_button(p, cx))
             });
         ui::header(p).child(title).child(actions)
+    }
+
+    fn copy_button(&self, p: Palette, cx: &mut Context<Self>) -> Stateful<Div> {
+        let id = self.id;
+        let revision = self.revision;
+        toolbar_button(
+            p,
+            "copy",
+            if self.copied { "\u{e73e}" } else { "\u{e8c8}" },
+            self.copy_label(),
+        )
+        .when(self.copied, |button| button.text_color(p.accent))
+        .on_click(cx.listener(move |this, _, _, cx| {
+            if this.id != id || this.revision != revision {
+                return;
+            }
+            if this.copy_to(|value| {
+                cx.write_to_clipboard(ClipboardItem::new_string(value.to_owned()));
+            }) {
+                // 替换任务或复用窗口会取消旧计时，连续复制从最后一次重新计算。
+                let delay = cx
+                    .background_executor()
+                    .timer(std::time::Duration::from_millis(1500));
+                this.copy_feedback = Some(cx.spawn(async move |this, cx| {
+                    delay.await;
+                    let _ = this.update(cx, |popup, cx| {
+                        popup.copied = false;
+                        cx.notify();
+                    });
+                }));
+                cx.notify();
+            }
+        }))
     }
 }
 
@@ -582,10 +600,14 @@ impl Render for Popup {
             .flex_col()
             .w_full()
             .flex_none()
+            .when_some(self.saved.as_ref(), |content, saved| {
+                content.child(self.entry_heading(p, &saved.original, cx))
+            })
             .when_some(self.entry.as_deref(), |content, entry| {
-                content.child(self.entry_heading(p, entry, cx))
+                content.child(self.entry_heading(p, &entry.original, cx))
             })
             .child(definitions);
+        let embedded = self.saved.is_some();
         let body = div()
             .id("body")
             .flex_1()
@@ -593,8 +615,8 @@ impl Render for Popup {
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
             .mx_4()
-            .when(self.entry.is_some(), |body| body.my_3())
-            .when(self.entry.is_none(), |body| body.my_4())
+            .when(embedded || self.entry.is_some(), |body| body.my_3())
+            .when(!embedded && self.entry.is_none(), |body| body.my_4())
             .child(content);
         let scroll = self.scroll.clone();
         let measurements = self.measurements.clone();
@@ -604,13 +626,16 @@ impl Render for Popup {
             .flex()
             .flex_col()
             .bg(p.surface)
-            .rounded(px(POPUP_RADIUS as f32))
-            .shadow(vec![
-                BoxShadow::new(px(0.), px(1.), black().opacity(0.08)).blur_radius(px(1.5)),
-                BoxShadow::new(px(0.), px(2.), black().opacity(0.13)).blur_radius(px(4.)),
-            ])
-            .border_1()
-            .border_color(p.border)
+            .when(!embedded, |panel| {
+                panel
+                    .rounded(px(POPUP_RADIUS as f32))
+                    .shadow(vec![
+                        BoxShadow::new(px(0.), px(1.), black().opacity(0.08)).blur_radius(px(1.5)),
+                        BoxShadow::new(px(0.), px(2.), black().opacity(0.13)).blur_radius(px(4.)),
+                    ])
+                    .border_1()
+                    .border_color(p.border)
+            })
             .text_color(p.text)
             .font_family(font)
             .text_base()
@@ -618,10 +643,13 @@ impl Render for Popup {
             .child(self.header(p, cx))
             .children(self.favorite.feedback(p))
             .child(body)
-            .when(!self.is_word() && self.speech.is_some(), |popup| {
-                let footer = ui::footer(p).rounded_b(px((POPUP_RADIUS - 1) as f32));
-                popup.child(self.speech_bar(footer, p, cx))
-            })
+            .when(
+                !embedded && !self.is_word() && self.speech.is_some(),
+                |popup| {
+                    let footer = ui::footer(p).rounded_b(px((POPUP_RADIUS - 1) as f32));
+                    popup.child(self.speech_bar(footer, p, cx))
+                },
+            )
             // 只允许从正文起选。拖入弹窗留白时仍按正文布局取相应行的边界。
             .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
                 if event.pressed_button != Some(MouseButton::Left) {
@@ -666,7 +694,11 @@ impl Render for Popup {
                     let _ = tx.force_send(size);
                 }
             });
-        div().size_full().p(px(POPUP_PADDING as f32)).child(panel)
+        if embedded {
+            panel
+        } else {
+            div().size_full().p(px(POPUP_PADDING as f32)).child(panel)
+        }
     }
 }
 
@@ -707,29 +739,38 @@ fn word_details(entry: &DictionaryEntry, grouped: bool) -> Vec<WordDetail<'_>> {
 }
 
 impl Popup {
-    fn entry_heading(&self, p: Palette, entry: &DictionaryEntry, cx: &mut Context<Self>) -> Div {
+    fn entry_heading(&self, p: Palette, original: &str, cx: &mut Context<Self>) -> Div {
         let word = self.is_word();
         let heading = div()
             .flex()
             .flex_col()
             .w_full()
             .mb_2()
-            .child(ui::entry_title(p, word, &entry.original));
+            .child(ui::entry_title(p, word, original));
         if !word {
-            return heading;
+            // 嵌入详情已有生词本底栏，短语朗读紧跟词头，避免两个工具栏叠放。
+            return heading.when(self.saved.is_some(), |heading| {
+                heading.child(self.speech_bar(div().mt_1(), p, cx))
+            });
         }
+        let labels = if let Some(entry) = self.entry.as_deref() {
+            word_details(entry, self.speech.is_some())
+        } else {
+            self.saved
+                .as_ref()
+                .map(saved::Heading::labels)
+                .unwrap_or_default()
+        };
         let details = div()
             .mt_1()
             .line_height(rems(1.25))
             .text_color(p.muted)
-            .children(word_details(entry, self.speech.is_some()).into_iter().map(
-                |item| match item {
-                    WordDetail::Text(text) => div().child(text).into_any_element(),
-                    WordDetail::Sound(prefix, sound) => {
-                        speech::phonetic_label(p, prefix, sound, self.revision).into_any_element()
-                    }
-                },
-            ));
+            .children(labels.into_iter().map(|item| match item {
+                WordDetail::Text(text) => div().child(text).into_any_element(),
+                WordDetail::Sound(prefix, sound) => {
+                    speech::phonetic_label(p, prefix, sound, self.revision).into_any_element()
+                }
+            }));
         heading.child(self.speech_bar(details, p, cx))
     }
 }

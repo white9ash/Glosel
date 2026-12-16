@@ -2,7 +2,10 @@
 use super::dictionary_update::Managed;
 use crate::startup::{LaunchPlan, Service, routing::Candidate};
 use anyhow::{Result, bail};
-use glosel_core::{Event, Failure, RequestId, Update};
+use glosel_core::{
+    Event, Failure, RequestId, Update,
+    dictionary::{DictionaryEntry, EntryKind},
+};
 use glosel_engine::{Dictionary, Mock, ipa::IpaDictionary};
 use glosel_platform::{SelectionError, copy::CopyError};
 use std::{
@@ -145,7 +148,7 @@ fn with_ipa(
     move |text, only_local| {
         let mut result = resolve(text, only_local);
         if let Lookup::Local(entry) = &mut result
-            && entry.kind() == glosel_core::dictionary::EntryKind::Word
+            && entry.kind() == EntryKind::Word
             && let Some(db) = ipa.as_ref()
             && db.supplement(entry).is_err()
         {
@@ -211,8 +214,33 @@ pub(super) fn resolver_with_updates(
     open: impl FnOnce() -> LocalDb,
     installed: impl Fn() -> Result<Option<Managed>>,
 ) -> impl Fn(String, bool) -> Lookup {
+    let enabled = plan.service.is_some();
+    let resolve = local_resolver(enabled && plan.configured(), open, installed);
+    move |text, only_local| {
+        if !enabled || text.trim().is_empty() {
+            return Lookup::Text(text);
+        }
+        resolve(text, only_local)
+    }
+}
+
+// 生词本没有翻译服务或后台预开需求。连接在首个单词到达时打开，后续复用并检查托管版本。
+pub(super) fn saved_words() -> impl Fn(String) -> Option<Box<DictionaryEntry>> {
+    let local = local_resolver(false, local_dictionary, super::dictionary_update::installed);
+    let resolve = with_ipa(local, local_ipa);
+    move |original| match resolve(original, true) {
+        Lookup::Local(entry) if entry.kind() == EntryKind::Word => Some(entry),
+        _ => None,
+    }
+}
+
+fn local_resolver(
+    preload: bool,
+    open: impl FnOnce() -> LocalDb,
+    installed: impl Fn() -> Result<Option<Managed>>,
+) -> impl Fn(String, bool) -> Lookup {
     let seen_manifest = std::cell::Cell::new(false);
-    let pending = if plan.configured() && plan.service.is_some() {
+    let pending = if preload {
         match installed() {
             Ok(None) => None,
             result => {
@@ -231,9 +259,6 @@ pub(super) fn resolver_with_updates(
         db
     });
     move |text, only_local| {
-        if plan.service.is_none() || text.trim().is_empty() {
-            return Lookup::Text(text);
-        }
         // 抢在预开完成前的首查只等待同一次打开。等待后再读清单，避免采用旧版本。
         let managed = LazyCell::force(&managed);
         match installed() {

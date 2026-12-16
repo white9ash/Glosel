@@ -1,6 +1,9 @@
 //! 可独立打开的生词本。检索和删除都经同一个 SQLite 工作线程执行。
 use super::field::{Field, Submitted};
-use crate::ui::{self, button};
+use crate::{
+    popup::Popup,
+    ui::{self, button},
+};
 
 #[cfg(test)]
 mod tests {
@@ -61,25 +64,27 @@ mod tests {
 
 use anyhow::Result;
 use glosel_core::{
+    RequestId, Session,
     dictionary::EntryKind,
-    vocabulary::{Item, Order, PAGE_SIZE, Page, Source, Vocabulary, VocabularyError},
+    vocabulary::{Item, Order, PAGE_SIZE, Page, Vocabulary, VocabularyError},
 };
 use gpui::{prelude::*, *};
 
 use std::sync::Arc;
 
 pub(super) fn run() -> Result<()> {
-    let appearance = crate::settings::Settings::standard()?
+    let (appearance, speech) = crate::settings::Settings::standard()?
         .load()
         .ok()
         .flatten()
-        .map(|config| config.appearance().clone())
+        .map(|config| (config.appearance().clone(), config.speech()))
         .unwrap_or_default();
     let book = open_book()?;
     gpui_platform::application()
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(move |cx| {
             crate::theme::install(cx, &appearance);
+            cx.set_global(crate::speech_worker::Settings(speech));
             let opening = open_window(book, cx);
             cx.spawn(async move |cx| {
                 if opening.await.is_err() {
@@ -225,7 +230,9 @@ pub(super) struct Notebook {
     exchanging: bool,
     notice: Option<String>,
     list: ScrollHandle,
-    detail: ScrollHandle,
+    detail: Entity<Popup>,
+    session: Session,
+    words: async_channel::Sender<(RequestId, String)>,
 }
 
 impl Notebook {
@@ -233,6 +240,8 @@ impl Notebook {
         let search = Field::search(cx);
         cx.subscribe(&search, |this, _, _: &Submitted, cx| this.submit(cx))
             .detach();
+        let detail = cx.new(|_| Popup::default());
+        let words = Self::word_worker(detail.downgrade(), cx);
         let mut this = Self {
             book: Arc::new(book),
             search,
@@ -241,10 +250,67 @@ impl Notebook {
             exchanging: false,
             notice: None,
             list: ScrollHandle::new(),
-            detail: ScrollHandle::new(),
+            detail,
+            words,
+            session: Session::default(),
         };
         this.load(0, cx);
         this
+    }
+
+    // 队列只保留最新的待查单词。读库失败时仍展示收藏，并保留系统发音和复制。
+    fn word_worker(
+        detail: WeakEntity<Popup>,
+        cx: &mut Context<Self>,
+    ) -> async_channel::Sender<(RequestId, String)> {
+        let (tx, rx) = async_channel::bounded::<(RequestId, String)>(1);
+        let (reply, results) = async_channel::bounded(1);
+        let worker = std::thread::Builder::new()
+            .name("notebook-dictionary".into())
+            .spawn(move || {
+                let resolve = super::query::saved_words();
+                while let Ok((id, original)) = rx.recv_blocking() {
+                    if let Some(entry) = resolve(original)
+                        && reply.force_send((id, entry)).is_err()
+                    {
+                        break;
+                    }
+                }
+            });
+        if worker.is_err() {
+            tracing::warn!("无法启动生词本音标查询线程");
+        }
+        cx.spawn(async move |_, cx| {
+            while let Ok((id, entry)) = results.recv().await {
+                if detail
+                    .update(cx, |view, cx| {
+                        if view.supplement_saved(id, *entry) {
+                            cx.notify();
+                        }
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        })
+        .detach();
+        tx
+    }
+
+    fn show_detail(&mut self, cx: &mut Context<Self>) {
+        let Some(item) = self.results.current() else {
+            return;
+        };
+        let id = self.session.begin();
+        self.detail.update(cx, |view, cx| {
+            view.show_saved(id, item);
+            cx.notify();
+        });
+        let record = &item.saved.record;
+        if record.kind == EntryKind::Word {
+            let _ = self.words.force_send((id, record.original.clone()));
+        }
     }
 
     pub(super) fn busy(&self) -> bool {
@@ -306,6 +372,10 @@ impl Notebook {
             return;
         }
         let generation = self.results.begin();
+        self.session.close();
+        self.detail.update(cx, |view, _| {
+            view.reset(None, crate::popup::Source::Dictionary)
+        });
         let query = self.results.query.clone();
         let order = self.results.order;
         let book = self.book.clone();
@@ -314,7 +384,7 @@ impl Notebook {
             let _ = this.update(cx, |this, cx| {
                 if this.results.finish(generation, page) {
                     this.list = ScrollHandle::new();
-                    this.detail = ScrollHandle::new();
+                    this.show_detail(cx);
                     cx.notify();
                 }
             });
@@ -365,7 +435,7 @@ impl Notebook {
 
     fn panel(&self, p: crate::theme::Palette, cx: &mut Context<Self>) -> Div {
         let body = div().flex().flex_1().min_h_0();
-        let Some(item) = self.results.current() else {
+        if self.results.current().is_none() {
             return body
                 .p_4()
                 .flex_col()
@@ -451,50 +521,12 @@ impl Notebook {
                         if !this.busy() && this.results.generation == generation {
                             this.results.selected = Some(id);
                             this.results.confirm = None;
-                            this.detail = ScrollHandle::new();
+                            this.show_detail(cx);
                             cx.notify();
                         }
                     }))
             }));
-        let record = &item.saved.record;
-        let kind = match record.kind {
-            EntryKind::Word => "单词",
-            EntryKind::Phrase => "短语",
-        };
-        let source = match record.source {
-            Source::Ecdict => "ECDICT",
-            Source::User => "用户导入",
-        };
-        let details = div().flex().flex_col().flex_1().min_w_0().child(
-            div()
-                .id("detail")
-                .flex_1()
-                .min_h_0()
-                .px_4()
-                .py_3()
-                .overflow_y_scroll()
-                .track_scroll(&self.detail)
-                .child(ui::entry_title(
-                    p,
-                    record.kind == EntryKind::Word,
-                    &record.original,
-                ))
-                .child(
-                    div()
-                        .mt_1()
-                        .text_xs()
-                        .line_height(rems(1.25))
-                        .text_color(p.muted)
-                        .child(format!("{kind}  ·  {source}  ·  {} UTC", item.utc)),
-                )
-                .child(
-                    div()
-                        .mt_3()
-                        .text_base()
-                        .line_height(rems(1.5625))
-                        .child(record.definition.clone()),
-                ),
-        );
+        let details = div().flex_1().min_w_0().child(self.detail.clone());
         body.child(list).child(details)
     }
 

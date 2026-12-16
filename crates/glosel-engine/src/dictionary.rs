@@ -1,7 +1,7 @@
 //! 只读查询可选的 P0-3 精简库。常驻模式在取词工作线程上执行。
 pub(crate) mod import;
 use glosel_core::{
-    dictionary::{DictionaryEntry, DictionarySource, Phonetics, Sense},
+    dictionary::{DictionaryEntry, DictionarySource, Phonetics, Sense, leading_tag},
     text::{PreparedText, TextClass},
 };
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Row};
@@ -84,29 +84,9 @@ fn read_entry(
         .map(str::trim)
         .filter(|line| !line.is_empty())
         .map(|line| {
-            // 只提取有明确分隔的词性。保留领域标签和义项内部的逗号。
-            let (pos, meaning) = line
-                .split_once(char::is_whitespace)
-                .filter(|(prefix, _)| {
-                    matches!(
-                        *prefix,
-                        "n." | "v."
-                            | "vt."
-                            | "vi."
-                            | "a."
-                            | "adj."
-                            | "adv."
-                            | "prep."
-                            | "pron."
-                            | "conj."
-                            | "int."
-                            | "num."
-                            | "art."
-                    )
-                })
-                .map_or((None, line), |(pos, text)| {
-                    (Some(pos.to_owned()), text.trim())
-                });
+            let (pos, meaning) = leading_tag(line).map_or((None, line), |pos| {
+                (Some(pos.to_owned()), line[pos.len()..].trim())
+            });
             Sense {
                 part_of_speech: pos,
                 meaning: meaning.to_owned(),

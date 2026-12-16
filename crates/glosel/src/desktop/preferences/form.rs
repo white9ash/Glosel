@@ -325,7 +325,7 @@ impl Preferences {
                 ui::switch(p, "fallback", "允许顺序调用和回退", d.fallback)
                     .on_click(cx.listener(|this, _, _, cx| this.edit(cx, |this, _| this.draft.fallback = !this.draft.fallback)))))
             .child(subtitle(p, "发音与朗读"))
-            .child(setting(p, "词典录音", "联网模式下，点击弹窗的单词口音才向 dictionaryapi.dev 查询并从 Wikimedia Commons 获取录音。受限选区仅用本机。",
+            .child(setting(p, "词典录音", "联网模式下，点击弹窗的单词口音才向 dictionaryapi.dev 查询并从 Wikimedia Commons 获取录音。受限选区和生词本仅用本机。",
                 ui::switch(p, "free-dictionary", "词典录音", d.speech.free_dictionary)
                     .on_click(cx.listener(|this, _, _, cx| this.edit(cx, |this, _| this.draft.speech.free_dictionary = !this.draft.speech.free_dictionary)))))
             .child(setting(p, "Piper 本地朗读", "仅朗读英语原文，需设置 GLOSEL_PIPER_DIR。录音或模型不可用时回退到 Windows 语音。",

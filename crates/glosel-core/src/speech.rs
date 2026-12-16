@@ -89,6 +89,18 @@ impl Offer {
         Some(offer)
     }
 
+    /// 收藏快照不保留取词授权。只朗读原文，不向在线录音服务发送收藏。
+    pub fn saved(id: RequestId, record: &crate::vocabulary::Record) -> Option<Self> {
+        let mut offer = Self::translation(
+            id,
+            &record.original,
+            Language("en".into()),
+            Access::LocalOnly,
+        )?;
+        offer.word = record.kind == EntryKind::Word;
+        Some(offer)
+    }
+
     /// 从成功翻译的隐藏原文构造，不能用译文代替空原文。
     pub fn translation(
         id: RequestId,

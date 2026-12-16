@@ -31,6 +31,27 @@ pub struct Phonetics {
     pub american: Option<String>,
 }
 
+/// 仅识别行首独立的词性缩写，保留正文中的句点与领域标签。
+pub fn leading_tag(line: &str) -> Option<&str> {
+    let (prefix, _) = line.split_once(char::is_whitespace)?;
+    matches!(
+        prefix,
+        "n." | "v."
+            | "vt."
+            | "vi."
+            | "a."
+            | "adj."
+            | "adv."
+            | "prep."
+            | "pron."
+            | "conj."
+            | "int."
+            | "num."
+            | "art."
+    )
+    .then_some(prefix)
+}
+
 /// 一条义项。保留义项内的标点和领域标签。
 #[derive(PartialEq, Eq)]
 pub struct Sense {

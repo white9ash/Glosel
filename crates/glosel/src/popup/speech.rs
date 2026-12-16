@@ -316,8 +316,13 @@ impl Popup {
             )
             .text_color(p.accent)
             .max_w_full();
-            if let Some(entry) = self.entry.as_ref().filter(|_| self.is_word()) {
-                let (accent, ipa) = accent_label(action, &entry.phonetics);
+            let sounds = self
+                .entry
+                .as_ref()
+                .map(|e| &e.phonetics)
+                .or_else(|| self.saved.as_ref().map(|s| &s.sounds));
+            if let Some(sounds) = sounds.filter(|_| self.is_word()) {
+                let (accent, ipa) = accent_label(action, sounds);
                 button = button
                     .bg(p.tint)
                     .rounded(px(6.))
