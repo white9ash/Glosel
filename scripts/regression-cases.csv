@@ -117,6 +117,7 @@ A07 C05,多格式恢复,restores_every_format_before_returning_text_or_error
 C02,编辑器空选区,desktop::work::permissions::c02_unreadable_editor_selection_never_submits_or_reuses_previous_text
 C02,按进程启动 VS Code 读屏优化,vscode::tests::c02_vscode_uses_installed_executable_and_process_only_accessibility
 C02,PDF 全部矩形,selection::tests::c02_pdf_checks_all_rows_in_either_direction
+C02,PDF 单行错位与无效词边界,selection::tests::c02_pdf_rejects_shifted_single_rows_and_invalid_word_bounds
 C03,预览取消不启动读取,selection::tests::c03_cancelled_preview_never_starts_com_even_when_measured
 C03,预建隐藏图标不能显示或恢复过期选区,desktop::work::tests::c03_preparing_hidden_icon_cannot_display_or_revive_a_preview
 C03,Word 选区变化只收起对应弹窗,desktop::listener::tests::c03_word_selection_change_dismisses_only_the_watched_popup_once

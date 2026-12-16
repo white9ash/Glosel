@@ -280,7 +280,7 @@ VS Code 里文字已高亮却读不到时，先保存文件，退出所有 VS Co
 
 [读屏优化](https://code.visualstudio.com/docs/configure/accessibility/accessibility)可能影响代码折叠和缩略图等功能。如需每次启动都启用，或使用其他安装路径，可自行把 `editor.accessibilitySupport` 设为 `on`，之后可恢复原值。[本机实测](../developer/verification.md#c02默认编辑器与-pdf)无需解除受限模式或启用模拟复制。
 
-Edge 内置 PDF 的末词或跨行选区可能与屏幕高亮不一致。遇到「无法确认 PDF 选区」时，先试单行重新选择，或用 Chrome 打开同一文件。此时 Glosel 不提交查询。
+Edge 内置 PDF 的选区有时会漏掉首字、读入末尾未选中的字，或整词高亮却没有可读范围。默认模式下，首尾与词边界不符、末词无范围或跨行无法核对时，Glosel 不提交查询。正确的半词也可能被拒绝。可以双击完整单词，仍读不到时用 Chrome 打开同一文件。
 
 ## 开发者实验
 

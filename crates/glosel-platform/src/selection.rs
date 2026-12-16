@@ -40,7 +40,7 @@ pub enum SelectionError {
     )]
     EditorUnavailable,
     /// 阅读器没有提供范围或跨行边界不可靠。
-    #[error("无法确认 PDF 选区，请重新选取或换用 Chrome")]
+    #[error("无法确认 PDF 选区，未提交。请双击完整单词，或用 Chrome 打开 PDF 后重试。")]
     PdfUnavailable,
     /// COM 初始化或读取失败。
     #[error("无法读取 UIA 选区")]
@@ -250,7 +250,8 @@ fn same_ranges(
 
 fn unreliable_pdf_range(count: i32, text: &str) -> bool {
     count == 0
-        || (!text.trim().is_empty() && text.trim_end_matches(['\r', '\n']).contains(['\r', '\n']))
+        || (!text.trim().is_empty()
+            && (count != 1 || text.trim_end_matches(['\r', '\n']).contains(['\r', '\n'])))
 }
 
 // 同一行可分成多个字形矩形。只有所有矩形共享垂直区间，才能确认它们在同一行。
@@ -315,14 +316,14 @@ fn range_bounds(range: &IUIAutomationTextRange) -> Option<[f64; 8]> {
     }
 }
 
-fn spans_rows(ranges: &IUIAutomationTextRangeArray) -> Result<bool, SelectionError> {
+fn spans_rows(range: &IUIAutomationTextRange) -> Result<bool, SelectionError> {
     use windows_sys::Win32::System::Ole::{
         SafeArrayDestroy, SafeArrayGetElement, SafeArrayGetLBound,
     };
     // SAFETY: 调用者已确认有且仅有一个选区。系统返回一维矩形数组，四个 double 为一组。
     // 检查维数、元素宽度和数量后按下界读取每组的顶边和高度。离开前释放数组。
     unsafe {
-        let array = ranges.GetElement(0)?.GetBoundingRectangles()?;
+        let array = range.GetBoundingRectangles()?;
         if array.is_null() {
             return Err(SelectionError::Unsupported);
         }
@@ -349,6 +350,60 @@ fn spans_rows(ranges: &IUIAutomationTextRangeArray) -> Result<bool, SelectionErr
         });
         SafeArrayDestroy(array.cast());
         result.flatten().ok_or(SelectionError::Unsupported)
+    }
+}
+
+// Edge 的同一行也可能整体偏移一个字符，字数及行数均不变。只核对词的可见边界，
+// 不用扩展后的范围读取正文。合法的半词也可能被拒绝，此时保留显式授权的复制路径。
+fn pdf_word_edges_match(
+    selected: [f64; 8],
+    first: [f64; 8],
+    last: [f64; 8],
+) -> Result<bool, SelectionError> {
+    let valid = |rect: &[f64]| {
+        rect.iter().all(|n| n.is_finite())
+            && rect[2] > 0.
+            && rect[3] > 0.
+            && (rect[0] + rect[2]).is_finite()
+            && (rect[1] + rect[3]).is_finite()
+    };
+    if ![&selected[..4], &selected[4..], &first[..4], &last[4..]]
+        .into_iter()
+        .all(valid)
+    {
+        return Err(SelectionError::Unsupported);
+    }
+    Ok(selected[0] == first[0]
+        && selected[1] == first[1]
+        && selected[3] == first[3]
+        && selected[4] + selected[6] == last[4] + last[6]
+        && selected[5] == last[5]
+        && selected[7] == last[7])
+}
+
+fn pdf_partial_word(range: &IUIAutomationTextRange) -> Result<bool, SelectionError> {
+    use windows::Win32::UI::Accessibility::{
+        TextPatternRangeEndpoint_End as END, TextPatternRangeEndpoint_Start as START,
+        TextUnit_Character, TextUnit_Word,
+    };
+    // SAFETY: 原范围由当前 MTA 持有，仅移动克隆上的端点。末端不包含在选区中，
+    // 因此从末端回退一个 UIA 字符后再定位尾词。任何接口失败都不能视为复制许可。
+    unsafe {
+        let first = range.Clone()?;
+        first.ExpandToEnclosingUnit(TextUnit_Word)?;
+        let last = range.Clone()?;
+        last.MoveEndpointByRange(START, range, END)?;
+        if last.MoveEndpointByUnit(START, TextUnit_Character, -1)? != -1
+            || last.CompareEndpoints(START, range, START)? < 0
+        {
+            return Err(SelectionError::Unsupported);
+        }
+        last.ExpandToEnclosingUnit(TextUnit_Word)?;
+        Ok(!pdf_word_edges_match(
+            range_bounds(range).ok_or(SelectionError::Unsupported)?,
+            range_bounds(&first).ok_or(SelectionError::Unsupported)?,
+            range_bounds(&last).ok_or(SelectionError::Unsupported)?,
+        )?)
     }
 }
 
@@ -629,6 +684,24 @@ impl Foreground {
                     parts.push(part);
                 }
             }
+            let text = parts.join("\n");
+            check()?;
+            // 只对已识别的 Edge PDF 做额外检查。普通插入点和纯空白不走复制。
+            let ambiguous = if source == SelectionSource::ParentDocument
+                && (count == 0 || !text.trim().is_empty())
+                && edge_pdf(uia, focused)?
+            {
+                check()?;
+                if unreliable_pdf_range(count, &text) {
+                    true
+                } else {
+                    let range = ranges.GetElement(0)?;
+                    profile.time(Stage::Bounds, || spans_rows(&range))?
+                        || profile.time(Stage::Bounds, || pdf_partial_word(&range))?
+                }
+            } else {
+                false
+            };
             // 读取可能阻塞。复核范围前先丢弃已取消或已换窗的请求。
             check()?;
             if !profile
@@ -643,17 +716,7 @@ impl Foreground {
             if !profile.time(Stage::Recheck, || same_ranges(&ranges, &pattern))? {
                 return Err(SelectionError::Changed);
             }
-            let text = parts.join("\n");
-            // Edge PDF 可能高亮末词却返回零个范围，也可能在跨行时多报末字符。
-            // 无法从 UIA 区分这两类边界是否可靠，不猜测正文，只有专用策略可回退。
-            // 多栏和无空格语言跨行时可能根本没有分隔符，不能只检查包含空格的文本。
-            let check_rows = count == 1 && !text.trim().is_empty();
-            let uncertain = unreliable_pdf_range(count, &text);
-            if source == SelectionSource::ParentDocument
-                && (uncertain || check_rows)
-                && edge_pdf(uia, focused)?
-                && (uncertain || spans_rows(&ranges)?)
-            {
+            if ambiguous {
                 *pdf_ranges = Some((pattern, ranges, count));
                 return Err(SelectionError::PdfUnavailable);
             }
@@ -823,10 +886,38 @@ mod tests {
     }
 
     #[test]
+    fn c02_pdf_rejects_shifted_single_rows_and_invalid_word_bounds() {
+        let rect = |x, width| [x, 363., width, 41., x, 363., width, 41.];
+        let whole = rect(305., 229.);
+        assert!(pdf_word_edges_match(whole, whole, whole).unwrap());
+        for partial in [rect(325., 209.), rect(305., 209.), rect(315., 209.)] {
+            assert!(!pdf_word_edges_match(partial, whole, whole).unwrap());
+        }
+        let first = rect(-120., 40.);
+        let last = rect(-50., 30.);
+        let mut phrase = first;
+        phrase[4..].copy_from_slice(&last[4..]);
+        assert!(pdf_word_edges_match(phrase, first, last).unwrap());
+        phrase[5] += 1.;
+        assert!(!pdf_word_edges_match(phrase, first, last).unwrap());
+        for bad in [rect(1., 0.), rect(f64::NAN, 5.), rect(f64::MAX, f64::MAX)] {
+            let error = pdf_word_edges_match(bad, whole, whole).unwrap_err();
+            assert!(
+                !CopyMode::EdgePdf {
+                    check_sample: false
+                }
+                .can_retry(&error)
+            );
+        }
+    }
+
+    #[test]
     fn edge_pdf_ambiguous_ranges_exclude_carets_and_blank_selections() {
         assert!(unreliable_pdf_range(0, ""));
         assert!(unreliable_pdf_range(1, "甲\r\n乙"));
         assert!(unreliable_pdf_range(2, "a\nb"));
+        assert!(unreliable_pdf_range(2, "a"));
+        assert!(!unreliable_pdf_range(2, "\n "));
         for value in ["", " ", "\r\n \n", "word", "word\r\n"] {
             assert!(!unreliable_pdf_range(1, value));
         }
