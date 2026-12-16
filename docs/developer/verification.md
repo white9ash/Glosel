@@ -206,6 +206,28 @@ cargo test --locked --offline -p glosel --bin glosel desktop::popup_check::drag_
 cargo test --locked --offline -p glosel --bin glosel desktop::popup_check::copy_loopback_result_on_desktop -- --ignored --exact --nocapture
 ```
 
+## C08　托盘菜单与退出
+
+2026-12-16，Windows 11 单屏 125%，Release `2273204`（SHA-256 前缀 `D8EC7245B96C`）。在独立目录放置空的 `glosel.portable` 和离线配置，关闭划词图标、模拟复制和在线服务，生词本快捷键未绑定。`--check-config` 通过，开启 `GLOSEL_PERF=1` 后无参启动。用户操作系统托盘，Computer Use 核对应用窗口，另查测试配置、日志及进程结果。
+
+| 操作 | 结果 |
+| --- | --- |
+| 再次无参启动同一程序 | 第二进程提示先从托盘退出并以 1 结束，原进程仍响应 |
+| 两次左击，再从右键菜单选「生词本」 | 日志出现三次 `notebook`。用户确认仅一个生词本窗口，复查窗口编号相同 |
+| 右键选「设置」「关于 Glosel」 | 用户确认菜单六项，三个窗口各一个。Computer Use 观察一致，未检查更新 |
+| 右键切换「启用划词图标」两次 | 独立配置中 `icon.enabled` 依次为 false、true、false。模拟复制仍关闭，服务仍为离线 |
+| 右键选「启动 VS Code（读屏优化）」 | 用户确认启动，编辑器窗口数从 0 变为 1。仅核实启动，选区兼容性见上方 C02 |
+| 保持三个 Glosel 窗口打开，右键选「退出」 | 用户确认图标和三个窗口消失，复查无 Glosel 窗口。退出码 0，标准错误为空，退出标记后无窗口错误 |
+
+退出后依次运行以下专项，均通过。第一项确认 Alt + Q、Ctrl + Shift + 8 当前可用。第二项另行创建和释放三次托盘，每轮验证两组热键占用与释放。主实例只绑定 Alt + Q。
+
+```powershell
+cargo test --locked --offline -p glosel-platform --lib desktop::tests::hotkeys_released_on_desktop -- --ignored --exact --nocapture
+cargo test --locked --offline -p glosel-platform --lib desktop::tests::c08_tray_drop_releases_both_hotkeys_before_restart -- --ignored --exact --nocapture
+```
+
+便携版不管理登录项。本轮未修改登录项或注销账户。仍需按[安装验收步骤](phase-3-distribution.md#p3-63-当前用户安装原型)在独立测试账户验证登录开关、重新登录和恢复原设置。
+
 ## C10　网页翻译
 
 2026-12-16，经授权用下文 C12 修复版 Release 执行一次 `./target/release/glosel.exe --check-google-web`。与[上次首条限流](../archive/phase-3/phase-3-services.md#p3-33-网页限流与翻译回环)分时复测。[固定样例入口](../../crates/glosel/src/desktop.rs)只依次发送[公开英日样例](../../fixtures/Glosel-P032.txt)，不读取选区或剪贴板。请求禁用重试和重定向，任一失败即停。
