@@ -10,6 +10,7 @@ fn listener(preview: bool) -> (Listener, async_channel::Receiver<Command>) {
     let (tx, rx) = async_channel::unbounded();
     (
         Listener {
+            popup: None,
             tx,
             preview,
             metrics: Metrics {
@@ -161,6 +162,51 @@ fn crossing_a_popup_boundary_never_reuses_a_press_or_reads_the_foreground() {
         mouse(&mut state, WM_LBUTTONUP, 101, 15, Some(7));
         assert!(rx.is_empty());
         assert!(state.gesture.press.is_none() && state.gesture.last.is_none());
+    }
+}
+
+#[test]
+fn c03_word_selection_change_dismisses_only_the_watched_popup_once() {
+    use glosel_core::{
+        Session,
+        interaction::{Action, Interaction},
+    };
+    for preview in [false, true] {
+        let (mut state, rx) = listener(preview);
+        let mut session = Session::default();
+        let mut ui = Interaction::default();
+        let now = Instant::now();
+        let Action::Query(id, ..) = ui.apply(&mut session, Input::Hotkey(TARGET, now)) else {
+            panic!()
+        };
+        let hook = std::ptr::dangling_mut();
+        state.popup = Some(WordSelection {
+            id,
+            focus: TARGET.focus,
+            hook,
+        });
+        state.cancel(Input::Key);
+        state.selection_changed(hook, TARGET.active);
+        state.selection_changed(null_mut(), TARGET.focus);
+        assert!(rx.is_empty());
+
+        state.selection_changed(hook, TARGET.focus);
+        state.selection_changed(hook, TARGET.focus);
+        let Command::Input(dismiss) = rx.try_recv().unwrap() else {
+            panic!()
+        };
+        assert!(rx.is_empty());
+        assert!(dismiss == Input::Dismiss(id));
+        assert!(matches!(ui.apply(&mut session, dismiss), Action::Clear));
+        assert!(!session.accepts(id));
+        assert!(!ui.finish_read(id, now));
+
+        let Action::Query(next, ..) = ui.apply(&mut session, Input::Hotkey(TARGET, now)) else {
+            panic!()
+        };
+        assert!(matches!(ui.apply(&mut session, dismiss), Action::Ignore));
+        assert_eq!(ui.popup_id(), Some(next));
+        assert!(session.accepts(next));
     }
 }
 

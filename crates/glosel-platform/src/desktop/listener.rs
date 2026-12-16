@@ -1,5 +1,5 @@
 //! 与托盘共用消息线程。只向界面发送离散事件，不转发按键值或鼠标轨迹。
-use super::{Command, Foreground, icon::IconBounds};
+use super::{Command, Foreground, RequestId, icon::IconBounds};
 use async_channel::Sender;
 use glosel_core::interaction::{Anchor, Input};
 use std::{cell::RefCell, io, ptr::null_mut, time::Instant};
@@ -134,6 +134,7 @@ impl Gesture {
 }
 
 struct Listener {
+    popup: Option<WordSelection>,
     tx: Sender<Command>,
     preview: bool,
     metrics: Metrics,
@@ -145,6 +146,17 @@ struct Listener {
 const INPUT_LIMIT: usize = 64;
 
 impl Listener {
+    fn selection_changed(&mut self, hook: HWINEVENTHOOK, window: isize) {
+        if let Some(watch) = &self.popup
+            && watch.hook == hook
+            && watch.focus == window
+        {
+            let id = watch.id;
+            self.popup = None;
+            self.send(Input::Dismiss(id));
+        }
+    }
+
     fn send(&mut self, input: Input<Foreground>) {
         self.enqueue(Command::Input(input));
     }
@@ -315,14 +327,81 @@ unsafe extern "system" fn switched(
     with_listener(|listener| listener.foreground(hwnd as isize));
 }
 
+// 仅关注原文档的选区变化，不读取按键、选区内容或插入点坐标。
+struct WordSelection {
+    id: RequestId,
+    focus: isize,
+    hook: HWINEVENTHOOK,
+}
+
+unsafe extern "system" fn selection_changed(
+    hook: HWINEVENTHOOK,
+    _: u32,
+    hwnd: HWND,
+    _: i32,
+    _: i32,
+    _: u32,
+    _: u32,
+) {
+    with_listener(|listener| listener.selection_changed(hook, hwnd as isize));
+}
+
 #[derive(Default)]
 pub(super) struct Hooks {
+    selection: HWINEVENTHOOK,
     mouse: HHOOK,
     keyboard: HHOOK,
     foreground: HWINEVENTHOOK,
 }
 
 impl Hooks {
+    pub(super) fn watch_popup(&mut self, shown: Option<RequestId>) {
+        with_listener(|listener| listener.popup = None);
+        // SAFETY: 托盘线程独占钩子，先使旧回调失效再撤销。窗口仅作系统标识，
+        // 类名使用定长缓冲区，静态回调只在本线程接收指定进程、线程的选区事件。
+        unsafe {
+            if !self.selection.is_null() {
+                UnhookWinEvent(self.selection);
+                self.selection = null_mut();
+            }
+            let Some(id) = shown else { return };
+            let target = Foreground::capture();
+            if target.focus == 0 || target.process == 0 || target.process == std::process::id() {
+                return;
+            }
+            let mut process = 0;
+            let thread = GetWindowThreadProcessId(target.focus as HWND, &mut process);
+            if thread == 0 || process != target.process {
+                return;
+            }
+            let mut buf = [0u16; 16];
+            let n = GetClassNameW(target.focus as HWND, buf.as_mut_ptr(), buf.len() as i32);
+            if !buf[..n as usize].iter().copied().eq("_WwG".encode_utf16()) {
+                return;
+            }
+            self.selection = SetWinEventHook(
+                EVENT_OBJECT_TEXTSELECTIONCHANGED,
+                EVENT_OBJECT_TEXTSELECTIONCHANGED,
+                null_mut(),
+                Some(selection_changed),
+                target.process,
+                thread,
+                WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS,
+            );
+            if self.selection.is_null() {
+                tracing::warn!("无法监听 Word 选区变化，仍可用 Esc 收起弹窗");
+            } else {
+                with_listener(|listener| {
+                    listener.popup = Some(WordSelection {
+                        id,
+                        focus: target.focus,
+                        hook: self.selection,
+                    })
+                });
+            }
+        }
+    }
+
     pub(super) fn install(mode: Listening, tx: Sender<Command>) -> io::Result<Self> {
         let mut hooks = Self::default();
         if mode == Listening::Off {
@@ -331,6 +410,7 @@ impl Hooks {
         let preview = mode == Listening::Preview;
         ACTIVE.with(|slot| {
             slot.replace(Some(Listener {
+                popup: None,
                 tx,
                 preview,
                 metrics: Metrics::system(),
@@ -406,6 +486,7 @@ impl Hooks {
 
 impl Drop for Hooks {
     fn drop(&mut self) {
+        self.watch_popup(None);
         ACTIVE.with(|slot| slot.replace(None));
         // SAFETY: 仅撤销本线程成功注册的非空句柄，每个句柄只释放一次。
         unsafe {

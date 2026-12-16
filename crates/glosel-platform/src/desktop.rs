@@ -429,6 +429,9 @@ impl Tray {
                                     continue;
                                 };
                                 shown = next;
+                                if let Some(listener) = hooks.as_mut() {
+                                    listener.watch_popup(shown);
+                                }
                                 if shown.is_some() && !esc {
                                     esc = RegisterHotKey(
                                         hwnd,
