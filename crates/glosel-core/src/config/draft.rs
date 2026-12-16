@@ -5,6 +5,7 @@ use super::{
 };
 
 /// 单个应用的取词和外发授权。新增规则默认拒绝取词。
+#[derive(PartialEq, Eq)]
 pub struct Application<T> {
     /// 应用程序绝对路径。
     pub path: T,
@@ -17,6 +18,7 @@ pub struct Application<T> {
 }
 
 /// 单个兼容服务的非凭据字段。
+#[derive(PartialEq, Eq)]
 pub struct Engine<T> {
     /// 配置内的唯一名称。
     pub id: T,
@@ -43,6 +45,7 @@ impl Default for Engine<String> {
 }
 
 /// 可编辑值可用普通字符串或界面输入框表示。不持有密钥或客户端。
+#[derive(PartialEq, Eq)]
 pub struct Draft<T> {
     /// 单独配置的录音和本地合成来源。
     pub speech: super::Speech,

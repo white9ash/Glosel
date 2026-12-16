@@ -16,24 +16,166 @@ fn line(name: &'static str, input: &Entity<Field>) -> Div {
         .child(input.clone())
 }
 
+struct ServiceDrag(EntityId, usize);
+
+impl Render for ServiceDrag {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let (p, _) = crate::theme::resolve(window, cx);
+        div()
+            .bg(p.highlight)
+            .text_color(p.accent)
+            .rounded(px(4.))
+            .px_3()
+            .py_1()
+            .shadow_sm()
+            .child(format!("服务 {}", self.1 + 1))
+    }
+}
+
+fn reorder<T: PartialEq>(items: &mut Vec<T>, source: &T, target: usize) {
+    if target < items.len()
+        && let Some(from) = items.iter().position(|v| v == source)
+        && from != target
+    {
+        let item = items.remove(from);
+        items.insert(target, item);
+    }
+}
+
+fn font_at(fraction: f32) -> u8 {
+    12 + (fraction.clamp(0., 1.) * 8.).round() as u8
+}
+
 impl Preferences {
-    pub(super) fn appearance(&self, p: crate::theme::Palette, cx: &mut Context<Self>) -> Div {
+    pub(super) fn slide(&mut self, track: Bounds<Pixels>, x: Pixels, cx: &mut Context<Self>) {
+        let size = font_at((x - track.left()) / track.size.width);
+        if size != self.draft.appearance.font_size {
+            self.edit(cx, |this, cx| {
+                this.draft.appearance.font_size = size;
+                crate::theme::preview(cx, this.window, &this.draft.appearance);
+            });
+        }
+    }
+
+    fn slider(&self, p: crate::theme::Palette, cx: &Context<Self>) -> impl IntoElement {
+        let size = self.draft.appearance.font_size;
+        let fill = relative(f32::from(size - 12) / 8.);
+        let bounds = std::rc::Rc::new(std::cell::Cell::new(None));
+        let measured = bounds.clone();
+        div()
+            .on_children_prepainted(move |tracks, _, _| measured.set(tracks.first().copied()))
+            .id("font-size")
+            .aria_label(format!("基础字号 {size} px"))
+            .cursor(CursorStyle::ResizeLeftRight)
+            .w(px(156.))
+            .h(px(32.))
+            .flex()
+            .items_center()
+            .mx_2()
+            .child(
+                div()
+                    .relative()
+                    .w_full()
+                    .h(px(4.))
+                    .rounded_full()
+                    .bg(p.border)
+                    .child(div().w(fill).h_full().rounded_full().bg(p.accent))
+                    .child(
+                        div()
+                            .absolute()
+                            .left(fill)
+                            .ml(px(-8.))
+                            .top(px(-6.))
+                            .size(px(16.))
+                            .rounded_full()
+                            .bg(p.accent)
+                            .border_2()
+                            .border_color(p.surface)
+                            .shadow_sm(),
+                    ),
+            )
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                    if let Some(track) = bounds.get() {
+                        this.sliding = Some(track);
+                        this.slide(track, event.position.x, cx);
+                    }
+                }),
+            )
+    }
+
+    pub(super) fn appearance(
+        &self,
+        p: crate::theme::Palette,
+        system: WindowAppearance,
+        cx: &mut Context<Self>,
+    ) -> Div {
         use glosel_core::config::Theme;
         let a = &self.draft.appearance;
-        let themes = [Theme::System, Theme::Light, Theme::Dark]
-            .into_iter()
-            .enumerate()
-            .map(|(i, mode)| {
-                button(p, ("theme", i), super::theme_name(mode), a.theme == mode).on_click(
-                    cx.listener(move |this, _, _, cx| {
-                        this.edit(cx, |this, cx| {
-                            this.draft.appearance.theme = mode;
-                            crate::theme::preview(cx, this.window, &this.draft.appearance);
-                        })
-                    }),
-                )
-            });
-        let sizes = [("smaller", "减小", -1i8), ("larger", "增大", 1)]
+        let themes =
+            [Theme::System, Theme::Light, Theme::Dark]
+                .into_iter()
+                .enumerate()
+                .map(|(i, mode)| {
+                    let sample = crate::theme::Palette::new(mode, system);
+                    let selected = a.theme == mode;
+                    let label = super::theme_name(mode);
+                    ui::action(p, ("theme", i), label)
+                        .focusable()
+                        .tab_stop(true)
+                        .flex_col()
+                        .py_2()
+                        .aria_toggled(selected.into())
+                        .rounded(px(6.))
+                        .border_1()
+                        .border_color(if selected { p.accent } else { p.divider })
+                        .when(selected, |b| b.bg(p.tint).text_color(p.accent))
+                        .hover(move |b| b.border_color(p.accent))
+                        .focus_visible(move |b| b.bg(p.highlight))
+                        .child(
+                            div()
+                                .w(px(90.))
+                                .h(px(48.))
+                                .rounded(px(4.))
+                                .overflow_hidden()
+                                .border_1()
+                                .border_color(sample.border)
+                                .bg(sample.surface)
+                                .child(div().bg(sample.toolbar).p_1().child(
+                                    div().w(px(20.)).h(px(4.)).bg(sample.accent).rounded_full(),
+                                ))
+                                .child(
+                                    div()
+                                        .m_2()
+                                        .w(px(44.))
+                                        .h(px(4.))
+                                        .bg(sample.text)
+                                        .rounded_full(),
+                                )
+                                .child(
+                                    div()
+                                        .mx_2()
+                                        .w(px(66.))
+                                        .h(px(3.))
+                                        .bg(sample.muted)
+                                        .rounded_full(),
+                                ),
+                        )
+                        .child(
+                            row()
+                                .gap_1()
+                                .when(selected, |r| r.child(ui::symbol("\u{e73e}")))
+                                .child(label),
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.edit(cx, |this, cx| {
+                                this.draft.appearance.theme = mode;
+                                crate::theme::preview(cx, this.window, &this.draft.appearance);
+                            })
+                        }))
+                });
+        let mut sizes = [("smaller", "减小", -1i8), ("larger", "增大", 1)]
             .into_iter()
             .map(|(id, label, delta)| {
                 button(p, id, label, false).on_click(cx.listener(move |this, _, _, cx| {
@@ -62,7 +204,16 @@ impl Preferences {
                 p,
                 "基础字号",
                 "可在 12 至 20 px 之间调整。",
-                row().child(format!("{} px", a.font_size)).children(sizes),
+                row()
+                    .child(
+                        div()
+                            .w(px(54.))
+                            .text_color(p.accent)
+                            .child(format!("{} px", a.font_size)),
+                    )
+                    .children(sizes.by_ref().take(1))
+                    .child(self.slider(p, cx))
+                    .children(sizes),
             ))
             .child(subtitle(p, "词条预览"))
             .child(
@@ -82,7 +233,7 @@ impl Preferences {
             )
     }
 
-    fn edit(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut Self, &mut App)) {
+    fn edit(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut Self, &mut Context<Self>)) {
         if !self.busy && self.preview.is_none() {
             change(self, cx);
             self.message = None;
@@ -208,7 +359,7 @@ impl Preferences {
                         this.edit(cx, |this, cx| {
                             this.draft
                                 .excluded
-                                .push(Field::new(String::new(), "程序.exe", cx));
+                                .push(Self::input(String::new(), "程序.exe", cx));
                         })
                     },
                 )),
@@ -239,7 +390,7 @@ impl Preferences {
                     |this, _, _, cx| {
                         this.edit(cx, |this, cx| {
                             this.draft.apps.push(Application {
-                                path: Field::new(String::new(), r"C:\Example\App.exe", cx),
+                                path: Self::input(String::new(), r"C:\Example\App.exe", cx),
                                 deny: true,
                                 copy: Adapter::Off,
                                 upload: false,
@@ -253,7 +404,37 @@ impl Preferences {
     pub(super) fn translation(&self, p: crate::theme::Palette, cx: &mut Context<Self>) -> Div {
         let d = &self.draft;
         let order = d.order.iter().enumerate().map(|(i, id)| {
+            let source = id.entity_id();
             row()
+                .id(("service-row", i))
+                .rounded(px(4.))
+                .drag_over::<ServiceDrag>(move |style, _, _, _| style.bg(p.highlight))
+                .on_drop(cx.listener(move |this, drag: &ServiceDrag, _, cx| {
+                    this.edit(cx, |this, _| {
+                        if let Some(field) = this
+                            .draft
+                            .order
+                            .iter()
+                            .find(|v| v.entity_id() == drag.0)
+                            .cloned()
+                        {
+                            reorder(&mut this.draft.order, &field, i);
+                        }
+                    })
+                }))
+                .child(
+                    div()
+                        .id(("grab", i))
+                        .cursor(CursorStyle::OpenHand)
+                        .p_1()
+                        .rounded(px(4.))
+                        .aria_label("拖动调整顺序")
+                        .hover(move |s| s.bg(p.hover).text_color(p.accent))
+                        .child(ui::symbol("\u{e700}"))
+                        .on_drag(ServiceDrag(source, i), |d, _, _, cx| {
+                            cx.new(|_| ServiceDrag(d.0, d.1))
+                        }),
+                )
                 .child(format!("{}", i + 1))
                 .child(id.clone())
                 .when(i > 0, |bar| {
@@ -283,31 +464,56 @@ impl Preferences {
                 )
         });
         let engines = d.engines.iter().enumerate().map(|(i, ai)| {
+            let key = ai.id.entity_id();
+            let expanded = self.advanced.contains(&key);
             inset(p)
                 .child(line("服务 ID", &ai.id))
                 .child(line("API 根地址", &ai.base_url))
                 .child(line("模型名", &ai.model))
-                .child(line("系统提示词", &ai.prompt))
-                .child(setting(
-                    p,
-                    "流式输出",
-                    "",
-                    ui::switch(p, ("stream", i), "流式输出", ai.stream).on_click(cx.listener(
-                        move |this, _, _, cx| {
-                            this.edit(cx, |this, _| {
-                                if let Some(ai) = this.draft.engines.get_mut(i) {
-                                    ai.stream = !ai.stream;
-                                }
-                            })
-                        },
-                    )),
-                ))
+                .child(
+                    row().child(
+                        button(
+                            p,
+                            ("advanced", i),
+                            if expanded {
+                                "收起高级选项"
+                            } else {
+                                "高级选项"
+                            },
+                            false,
+                        )
+                        .aria_toggled(expanded.into())
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if !this.advanced.remove(&key) {
+                                this.advanced.insert(key);
+                            }
+                            cx.notify();
+                        })),
+                    ),
+                )
+                .when(expanded, |form| {
+                    form.child(line("系统提示词", &ai.prompt)).child(setting(
+                        p,
+                        "流式输出",
+                        "",
+                        ui::switch(p, ("stream", i), "流式输出", ai.stream).on_click(cx.listener(
+                            move |this, _, _, cx| {
+                                this.edit(cx, |this, _| {
+                                    if let Some(ai) = this.draft.engines.get_mut(i) {
+                                        ai.stream = !ai.stream;
+                                    }
+                                })
+                            },
+                        )),
+                    ))
+                })
                 .child(row().justify_end().child(
                     button(p, ("remove-ai", i), "删除定义", false).on_click(cx.listener(
                         move |this, _, _, cx| {
                             this.edit(cx, |this, _| {
                                 if i < this.draft.engines.len() {
                                     this.draft.engines.remove(i);
+                                    this.advanced.remove(&key);
                                 }
                             })
                         },
@@ -315,10 +521,10 @@ impl Preferences {
                 ))
         });
         section(p).child(title(p, "启用顺序"))
-            .child("每行一个服务 ID。移除全部即离线。内置服务为 google-web 和 google-cloud。也可填写下方定义的 AI 服务 ID。")
+            .child("拖动左侧手柄或点击「上移」排序。移除全部即离线。内置服务为 google-web 和 google-cloud。也可填写下方定义的 AI 服务 ID。")
             .children(order)
             .child(row().child(button(p,"add-service","添加服务 ID",false).on_click(cx.listener(|this,_,_,cx|this.edit(cx,|this,cx|{
-                this.draft.order.push(Field::new(String::new(),"服务 ID",cx));
+                this.draft.order.push(Self::input(String::new(),"服务 ID",cx));
             }))))
             )
             .child(setting(p, "允许顺序调用和回退", "开启后，原文可能交给多个服务。关闭时只运行首位的 Google 服务，AI 排在首位时仅查本地词典。",
@@ -336,9 +542,31 @@ impl Preferences {
             .children(engines)
             .child(row().child(button(p,"add-ai","添加 AI 定义",false).on_click(cx.listener(|this,_,_,cx|this.edit(cx,|this,cx|{
                 this.draft.engines.push(Engine {
-                    id:Field::new(String::new(),"英文小写 ID",cx),base_url:Field::new(String::new(),"https://example.com/v1",cx),
-                    model:Field::new(String::new(),"模型名",cx),prompt:Field::new(Engine::default().prompt,"系统提示词",cx),stream:false,
+                    id:Self::input(String::new(),"英文小写 ID",cx),base_url:Self::input(String::new(),"https://example.com/v1",cx),
+                    model:Self::input(String::new(),"模型名",cx),prompt:Self::input(Engine::default().prompt,"系统提示词",cx),stream:false,
                 });
             })))))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{font_at, reorder};
+    #[test]
+    fn slider_snaps_to_whole_pixels_and_clamps() {
+        assert_eq!(
+            [-1., 0., 0.49, 0.57, 1., 2.].map(font_at),
+            [12, 12, 16, 17, 20, 20]
+        );
+    }
+    #[test]
+    fn moving_service_preserves_intermediate_order() {
+        let mut list = vec![1, 2, 3];
+        reorder(&mut list, &1, 2);
+        assert_eq!(list, [2, 3, 1]);
+        reorder(&mut list, &1, 0);
+        reorder(&mut list, &4, 1);
+        reorder(&mut list, &2, 3);
+        assert_eq!(list, [1, 2, 3]);
     }
 }

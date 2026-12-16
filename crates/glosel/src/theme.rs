@@ -82,6 +82,7 @@ pub(crate) struct Palette {
     pub hover: Rgba,
     pub pressed: Rgba,
     pub highlight: Rgba,
+    pub success: Rgba,
     pub warn: Rgba,
     pub mark: Rgba,
     pub danger: Rgba,
@@ -90,7 +91,7 @@ pub(crate) struct Palette {
 }
 
 impl Palette {
-    fn new(mode: Theme, system: WindowAppearance) -> Self {
+    pub(crate) fn new(mode: Theme, system: WindowAppearance) -> Self {
         let pair = colors(mode, system);
         Self {
             surface: pair(0xffffff, 0x292929),
@@ -105,6 +106,7 @@ impl Palette {
             hover: pair(0xe9eaec, 0x38393b),
             pressed: pair(0xdce2e9, 0x414448),
             highlight: pair(0xcce4fc, 0x214f73),
+            success: pair(0x11663b, 0x8adba8),
             warn: pair(0x945006, 0xffcf86),
             mark: pair(0x245f94, 0xa2d0fa),
             danger: pair(0x963a25, 0xffb7a8),

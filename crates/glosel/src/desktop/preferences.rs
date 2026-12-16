@@ -10,12 +10,21 @@ use crate::{
     settings::Settings,
     ui::{self, choice as button, primary},
 };
+use Feedback::*;
 use anyhow::{Context as _, Result, bail};
 use glosel_core::config::{Config, TranslationService, draft::Draft};
 use glosel_engine::Google;
 use glosel_platform::CredentialTarget;
 use gpui::{prelude::*, *};
-use std::sync::Arc;
+use std::{collections::HashSet, sync::Arc};
+
+#[derive(Clone)]
+enum Feedback {
+    Info(String),
+    Warning(String),
+    Success(String),
+    Error(String),
+}
 use tokio::runtime::Builder;
 
 pub(super) fn run() -> Result<()> {
@@ -81,8 +90,13 @@ fn open_window(
                 notify,
                 settings: Arc::new(settings),
                 baseline,
-                draft: config.draft().map(|s| Field::new(s.clone(), "请输入", cx)),
-                font: Field::new(
+                saved: config.draft(),
+                advanced: HashSet::new(),
+                sliding: None,
+                draft: config
+                    .draft()
+                    .map(|s| Preferences::input(s.clone(), "请输入", cx)),
+                font: Preferences::input(
                     config.appearance().font_family.clone(),
                     "留空使用系统字体",
                     cx,
@@ -171,6 +185,9 @@ pub(super) struct Preferences {
     notify: Option<async_channel::Sender<glosel_platform::Command>>,
     settings: Arc<Settings>,
     baseline: Option<String>,
+    saved: Draft<String>,
+    advanced: HashSet<EntityId>,
+    sliding: Option<Bounds<Pixels>>,
     draft: Draft<Entity<Field>>,
     font: Entity<Field>,
     recorder: FocusHandle,
@@ -179,10 +196,22 @@ pub(super) struct Preferences {
     tab: Tab,
     preview: Option<Arc<Config>>,
     pub(super) busy: bool,
-    message: Option<String>,
+    message: Option<Feedback>,
 }
 
 impl Preferences {
+    fn input(value: String, placeholder: &'static str, cx: &mut Context<Self>) -> Entity<Field> {
+        let field = Field::new(value, placeholder, cx);
+        cx.observe(&field, |this, _, cx| {
+            if !this.busy && this.preview.is_none() {
+                this.message = None;
+                cx.notify();
+            }
+        })
+        .detach();
+        field
+    }
+
     pub(super) fn sync_icon(
         &mut self,
         old: &str,
@@ -192,13 +221,14 @@ impl Preferences {
     ) {
         if self.baseline.as_deref() == Some(old) {
             self.draft.icon = enabled;
+            self.saved.icon = enabled;
             self.preview = None;
             self.baseline = Some(new.to_owned());
-            self.message = Some("托盘已更新图标开关，其他修改尚未保存。".into());
+            self.message = Some(Info("托盘已更新图标开关。".into()));
             cx.notify();
         }
     }
-    fn validate(&self, cx: &App) -> Result<Config> {
+    fn read_draft(&self, cx: &App) -> Result<Draft<String>> {
         let mut composing = false;
         let mut draft = self.draft.map(|field| {
             field
@@ -219,7 +249,7 @@ impl Preferences {
             .value()
             .context("请先完成输入法选字")?
             .to_owned();
-        Ok(draft.validate()?)
+        Ok(draft)
     }
 
     fn review(&mut self, cx: &mut Context<Self>) {
@@ -227,13 +257,13 @@ impl Preferences {
             return;
         }
         self.recording = None;
-        match self.validate(cx) {
+        match self.read_draft(cx).and_then(|d| Ok(d.validate()?)) {
             Ok(config) => {
                 self.message = None;
                 crate::theme::preview(cx, self.window, config.appearance());
                 self.preview = Some(Arc::new(config));
             }
-            Err(error) => self.message = Some(error.to_string()),
+            Err(error) => self.message = Some(Error(error.to_string())),
         }
         cx.notify();
     }
@@ -245,7 +275,7 @@ impl Preferences {
         let settings = self.settings.clone();
         let expected = self.baseline.clone();
         self.busy = true;
-        self.message = Some("正在保存…".into());
+        self.message = Some(Info("正在保存…".into()));
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_spawn(async move {
@@ -272,10 +302,13 @@ impl Preferences {
                                 tx.try_send(glosel_platform::Command::IconSaved(this.draft.icon));
                         }
                         this.baseline = Some(text);
+                        if let Ok(saved) = this.read_draft(cx) {
+                            this.saved = saved;
+                        }
                         this.preview = None;
-                        "已保存。请退出并重新启动 Glosel，使配置生效。".to_owned()
+                        Success("已保存。请退出并重新启动 Glosel，使配置生效。".to_owned())
                     }
-                    Err(error) => error.to_string(),
+                    Err(error) => Error(error.to_string()),
                 });
                 cx.notify();
             });
@@ -289,7 +322,7 @@ impl Preferences {
             return;
         };
         self.busy = true;
-        self.message = Some(format!("正在测试 {id}…"));
+        self.message = Some(Info(format!("正在测试 {id}…")));
         cx.spawn(async move |this, cx| {
             let msg = cx
                 .background_spawn(async move {
@@ -307,8 +340,8 @@ impl Preferences {
                             ))
                         });
                     match result {
-                        Ok(()) => format!("{id} 连接测试通过"),
-                        Err(error) => format!("{id} 测试失败，{error}"),
+                        Ok(()) => Success(format!("{id} 连接测试通过")),
+                        Err(error) => Error(format!("{id} 测试失败，{error}")),
                     }
                 })
                 .await;
@@ -328,12 +361,12 @@ impl Preferences {
         }
         let dialog = cx.prompt_for_paths(format.prompt());
         self.busy = true;
-        self.message = Some("等待选择本机词库…".into());
+        self.message = Some(Info("等待选择本机词库…".into()));
         cx.spawn(async move |this, cx| {
             let msg = match dialog.await {
                 Ok(Ok(Some(paths))) if !paths.is_empty() => {
                     let _ = this.update(cx, |this, cx| {
-                        this.message = Some("正在校验并安装词库，请稍候…".into());
+                        this.message = Some(Info("正在校验并安装词库，请稍候…".into()));
                         cx.notify();
                     });
                     let result = cx
@@ -341,14 +374,16 @@ impl Preferences {
                         .await;
                     match result {
                         Ok(()) if format == Format::Ipa => {
-                            "英美音标库已安装。请退出并重新启动 Glosel。".to_owned()
+                            Success("英美音标库已安装。请退出并重新启动 Glosel。".to_owned())
                         }
-                        Ok(()) => "词库已启用。请重新选中 bilingual 查词，无需重启。".to_owned(),
-                        Err(error) => error.to_string(),
+                        Ok(()) => {
+                            Success("词库已启用。请重新选中 bilingual 查词，无需重启。".to_owned())
+                        }
+                        Err(error) => Error(error.to_string()),
                     }
                 }
-                Ok(Ok(_)) => "已取消安装".to_owned(),
-                _ => "无法打开选择器".to_owned(),
+                Ok(Ok(_)) => Info("已取消安装".to_owned()),
+                _ => Error("无法打开选择器".to_owned()),
             };
             let _ = this.update(cx, |this, cx| {
                 this.busy = false;
@@ -455,7 +490,8 @@ impl Preferences {
                             button(p, ("target", index), "复制凭据地址", false).on_click(
                                 cx.listener(move |this, _, _, cx| {
                                     cx.write_to_clipboard(ClipboardItem::new_string(name.clone()));
-                                    this.message = Some("已复制凭据地址，未读取密码".into());
+                                    this.message =
+                                        Some(Success("已复制凭据地址，未读取密码".into()));
                                     cx.notify();
                                 }),
                             ),
@@ -565,7 +601,7 @@ impl Render for Preferences {
             Some(config) => self.summary(p, config, cx),
             None => match self.tab {
                 Tab::Shortcuts => self.shortcuts(p, cx),
-                Tab::Appearance => self.appearance(p, cx),
+                Tab::Appearance => self.appearance(p, window.appearance(), cx),
                 Tab::Selection => self.selection(p, cx),
                 Tab::Translation => self.translation(p, cx),
                 Tab::Dictionary => self.dictionary(p, cx),
@@ -618,6 +654,21 @@ impl Render for Preferences {
             })
             .track_focus(&self.recorder)
             .on_key_down(cx.listener(Self::record))
+            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
+                if event.pressed_button != Some(MouseButton::Left) {
+                    this.sliding = None;
+                } else if let Some(track) = this.sliding {
+                    this.slide(track, event.position.x, cx);
+                }
+            }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _, _, _| this.sliding = None),
+            )
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(|this, _, _, _| this.sliding = None),
+            )
             .size_full()
             .flex()
             .flex_col()
@@ -646,13 +697,19 @@ impl Render for Preferences {
                     .child(content),
             )
             .when_some(self.message.clone(), |body, msg| {
+                let (ink, background, msg) = match msg {
+                    Success(msg) => (p.success, p.tint, msg),
+                    Error(msg) => (p.danger, p.danger_bg, msg),
+                    Info(msg) => (p.accent, p.tint, msg),
+                    Warning(msg) => (p.warn, p.toolbar, msg),
+                };
                 body.child(
                     div()
                         .id("settings-message")
                         .max_h(rems(4.5))
                         .overflow_y_scroll()
-                        .bg(p.tint)
-                        .text_color(p.warn)
+                        .bg(background)
+                        .text_color(ink)
                         .px_4()
                         .py_1()
                         .child(msg),
@@ -660,11 +717,22 @@ impl Render for Preferences {
             })
             .child(
                 ui::window_footer(p)
-                    .child(if editing && self.tab == Tab::Dictionary {
-                        "词库安装后立即生效，音标库需重启"
-                    } else {
-                        "配置保存后重启生效"
-                    })
+                    .child(
+                        row()
+                            .when(!self.read_draft(cx).is_ok_and(|d| d == self.saved), |r| {
+                                r.child(
+                                    div()
+                                        .text_color(p.warn)
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .child("未保存"),
+                                )
+                            })
+                            .child(if editing && self.tab == Tab::Dictionary {
+                                "词库安装后立即生效，音标库需重启"
+                            } else {
+                                "配置保存后重启生效"
+                            }),
+                    )
                     .child(
                         row()
                             .when(editing, |bar| {

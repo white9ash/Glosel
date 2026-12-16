@@ -47,15 +47,15 @@ impl Preferences {
                         Binding::Book => keys.vocabulary = Some(key),
                     }
                     if Some(keys.translate) == keys.vocabulary {
-                        self.message = Some("快捷键重复，已保留原组合".into());
+                        self.message = Some(super::Warning("快捷键重复，已保留原组合".into()));
                     } else {
                         self.draft.hotkeys = keys;
                     }
                 }
                 _ => {
-                    self.message = Some(
+                    self.message = Some(super::Warning(
                         "请使用 Ctrl 或 Alt，可加 Shift，再按字母或数字。已保留原组合。".into(),
-                    )
+                    ))
                 }
             }
         }
@@ -76,15 +76,12 @@ impl Preferences {
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.busy = false;
-                this.message = Some(
-                    if result.is_ok() {
-                        this.autostart = Some(!previous);
-                        "已更新当前用户登录启动项，无需另存设置。"
-                    } else {
-                        "无法修改启动项，请检查权限和同名注册项。"
-                    }
-                    .into(),
-                );
+                this.message = Some(if result.is_ok() {
+                    this.autostart = Some(!previous);
+                    super::Success("已更新当前用户登录启动项，无需另存设置。".into())
+                } else {
+                    super::Error("无法修改启动项，请检查权限和同名注册项。".into())
+                });
                 cx.notify();
             });
         })
