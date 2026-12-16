@@ -1,23 +1,30 @@
 # Glosel
 
-[![Windows CI](https://github.com/white9ash/Glosel/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/white9ash/Glosel/actions/workflows/ci.yml)
+[![Windows CI](https://github.com/white9ash/Glosel/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/white9ash/Glosel/actions/workflows/ci.yml)　Windows x64 · 开发预览 · [MIT](LICENSE)
 
-Glosel 是我用 Rust 和 GPUI 开发的 Windows 划词翻译工具，主要供个人自用。读英文文档、网页或代码时，选中文字，点击「译」或按 **Alt + Q**，就能在原文旁查词或看译文。按 **Esc** 收起弹窗，继续阅读。
+**在原文旁查词，按 Esc 继续阅读。** Glosel 是一款用 Rust 和 GPUI 开发的 Windows 划词翻译工具。读网页、论文或代码时，选中文字，点击「译」或按 <kbd>Alt</kbd> + <kbd>Q</kbd> 查看结果。选中文字或出现图标时，Glosel 不会发起翻译请求。
 
 [快速开始](#快速开始) · [安装与恢复](docs/user/installation.md) · [使用手册](docs/user/usage.md) · [配置与隐私](docs/user/privacy.md) · [故障排查](docs/user/troubleshooting.md) · [变更日志](CHANGELOG.md)
 
-> **开发预览**　目前可在 Windows 11 x64 上从源码试用。便携包和安装包仍是[未签名的测试原型](docs/developer/phase-3-distribution.md)。正式版本将通过 [GitHub Releases](https://github.com/white9ash/Glosel/releases) 发布。已有测试包请先[核对摘要并备份](docs/user/installation.md)。
-
-## 功能
-
-- **离线查词**　用本地 ECDICT 查询英文单词和短语，支持词形还原与标识符拆分。例如选中 `user_name` 可查 `user name`。
-- **整句翻译**　Google 网页翻译为实验选项，实测曾遇限流。Google Cloud Translation 和 OpenAI 兼容服务已通过本机模拟测试，真实账户待验。兼容服务支持流式显示。详见[服务实测范围](docs/user/troubleshooting.md#词典翻译与发音)。
-- **发音与朗读**　用 Windows 系统语音朗读原文，也可选用英美单词录音或本地 Piper 语音。
-- **生词本**　收藏本地词典中的词条，按英文或中文释义搜索，支持 CSV 和 JSON 导入导出。
+| 阅读场景 | 可以怎么用 |
+| --- | --- |
+| 遇到生词 | 用本地 ECDICT 查英文单词和短语，听原文发音，收藏到生词本。支持 CSV 和 JSON 导入导出 |
+| 阅读代码 | 选中 `user_name` 时按 `user name` 查词。也支持驼峰拆分和词形还原 |
+| 阅读长句 | 配置翻译服务后按需翻译整句。OpenAI 兼容服务支持流式显示，切窗或重新划词会取消旧查询 |
 
 ## 快速开始
 
-在 Windows x64 上安装 Git、Rustup、Visual Studio 的「使用 C++ 的桌面开发」工作负载及 Windows SDK。使用 MSVC 工具链，在 PowerShell 中运行以下命令。仓库通过 [rust-toolchain.toml](rust-toolchain.toml) 固定 Rust 版本，首次构建需要联网获取依赖。
+**先体验弹窗，无需词库或 API Key。** 演示使用固定的中英样例，不请求在线翻译。实际划词请继续看[第一次查词](#第一次查词)。
+
+### 已有 Windows 便携预览包
+
+1. 退出已运行的 Glosel。[核对 ZIP 摘要](docs/user/installation.md#校验与首次启动)，完整解压到可写的空目录。当前预览包未签名。
+2. 双击 `Glosel\Demo.cmd`，或在 `Glosel` 目录的 PowerShell 中运行 `.\glosel.exe --demo`。
+3. 看到 **Read at your own pace.** 和「按自己的节奏阅读。」后，试着拖动标题、滚动或选中正文，按 <kbd>Esc</kbd> 退出。点击「复制」会覆盖系统剪贴板。
+
+### 从源码运行
+
+在 Windows x64 上安装 Git、Rustup、Visual Studio 的「使用 C++ 的桌面开发」工作负载及 Windows SDK。使用 MSVC 工具链，在 PowerShell 中运行以下命令。首次构建会下载[指定的 Rust 工具链](rust-toolchain.toml)和依赖。
 
 ```powershell
 git clone https://github.com/white9ash/Glosel.git
@@ -26,55 +33,26 @@ cargo build --locked --release -p glosel
 .\target\release\glosel.exe --demo
 ```
 
-演示使用内置样例，无需词库或 API Key。可以拖动弹窗、滚动正文，按 **Esc** 退出。点击「复制」会覆盖系统剪贴板。
+也可以[自行构建便携预览包](docs/developer/phase-3-releases.md#开发预览包)。公开发行文件以 [GitHub Releases](https://github.com/white9ash/Glosel/releases) 为准。
 
 ### 第一次查词
 
-1. **准备词库**　仓库不附带词库。按[本地建库步骤](docs/user/usage.md#准备离线词库)生成 ECDICT 精简库，或使用已有的本地词库包。
-2. **启动 Glosel**　在仓库根目录运行 `.\target\release\glosel.exe`。首次引导中选择「仅本地词典」。自行建库后可跳过安装，已有词库包则选择对应目录。
-3. **保存并进入托盘**　源码构建默认勾选「登录 Windows 时自动启动」。如果只想试用，请在保存前关闭该选项。
-4. **查词和收藏**　用记事本打开[示例文本](fixtures/Glosel-P13.txt)，选中第一行的 `bilingual`，按 **Alt + Q**。使用上述词库时，应看到「双语的」。点击「收藏」后，左击托盘图标即可在生词本中查看。
+1. **准备词库。** 离线查词需要 ECDICT。仓库和预览包均不含词库，请先[自行建库](docs/user/usage.md#准备离线词库)或准备已有的本机词库包。
+2. **启动常驻模式。** 打开 `Glosel\glosel.exe`，源码版运行 `.\target\release\glosel.exe`。首次引导选择「仅本地词典」，按需选择词库包目录，保存并进入托盘。
+3. **验证结果。** 用记事本打开[样例](fixtures/Glosel-P13.txt)，也可以直接输入 `bilingual`。选中这个词，按 <kbd>Alt</kbd> + <kbd>Q</kbd>。使用示例词库应看到「双语的」。点击「收藏」后，左击托盘图标即可查看生词本。右击托盘图标可打开设置或退出。
 
-右击托盘图标可以打开设置、更改快捷键或退出。**源码版默认与安装版共用数据**，已有配置会跳过引导，原有在线服务设置仍然生效。想独立试用可选[便携模式](docs/user/installation.md#选择运行方式)。
+> 源码版默认与安装版共用数据，已有在线配置会继续生效。新装时默认勾选登录启动，可在保存前关闭。想独立试用，可选用[便携模式](docs/user/installation.md#选择运行方式)。
 
-## 数据与隐私
+## 联网与兼容性
 
-默认仅查本地词典，模拟复制关闭。**选中文字或看到「译」图标时不会发起翻译请求。** 点击图标和按快捷键使用相同的翻译服务设置。
+- **默认离线。** 模拟复制默认关闭。整句翻译需要另选服务。点击「译」和按快捷键共用服务配置，允许按序转交后，同一原文可能发送给多个服务。启用在线录音后，点击口音按钮才会请求单词音频。详见[数据去向](docs/user/privacy.md#哪些动作会发送数据)。
+- **翻译服务。** Google 网页翻译为实验选项，原文进入请求 URL，实测曾遇限流。选用 Google 服务时，译文由 Google Translate 自动生成。[Google Cloud](https://cloud.google.com/translate) 和 [OpenAI 兼容服务](docs/user/usage.md#多服务配置)需要自备凭据，可能计费，真实账户仍待验证。请将密钥保存在 [Windows 凭据管理器](docs/user/usage.md#独立服务凭据)。
+- **系统与应用。** 已测 Windows 11 x64 单屏 125% 缩放，Windows 10 22H2 和多屏仍待验证。VS Code 可能需要读屏优化，Edge PDF 末词和跨行选区可能被拒绝。详见[兼容性与排查办法](docs/user/troubleshooting.md#应用兼容性)。
 
-| 操作 | 数据去向 |
-| --- | --- |
-| 本地查词与收藏 | 在本机查词。主动收藏的词条保存在本地 SQLite 数据库，导出文件含原文和释义 |
-| 启用在线翻译 | 需要在线翻译时，原文会发送给所选服务。Google 网页请求的 URL 含原文。启用按序转交后，多个服务可能收到同一段文字 |
-| 启用在线单词录音 | 允许联网时，点击口音按钮才会向录音服务请求该单词的音频 |
-| 检查应用更新 | 在「关于 Glosel」中点击「检查更新」才会匿名查询 GitHub，不携带选区或翻译凭据，不自动下载安装 |
+## 反馈与贡献
 
-Google 网页翻译是实验选项，可能遇到限流。选用 Google 服务时，译文由 Google Translate 自动生成。使用 [Google Cloud](https://cloud.google.com/translate) 或 [OpenAI 兼容服务](docs/user/usage.md#多服务配置)可能产生费用。请将 API Key 保存在 [Windows 凭据管理器](docs/user/usage.md#独立服务凭据)，不要写入配置文件或提交到仓库。
+Glosel 由个人维护。欢迎在 [Issues](https://github.com/white9ash/Glosel/issues/new/choose) 描述问题或建议，小改动可[直接提交 PR](CONTRIBUTING.md)。安全和隐私问题请[私下报告](SECURITY.md)。
 
-## 常见问题
+[文档目录](docs/README.md) · [路线图](docs/roadmap.md) · [技术架构](docs/architecture.md) · [第三方声明](docs/third-party.md)
 
-- **VS Code 中选了文字却读不到？** 可尝试将 `editor.accessibilitySupport` 设为 `on`。这会开启读屏优化，[实测](docs/archive/phase-3/phase-3-selection.md)中保留受限模式也能取词。
-- **Edge PDF 提示无法确认选区？** 尝试只选一行，或用 Chrome 打开同一文件。Glosel 无法确认选区时会停止查询。
-- **支持哪些系统？** 已在 Windows 11 x64 单屏 125% 缩放环境验证。Windows 10 22H2 是最低目标，仍需实机验证。详见[应用兼容性记录](docs/archive/phase-3/phase-3-compatibility.md)。
-
-## 参与贡献
-
-欢迎查看[路线图](docs/roadmap.md)，或通过 [Issues](https://github.com/white9ash/Glosel/issues) 提交问题和建议。报告问题时可使用[反馈模板](docs/user/troubleshooting.md#反馈问题)，请勿附上密钥、私人文档或真实剪贴板内容。
-
-小改动欢迎直接提交 PR。详见[贡献指南](CONTRIBUTING.md)。安全或隐私问题请[私下报告](SECURITY.md)。
-
-### 验证
-
-在 Windows x64 和 PowerShell 7.2 及以上版本中运行与 [Windows CI](.github/workflows/ci.yml) 相同的检查。打包测试需要 Python 3.10 或更高版本。
-
-```powershell
-rustup show active-toolchain
-cargo fetch --locked --target x86_64-pc-windows-msvc
-python -I -X utf8 scripts/test_windows_package.py
-./scripts/check-phase1.ps1
-```
-
-依赖就绪后，回归脚本离线运行格式检查、Clippy、工作区测试和历史数据复核，无需真实密钥。更多内容见[专项验证](docs/developer/verification.md)和[当前开发进度](docs/developer/phase-3-tasks.md)。
-
-## 许可证
-
-Glosel 源码采用 [MIT 许可证](LICENSE)。Windows 分发版可运行 `glosel.exe --licenses` 离线查看完整许可文本。详见[第三方声明](docs/third-party.md)、[依赖清单](docs/windows-dependencies.csv)和[词库、录音与服务的使用条件](docs/source-acceptance.md#p3-31-来源与交付清单)。
+Glosel 自有代码和文档采用 [MIT 许可证](LICENSE)。分发版运行 `glosel.exe --licenses` 可离线查看许可文本。[词库、录音与在线服务](docs/source-acceptance.md#p3-31-来源与交付清单)各有使用条件。

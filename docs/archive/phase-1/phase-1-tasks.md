@@ -396,7 +396,7 @@ cargo fetch --locked --target x86_64-pc-windows-msvc
 **读表与复核**　`a`、`b`、`d` 为样例中的 Alpha、Bravo、Delta 单词，`lines`、`right` 为左侧和右侧两行。未交付正文时 `source` 留空。主程序 `focus_unchanged` 只比较弹窗出现前后，原生用例比较取词前后，37、46 主动失焦应为 false。工具激活目标窗口的行为不计入手动点击焦点结论。`read_us` 为检查模式取词计时或原生调用耗时（微秒取整），常驻版无同口径数据留空。不得据此推断首帧或端到端性能。
 
 ```powershell
-$rows = Import-Csv ./docs/phase-1-desktop.csv
+$rows = Import-Csv ./docs/archive/phase-1/phase-1-desktop.csv
 $rows | Group-Object verdict | Select-Object Name, Count
 $rows | Where-Object { $_.expected -ne $_.actual } | Select-Object id, app, case, expected, actual
 $rows | Where-Object clipboard -EQ restored | Group-Object app | Select-Object Name, Count
