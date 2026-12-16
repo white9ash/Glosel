@@ -41,7 +41,7 @@
 
 ```powershell
 python -I -X utf8 scripts/test_windows_package.py
-./scripts/check-phase1.ps1
+./scripts/check.ps1
 python -I -X utf8 scripts/build-portable.py
 python -I -X utf8 scripts/build-installer.py
 ```

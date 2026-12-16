@@ -1,14 +1,17 @@
 use glosel_core::config::{Adapter, Config, Provider, Trigger::*};
 
 #[test]
-fn design_example_and_minimal_config_round_trip() {
-    let example = include_str!("../../../docs/archive/phase-1/phase-1.md")
-        .split("```toml")
-        .nth(1)
-        .unwrap()
-        .split("```")
-        .next()
-        .unwrap();
+fn explicit_and_minimal_offline_configs_round_trip() {
+    let example = r"version=1
+icon.enabled=true
+icon.excluded_apps=['example-reader.exe']
+selection.copy_enabled=false
+translation.provider='offline'
+[[apps]]
+path='C:\Example\Editor\Code.exe'
+selection='uia'
+copy='off'
+allow_copy_upload=false";
     for sample in [example, "version = 1", "\u{feff}version=1"] {
         let config = Config::parse(sample).unwrap();
         assert_eq!(config.provider(), Provider::Offline);

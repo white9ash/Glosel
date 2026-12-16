@@ -14,13 +14,10 @@ Glosel 由个人维护。欢迎提交使用反馈、文档修正和小范围改�
 
 ## 本地验证
 
-按[源码构建说明](README.md#快速开始)准备 Windows x64 和 Rust 工具链。完整检查还需要 PowerShell 7.2+ 和 Python 3.10+。在仓库根目录运行以下命令。
+按[源码构建说明](README.md#从源码运行)准备 Windows x64 和 Rust 工具链。首次准备依赖或锁文件变更后，运行 `cargo fetch --locked --target x86_64-pc-windows-msvc`。日常开发在仓库根目录用 PowerShell 7.2+ 运行一条命令。
 
 ```powershell
-rustup show active-toolchain
-cargo fetch --locked --target x86_64-pc-windows-msvc
-python -I -X utf8 scripts/test_windows_package.py
-./scripts/check-phase1.ps1
+./scripts/check.ps1
 ```
 
-准备依赖后，[Windows CI](.github/workflows/ci.yml) 使用相同的离线检查，覆盖格式、Clippy、工作区测试和归档复算。修改取词或界面时，写明实测应用、操作结果和未测环境即可。更多步骤见[专项验证](docs/developer/verification.md)。
+[Windows CI](.github/workflows/ci.yml) 运行同一套离线检查，另用 Python 测试打包规则。改动打包脚本或历史数据时，按[专项验证](docs/developer/verification.md)补测对应部分。修改取词或界面时，请写明实测应用、操作结果和未测环境。

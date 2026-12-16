@@ -4,7 +4,7 @@
 
 ## 触发与保留范围
 
-[Windows candidate](https://github.com/white9ash/Glosel/actions/workflows/candidate.yml) 在 `main` 的构建输入或工作流变化后运行，也可在 Actions 页选择 `main` 手动启动。普通 [Windows CI](../../.github/workflows/ci.yml) 继续检查推送和拉取请求，两个工作流分别判定。仓库权限为只读，不创建标签或 Release，不签名，不运行安装器。
+准备发布或需要验证实际打包时，在 [Windows candidate](https://github.com/white9ash/Glosel/actions/workflows/candidate.yml) 选择 `main` 手动运行。工作流会先复算历史数据，再构建和核验 ZIP 与安装器。日常推送和拉取请求由 [Windows CI](../../.github/workflows/ci.yml) 检查，两个工作流分别判定。仓库权限为只读，不创建标签或 Release，不签名，不运行安装器。
 
 **仅保留校验报告。** 成功后在任务摘要列出大小和哈希，[上传步骤](https://github.com/actions/upload-artifact)只选择 `target/dist/candidate.json`，构件名含提交和运行尝试次数，保留 7 天。两份候选包和校验文件留在临时运行器上，不随报告上传。需要复测实际分发文件时另行保留同次构建的原件。重新编译后须重新计算摘要，特别是带构建时间的安装器。
 
@@ -13,6 +13,7 @@
 在 Windows x64 和 PowerShell 7.2+ 中使用 Python 3.10+、MSVC、Windows SDK 与仓库固定的 Rust 工具链。先按[安装包工具准备步骤](phase-3-distribution.md#p3-63-当前用户安装原型)取得 `target/nsis-tool.3.13.0.nupkg`。首次准备 Cargo 依赖需要联网，后续构建离线运行。
 
 ```powershell
+./scripts/check-archives.ps1
 rustup show active-toolchain
 cargo fetch --locked --target x86_64-pc-windows-msvc
 python -I -X utf8 scripts/test_windows_package.py

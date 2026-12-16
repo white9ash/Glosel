@@ -116,7 +116,7 @@ WinRT 缺少匹配音色时，尝试 [SAPI 桌面英语音色](../crates/glosel-
 - 按需初始化引擎、词典数据库、设置页和生词本。关闭弹窗及时释放闲置 UI 资源，长期空闲时回收可释放资源，保留托盘和快捷键响应能力。
 - 根据 GPUI 验证结果锁定 Rust 工具链。依赖优先使用 crates.io 正式版本，必要的 Git 依赖固定到具体 commit。
 - 库层用 `thiserror` 定义可区分的错误，应用层用 `anyhow` 补充上下文。日志使用 `tracing` 和 `tracing-subscriber`。
-- 代码质量、语言、测试、提交与 CI 规范见[开发指南](../AGENTS.md)。
+- 提交与本地验证见[贡献指南](../CONTRIBUTING.md)，打包和归档检查见[专项验证](developer/verification.md)。
 
 ## 5. 后续验证
 

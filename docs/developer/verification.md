@@ -4,9 +4,17 @@
 
 ## 离线回归
 
-在仓库根目录按[验证步骤](../../CONTRIBUTING.md#本地验证)准备依赖并运行检查。日常开发可用 `./scripts/check-phase1.ps1` 复测工作区。该脚本沿用早期名称，当前也覆盖后续阶段。
+按[本地验证](../../CONTRIBUTING.md#本地验证)准备依赖。在仓库根目录按改动范围选择命令。
 
-脚本检查格式、Clippy 和工作区测试，逐项核对 A01–A13、B01–B21、C01–C12、C15–C16、C18、C21–C23 的离线代表用例，复算 Phase 0 至 Phase 3 的历史归档。网络测试仅使用本机回环服务和模拟凭据。桌面、系统剪贴板、外部词库及设备专项默认跳过。详见[稳定性与隐私回归](../archive/phase-3/phase-3-stability.md)。
+| 改动范围 | 命令 | 检查内容 |
+| --- | --- | --- |
+| 日常开发 | `./scripts/check.ps1` | 格式、Clippy、专项跳过清单、工作区测试和代表用例 |
+| 打包、版本、许可 | `python -I -X utf8 scripts/test_windows_package.py` | Python 3.10+ 离线单测，不构建安装器 |
+| 历史数据、测量脚本 | `./scripts/check-archives.ps1` | 单独复算四阶段归档，无需编译 Rust |
+
+推送和 PR 自动运行前两项。日常检查只用本机回环服务和模拟凭据，先确认桌面、系统剪贴板、外部词库及设备专项默认跳过，再执行测试。新增常规测试自动运行。如需关联验收编号，在[代表用例表](../../scripts/regression-cases.csv)中每个测试登记一行，编号用空格分隔，留空表示独立必跑项。
+
+旧文档中的 `./scripts/check-phase1.ps1` 仍依次运行日常检查和历史复算。复算只能确认历史记录和计算一致。当前版本的性能需另测。
 
 只复核 MVP 数据可运行 `./scripts/check-mvp.ps1`。它读取 [55 条桌面记录](../archive/phase-1/phase-1-desktop.csv)和[性能归档](../archive/phase-1/phase-1-performance.md)，无需 Rust、联网或真实词库。A14 的三组查询后空闲平均专用工作集为 36.17–38.40 MB。分钟级采样未覆盖全天运行。
 
@@ -19,7 +27,7 @@
 | MVP | [Phase 1 移交](../archive/phase-1/phase-1-acceptance.md) · [应用矩阵](../archive/phase-1/phase-1-tasks.md#p1-72-跨应用桌面验收矩阵) · [查询与空闲资源](../archive/phase-1/phase-1-performance.md) |
 | 技术原型 | [Phase 0 总体验收](../archive/phase-0/phase-0-acceptance.md) · [原型记录](../archive/phase-0/phase-0.md) |
 
-候选包按 [P3-8.3 构建与核验步骤](phase-3-candidate.md)单独检查。GitHub Actions 仅保留校验报告。
+准备发布时，按[候选包核验步骤](phase-3-candidate.md)手动启动工作流。它会复算历史数据，构建和检查两种包，仅保留校验报告。
 
 ## P3-8.2 用户指南核对
 

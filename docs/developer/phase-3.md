@@ -28,7 +28,7 @@ Phase 2 已交付 32 项实施任务。[B01–B22](../archive/phase-2/phase-2-ac
 | `glosel-core` | 维护[请求有效性](../../crates/glosel-core/src/lib.rs)、权限、配置兼容与[生词本迁移](vocabulary.md)。用纯逻辑测试版本比较和更新判定 |
 | `glosel-engine` | 复用服务适配、超时与取消。隔离应用更新、词库下载和翻译请求，分别验证响应格式与失败行为 |
 | `glosel` | 由[启动入口](../../crates/glosel/src/startup.rs)统一装配目录和服务。GPUI 管理窗口、设置和更新反馈，阻塞取词与数据库操作留在后台，网络沿用 Tokio 单工作线程 |
-| 构建与文档 | 扩展 [Windows CI](../../.github/workflows/ci.yml) 和[离线检查](../../scripts/check-phase1.ps1)。保留历史样本，另存本阶段结果。打包、候选版验证和公开发布分开执行 |
+| 构建与文档 | [Windows CI](../../.github/workflows/ci.yml) 负责[日常检查](../../scripts/check.ps1)和打包单测。[候选工作流](phase-3-candidate.md)按需复算历史数据并核验实际分发包。公开发布单独执行 |
 
 ## 2. v0.9　取词与系统交互
 
