@@ -200,6 +200,17 @@ cargo test --locked --offline -p glosel --bin glosel desktop::popup_check::drag_
 cargo test --locked --offline -p glosel --bin glosel desktop::popup_check::copy_loopback_result_on_desktop -- --ignored --exact --nocapture
 ```
 
+## C10　网页翻译
+
+2026-12-16，经授权用下文 C12 修复版 Release 执行一次 `./target/release/glosel.exe --check-google-web`。与[上次首条限流](../archive/phase-3/phase-3-services.md#p3-33-网页限流与翻译回环)分时复测。[固定样例入口](../../crates/glosel/src/desktop.rs)只依次发送[公开英日样例](../../fixtures/Glosel-P032.txt)，不读取选区或剪贴板。请求禁用重试和重定向，任一失败即停。
+
+| 顺序 | 识别语种 | 译文包含中文 | 请求耗时 |
+| --- | --- | --- | ---: |
+| 1 | 英语 | 是 | 341 ms |
+| 2 | 日语 | 是 | 558 ms |
+
+进程退出码 0。仅验证网页服务固定样例的语种和中文字符检查，未评价译文质量或持续可用性。上方带标识的弹窗使用本机回环。真实常驻查询、Cloud、兼容服务连接和流中取消须另行授权验证。
+
 ## C12　查词后退出
 
 2026-12-16，沿用 Windows 11 单屏 125% 环境及已安装的托管 ECDICT。Computer Use 操作记事本[双入口样例](../../fixtures/Glosel-P13.txt)。开启 `GLOSEL_PERF=1`，以 `--measure-latency` 启动隔离便携版，关闭复制和联网。每轮独立启动，四次查词并收到末次结果排版后自动退出。等进程结束后再检查退出码、标准错误和完整日志。
