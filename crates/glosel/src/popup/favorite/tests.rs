@@ -27,6 +27,31 @@ async fn operate(view: &mut Popup, queue: &Queue) {
     assert!(view.favorite.finish(id, reply.await.unwrap()));
 }
 
+#[test]
+fn favorite_toggles_wait_for_confirmation_without_adding_a_feedback_row() {
+    let mut view = Popup::default();
+    let id = Session::default().begin();
+    ready(&mut view, id, "run", "跑");
+    view.favorite.membership = Membership::Absent;
+    let (queue, _jobs) = queue();
+    for (before, result, after) in [
+        (
+            Membership::Absent,
+            Outcome::Saved(7, true),
+            Membership::Saved(7),
+        ),
+        (Membership::Saved(7), Outcome::Removed, Membership::Absent),
+    ] {
+        assert!(view.submit_favorite(id, view.revision, &queue).is_some());
+        assert!(view.favorite.membership == before);
+        assert!(view.favorite.message.is_none());
+        assert!(view.submit_favorite(id, view.revision, &queue).is_none());
+        assert!(view.favorite.finish(id, Ok(result)));
+        assert!(view.favorite.membership == after);
+        assert!(view.favorite.message.is_none());
+    }
+}
+
 #[tokio::test]
 async fn b14_actioned_reselection_reads_saved_id_before_offering_removal() {
     let dir = Sandbox::new();
@@ -178,6 +203,10 @@ async fn duplicate_keeps_original_and_failed_removal_can_retry() {
     let response = job.await.unwrap();
     assert_eq!(response, Ok(Outcome::Saved(number, false)));
     assert!(view.favorite.finish(id, response));
+    assert_eq!(
+        view.favorite.message.as_deref(),
+        Some("已收藏，保留原有释义和时间")
+    );
     assert!(
         book.get(EntryKind::Word, "run".into())
             .await
@@ -191,7 +220,9 @@ async fn duplicate_keeps_original_and_failed_removal_can_retry() {
     assert!(view.favorite.failed);
     assert_eq!(view.favorite.label(), "取消收藏");
     let reply = view.submit_favorite(id, view.revision, &queue).unwrap();
+    assert!(view.favorite.message.is_some());
     assert!(view.favorite.finish(id, reply.await.unwrap()));
+    assert!(view.favorite.message.is_none());
     assert_eq!(view.favorite.label(), "收藏");
     assert!(!view.favorite.failed);
     assert_eq!(book.status().await.unwrap().count, 0);

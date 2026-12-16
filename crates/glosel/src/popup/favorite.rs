@@ -157,18 +157,12 @@ impl State {
             }
             Ok(Outcome::Saved(number, added)) => {
                 self.membership = Membership::Saved(number);
-                Some(
-                    if added {
-                        "已加入生词本"
-                    } else {
-                        "已收藏，保留原有释义和时间"
-                    }
-                    .into(),
-                )
+                // 常规增删只切换星标。插入提示行会挤压正文并触发原生窗口缩放。
+                (!added).then(|| "已收藏，保留原有释义和时间".into())
             }
             Ok(Outcome::Removed) => {
                 self.membership = Membership::Absent;
-                Some("已从生词本移除".into())
+                None
             }
             Err(error) => Some(error.to_string()),
         };
@@ -207,7 +201,6 @@ impl Popup {
         };
         self.revision += 1;
         self.favorite.pending = Some(id);
-        self.favorite.message = None;
         match change.and_then(|change| queue.submit(change)) {
             Ok(rx) => Some(rx),
             Err(error) => {
@@ -259,6 +252,7 @@ impl Popup {
         let revision = self.revision;
         let pending = self.favorite.pending.is_some();
         let label = self.favorite.label();
+        // 按已确认的状态区分悬停提示，等待写入时保留当前星标和指针。
         let (key, glyph) = match self.favorite.membership {
             Membership::Unknown => ("check-favorite", "\u{e72c}"),
             Membership::Absent => ("save-favorite", "\u{e734}"),
@@ -270,9 +264,6 @@ impl Popup {
                     matches!(self.favorite.membership, Membership::Saved(_)),
                     |button| button.text_color(p.accent),
                 )
-                .when(pending, |button| {
-                    button.cursor(gpui::CursorStyle::Arrow).text_color(p.muted)
-                })
                 .when(!pending, |button| {
                     button.on_click(cx.listener(move |this, _, _, cx| {
                         this.run_favorite(id, revision, &queue, cx);
