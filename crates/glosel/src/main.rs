@@ -51,18 +51,30 @@ fn main() -> anyhow::Result<()> {
     desktop::run()
 }
 
+// 只有一个订阅者时，tracing 会按首次触发日志点的线程缓存启用状态。
+// 保持额外的空分发器存活，让并行测试按当前线程的订阅者判断，不设置全局输出。
+#[cfg(all(windows, test))]
+fn capture_test_logs(
+    subscriber: impl tracing::Subscriber + Send + Sync + 'static,
+) -> tracing::subscriber::DefaultGuard {
+    static SILENT: std::sync::LazyLock<tracing::Dispatch> = std::sync::LazyLock::new(|| {
+        tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default())
+    });
+    std::sync::LazyLock::force(&SILENT);
+    tracing::subscriber::set_default(subscriber)
+}
+
 #[cfg(all(windows, test))]
 #[test]
 fn perf_is_opt_in_and_keeps_http_debug_disabled() {
     for perf in [false, true, false] {
-        tracing::subscriber::with_default(subscriber(perf), || {
-            assert_eq!(
-                tracing::enabled!(target: "glosel_perf", tracing::Level::DEBUG),
-                perf
-            );
-            assert!(!tracing::enabled!(target: "reqwest", tracing::Level::DEBUG));
-            assert!(tracing::enabled!(tracing::Level::INFO));
-        });
+        let _guard = capture_test_logs(subscriber(perf));
+        assert_eq!(
+            tracing::enabled!(target: "glosel_perf", tracing::Level::DEBUG),
+            perf
+        );
+        assert!(!tracing::enabled!(target: "reqwest", tracing::Level::DEBUG));
+        assert!(tracing::enabled!(tracing::Level::INFO));
     }
 }
 

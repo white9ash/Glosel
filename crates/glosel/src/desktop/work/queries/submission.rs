@@ -24,6 +24,22 @@ impl std::io::Write for TestLog {
     }
 }
 
+#[test]
+fn first_log_on_another_thread_does_not_disable_privacy_capture() {
+    fn emit() {
+        tracing::info!("privacy_capture_probe");
+    }
+    let logs = TestLog::default();
+    let writer = logs.clone();
+    let subscriber = crate::subscriber_with_writer(false, move || writer.clone());
+    let _guard = crate::capture_test_logs(subscriber);
+    std::thread::spawn(emit).join().unwrap();
+    emit();
+    let bytes = logs.0.lock().unwrap();
+    let output = std::str::from_utf8(&bytes).unwrap();
+    assert_eq!(output.matches("privacy_capture_probe").count(), 1);
+}
+
 impl Queries<'_> {
     pub(super) async fn pending(
         &mut self,
@@ -62,7 +78,7 @@ async fn c22_translation_and_update_requests_do_not_trigger_each_other() {
     let logs = TestLog::default();
     let writer = logs.clone();
     let subscriber = crate::subscriber_with_writer(true, move || writer.clone());
-    let _guard = tracing::subscriber::set_default(subscriber);
+    let _guard = crate::capture_test_logs(subscriber);
     let requests = || {
         String::from_utf8(logs.0.lock().unwrap().clone())
             .unwrap()
@@ -101,9 +117,6 @@ async fn c22_translation_and_update_requests_do_not_trigger_each_other() {
 #[tokio::test]
 async fn both_entries_share_success_and_cooldown_without_cross_service_retries() {
     use Expected::*;
-    // 并行测试的线程没有订阅者。显式注册空订阅者，让 tracing 按线程判断，
-    // 避免别的线程首次查库时将该日志点全局缓存为禁用。
-    let _silent = tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default());
     // 只捕获本测试所在的单线程运行时，不修改进程全局日志设置。
     let logs = TestLog::default();
     let writer = logs.clone();
@@ -113,7 +126,7 @@ async fn both_entries_share_success_and_cooldown_without_cross_service_retries()
         .with_target(false)
         .with_writer(move || writer.clone())
         .finish();
-    let _guard = tracing::subscriber::set_default(subscriber);
+    let _guard = crate::capture_test_logs(subscriber);
     let servers = Endpoints::bind().await;
     for (provider, status, reason, seconds) in [
         (

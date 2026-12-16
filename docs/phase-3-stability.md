@@ -15,6 +15,12 @@
 
 调整日志过滤器、请求格式、凭据绑定、取消、缓存或转交规则时重跑上述组合。标记扫描只覆盖受测路径，真实服务可用性见 [C10](phase-3-services.md)。
 
+### C15 并行测试的日志捕获
+
+2026-12-16，[Windows CI](https://github.com/white9ash/Glosel/actions/runs/49698229287) 在 `0b1e9c3` 上未捕获用于确认日志有效的「本地 ECDICT」事件。只有一个订阅者时，tracing 可能根据首次触发事件的线程缓存该日志点的启用状态。若先触发的是未设置订阅者的并行测试，后续隐私检查就可能漏记。
+
+[回归用例](../crates/glosel/src/desktop/work/queries/submission.rs)让无订阅者的线程先触发同一日志点，再由测试线程触发。单独运行 `cargo test --locked --offline -p glosel --bin glosel first_log_on_another_thread`，修复前捕获 0 次。将已有的空分发器做法移到[测试专用入口](../crates/glosel/src/main.rs)，保持它存活，使 tracing 按线程判断，复测恰好捕获 1 次。C15 的默认和计时两轮仍检查词库事件、计时开关及全部敏感标记。生产日志过滤器未改。
+
 ## P3-5.2　C16 文件保护与恢复
 
 **本机离线通过。** 基于 `ab213ba` 增加两个子进程用例，318 项通过。命令行程序摘要同上。配置与生词本集成测试程序 SHA-256 分别为 `44B9EE52CEFBDDC668A8E0373FAEDF09AA407952C706F10447D6578CEB95A299`、`F515BCDAE51630BE011B69615C01961783D73CFD030E5E4D25763F1EA20B5C88`。

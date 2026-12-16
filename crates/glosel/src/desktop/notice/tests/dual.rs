@@ -51,7 +51,7 @@ async fn verify(portable: bool) {
     assert!(!expected.exists());
     let log = home.join("trace.log");
     let subscriber = crate::subscriber_with_writer(true, fs::File::create(&log).unwrap());
-    let _guard = tracing::subscriber::set_default(subscriber);
+    let _guard = crate::capture_test_logs(subscriber);
     let requests = || {
         fs::read_to_string(&log)
             .unwrap()

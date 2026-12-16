@@ -50,7 +50,7 @@ async fn c15_stream_failover_and_restricted_copy_leave_no_private_markers() {
             let dir = Sandbox::new();
             let log = dir.path().join("trace.log");
             let subscriber = crate::subscriber_with_writer(perf, fs::File::create(&log).unwrap());
-            let guard = tracing::subscriber::set_default(subscriber);
+            let guard = crate::capture_test_logs(subscriber);
             let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
             let google = Endpoints::bind().await;
             let config = routing::settings(
