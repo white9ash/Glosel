@@ -66,7 +66,7 @@ impl Popup {
     pub(super) fn definitions(&self, p: Palette) -> (Div, Rc<Definitions>) {
         let text = self.body();
         let mut layouts = Vec::new();
-        let mut body = div().w_full().flex_none().flex().flex_col().gap_1();
+        let mut body = div().w_full().flex_none().flex().flex_col().gap_2();
         let cell = |range: Range<usize>| {
             let highlights = local_selection(&range, &self.selection).map(|selected| {
                 (
@@ -85,7 +85,7 @@ impl Popup {
             if !self.tags.is_empty() {
                 let mut column = div()
                     .flex_none()
-                    .w(rems(2.65))
+                    .w(rems(2.875))
                     .pr_2()
                     .italic()
                     .text_color(p.muted);

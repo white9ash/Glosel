@@ -44,6 +44,7 @@ fn initial_check_shows_only_the_confirmed_star_even_when_reusing_the_popup() {
         assert!(view.submit_favorite(id, view.revision, &queue).is_none());
         assert!(view.favorite.finish(id, Ok(Outcome::Checked(number))));
         assert_eq!(view.favorite.icon(), Some(expected));
+        assert!(!view.favorite.added);
     }
 }
 
@@ -68,6 +69,7 @@ fn favorite_toggles_wait_for_confirmation_without_adding_a_feedback_row() {
         assert!(view.submit_favorite(id, view.revision, &queue).is_none());
         assert!(view.favorite.finish(id, Ok(result)));
         assert!(view.favorite.membership == after);
+        assert_eq!(view.favorite.added, matches!(after, Membership::Saved(_)));
         assert!(view.favorite.message.is_none());
     }
 }

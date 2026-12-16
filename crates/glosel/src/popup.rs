@@ -153,6 +153,7 @@ pub struct Popup {
     speech_source: Option<crate::speech_worker::Source>,
     favorite: favorite::State,
     scroll: ScrollHandle,
+    scrollbar: ui::Scrollbar,
     anchor: Option<usize>,
     selection: Range<usize>,
     copied: bool,
@@ -530,7 +531,33 @@ impl Popup {
             .when(self.can_copy(), |header| {
                 header.child(self.copy_button(p, cx))
             });
-        ui::header(p).child(title).child(actions)
+        ui::header(p).relative().child(title).child(actions).when(
+            self.id.is_some()
+                && matches!(self.mode, DisplayMode::Reading | DisplayMode::Querying(_)),
+            |bar| {
+                // 进度线不占据标题布局，流式刷新不改变按钮位置。
+                bar.child(
+                    div()
+                        .absolute()
+                        .bottom_0()
+                        .w(relative(0.24))
+                        .h(px(2.))
+                        .rounded_full()
+                        .bg(p.accent)
+                        .with_animation(
+                            "query-progress",
+                            Animation::new(std::time::Duration::from_millis(1400))
+                                .repeat()
+                                .with_max_fps(24.),
+                            |line, phase| {
+                                line.left(relative(
+                                    0.38 * (1. - (phase * std::f32::consts::TAU).cos()),
+                                ))
+                            },
+                        ),
+                )
+            },
+        )
     }
 
     fn copy_button(&self, p: Palette, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -694,6 +721,7 @@ impl Render for Popup {
                     let _ = tx.force_send(size);
                 }
             });
+        let panel = self.scrollbar.attach(panel, p, &self.scroll, cx);
         if embedded {
             panel
         } else {

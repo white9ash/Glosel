@@ -1,13 +1,13 @@
 //! 完整词条只读核对收藏状态。只有用户点击才写入，窗口复用时丢弃旧回复。
 use super::{BodyKind, DisplayMode, Palette, Popup};
-use crate::ui::{TOOLBAR_BUTTON_SIZE, toolbar_button};
+use crate::ui::{TOOLBAR_BUTTON_SIZE, symbol, toolbar_icon};
 use async_channel::{Receiver, Sender, TrySendError};
 use glosel_core::{
     RequestId,
     dictionary::{DictionarySource, EntryKind},
     vocabulary::{Record, Vocabulary, VocabularyError as Error},
 };
-use gpui::{Context, Div, Global, div, prelude::*, px};
+use gpui::{Animation, AnimationExt, Context, Div, Global, div, prelude::*, px};
 use std::{io, path::PathBuf, time::SystemTime};
 use tokio::sync::oneshot;
 
@@ -118,6 +118,7 @@ pub(super) struct State {
     pending: Option<RequestId>,
     message: Option<String>,
     failed: bool,
+    added: bool,
 }
 
 impl State {
@@ -160,6 +161,7 @@ impl State {
         }
         self.pending = None;
         self.failed = result.is_err();
+        self.added = matches!(result, Ok(Outcome::Saved(_, true)));
         self.message = match result {
             Ok(Outcome::Checked(number)) => {
                 self.membership = number.map_or(Membership::Absent, Membership::Saved);
@@ -271,8 +273,19 @@ impl Popup {
         let revision = self.revision;
         let pending = self.favorite.pending.is_some();
         let label = self.favorite.label();
+        let icon = if self.favorite.added {
+            symbol(glyph)
+                .with_animation(
+                    "favorite-added",
+                    Animation::new(std::time::Duration::from_millis(150)),
+                    |star, t| star.text_size(px(16. + 3. * (t * std::f32::consts::PI).sin())),
+                )
+                .into_any_element()
+        } else {
+            symbol(glyph).into_any_element()
+        };
         Some(
-            toolbar_button(p, key, glyph, label)
+            toolbar_icon(p, key, icon, label)
                 .when(
                     matches!(self.favorite.membership, Membership::Saved(_)),
                     |button| button.text_color(p.accent),

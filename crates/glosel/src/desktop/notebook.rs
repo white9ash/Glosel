@@ -241,6 +241,7 @@ pub(super) struct Notebook {
     exchanging: bool,
     notice: Option<String>,
     list: ScrollHandle,
+    scrollbar: ui::Scrollbar,
     detail: Entity<Popup>,
     session: Session,
     words: async_channel::Sender<(RequestId, String)>,
@@ -274,6 +275,7 @@ impl Notebook {
             exchanging: false,
             notice: None,
             list: ScrollHandle::new(),
+            scrollbar: ui::Scrollbar::default(),
             detail,
             words,
             session: Session::default(),
@@ -595,11 +597,8 @@ impl Notebook {
             .id("items")
             .role(Role::ListBox)
             .aria_label("收藏列表")
-            .w(relative(0.32))
-            .max_w(rems(22.))
-            .border_r_1()
-            .border_color(p.divider)
-            .flex_none()
+            .h_full()
+            .mr(px(12.))
             .overflow_y_scroll()
             .track_scroll(&self.list)
             .children(
@@ -660,7 +659,16 @@ impl Notebook {
                     }),
             );
         let details = div().flex_1().min_w_0().child(self.detail.clone());
-        body.child(list).child(details)
+        let sidebar = div()
+            .relative()
+            .w(relative(0.32))
+            .max_w(rems(22.))
+            .flex_none()
+            .border_r_1()
+            .border_color(p.divider)
+            .child(list);
+        body.child(self.scrollbar.attach(sidebar, p, &self.list, cx))
+            .child(details)
     }
 
     fn delete_actions(&self, p: crate::theme::Palette, id: i64, cx: &mut Context<Self>) -> Div {

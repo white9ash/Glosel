@@ -93,6 +93,8 @@ fn open_window(
                 saved: config.draft(),
                 advanced: HashSet::new(),
                 sliding: None,
+                scrolls: Default::default(),
+                scrollbar: ui::Scrollbar::default(),
                 draft: config
                     .draft()
                     .map(|s| Preferences::input(s.clone(), "请输入", cx)),
@@ -188,6 +190,8 @@ pub(super) struct Preferences {
     saved: Draft<String>,
     advanced: HashSet<EntityId>,
     sliding: Option<Bounds<Pixels>>,
+    scrolls: std::collections::HashMap<&'static str, ScrollHandle>,
+    scrollbar: ui::Scrollbar,
     draft: Draft<Entity<Field>>,
     font: Entity<Field>,
     recorder: FocusHandle,
@@ -644,6 +648,18 @@ impl Render for Preferences {
                         }))
                 }),
             );
+        let body_id = if editing {
+            match self.tab {
+                Tab::Selection => "selection-body",
+                Tab::Translation => "translation-body",
+                Tab::Dictionary => "package-body",
+                Tab::Appearance => "appearance-body",
+                Tab::Shortcuts => "shortcuts-body",
+            }
+        } else {
+            "review-body"
+        };
+        let scroll = self.scrolls.entry(body_id).or_default();
         div()
             .id("settings")
             .role(Role::Group)
@@ -679,22 +695,20 @@ impl Render for Preferences {
             .line_height(rems(1.375))
             .child(ui::window_header(p, "设置").when(editing, |bar| bar.child(tabs)))
             .child(
-                div()
-                    .id(if editing {
-                        match self.tab {
-                            Tab::Selection => "selection-body",
-                            Tab::Translation => "translation-body",
-                            Tab::Dictionary => "package-body",
-                            Tab::Appearance => "appearance-body",
-                            Tab::Shortcuts => "shortcuts-body",
-                        }
-                    } else {
-                        "review-body"
-                    })
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .child(content),
+                self.scrollbar.attach(
+                    div().relative().flex_1().min_h_0().child(
+                        div()
+                            .id(body_id)
+                            .h_full()
+                            .mr(px(12.))
+                            .overflow_y_scroll()
+                            .track_scroll(scroll)
+                            .child(content.pr_1()),
+                    ),
+                    p,
+                    scroll,
+                    cx,
+                ),
             )
             .when_some(self.message.clone(), |body, msg| {
                 let (ink, background, msg) = match msg {

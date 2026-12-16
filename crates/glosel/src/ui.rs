@@ -1,5 +1,7 @@
 //! 划词弹窗、设置和生词本共享的标题、工具栏和词条排版。
 mod logo;
+mod scrollbar;
+pub(crate) use scrollbar::Scrollbar;
 
 use crate::theme::Palette;
 use gpui::{prelude::*, *};
@@ -103,7 +105,7 @@ pub(crate) fn symbol(glyph: &'static str) -> Div {
     div()
         .font_family("Segoe MDL2 Assets")
         .flex_none()
-        .text_size(px(14.))
+        .text_size(px(16.))
         .line_height(px(16.))
         .child(glyph)
 }
@@ -228,8 +230,17 @@ pub(crate) fn toolbar_button(
     glyph: &'static str,
     label: &'static str,
 ) -> Stateful<Div> {
-    action_icon(p, id, symbol(glyph), label)
-        .hover(move |s| s.bg(p.hover))
+    toolbar_icon(p, id, symbol(glyph), label)
+}
+
+pub(crate) fn toolbar_icon(
+    p: Palette,
+    id: &'static str,
+    icon: impl IntoElement,
+    label: &'static str,
+) -> Stateful<Div> {
+    action_icon(p, id, icon, label)
+        .hover(move |s| s.bg(p.tint).text_color(p.accent))
         .size(px(TOOLBAR_BUTTON_SIZE))
         .p_0()
         .justify_center()
