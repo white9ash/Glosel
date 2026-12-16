@@ -1,5 +1,6 @@
 //! 仅在一次点击后才创建播放线程。队列最多保留一次待播放请求。
-use super::{ActionHint, Flyout, Popup, action_button, action_icon};
+mod speaker;
+use super::{ActionHint, Flyout, Popup, action_icon};
 use crate::speech_worker::{Settings, Source};
 use async_channel::{Receiver, Sender, bounded};
 use glosel_core::config::Speech;
@@ -185,7 +186,7 @@ impl Popup {
         self.speech_error.is_some()
     }
 
-    // 每次点击独享回复通道，同一结果切换口音后，旧的停止按钮和异步回复都应失效。
+    // 只允许当前通道结束播放，切换口音后迟到的点击和异步回复都应失效。
     fn finish_speech(&mut self, result: &Receiver<Event>, error: Option<String>) -> bool {
         if !self
             .pending
@@ -262,26 +263,27 @@ impl Popup {
         cx.notify();
     }
 
-    pub(super) fn stop_button(
-        &self,
-        p: Flyout,
-        cx: &mut Context<Self>,
-    ) -> Option<impl IntoElement> {
-        let result = self.pending.as_ref()?.0.clone();
-        let id = self.id;
-        Some(
-            action_button(p, "stop-speech", "\u{e71a}", "停止")
-                .text_color(p.accent)
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    if this.id == id && this.finish_speech(&result, None) {
-                        this.speech_source = None;
-                        if let Some(player) = &mut this.player {
-                            player.release();
-                        }
-                        cx.notify();
-                    }
-                })),
-        )
+    fn stop_speech(&mut self, result: &Receiver<Event>) -> bool {
+        if !self.finish_speech(result, None) {
+            return false;
+        }
+        self.speech_source = None;
+        if let Some(player) = &mut self.player {
+            player.release();
+        }
+        true
+    }
+
+    fn active_speech(&self, action: Action) -> Option<&Receiver<Event>> {
+        self.pending
+            .as_ref()
+            .filter(|p| p.1 == action)
+            .map(|p| &p.0)
+    }
+
+    fn playing(&self, action: Action) -> bool {
+        self.active_speech(action).is_some()
+            && !matches!(self.speech_source, None | Some(Source::Loading))
     }
 
     pub(super) fn speech_bar(&self, bar: Div, p: Flyout, cx: &mut Context<Self>) -> Div {
@@ -298,18 +300,21 @@ impl Popup {
             return bar;
         };
         for &action in offer.actions() {
-            let (key, label) = match action {
-                Action::American => ("speak-us", "美式发音"),
-                Action::British => ("speak-gb", "英式发音"),
-                Action::Read => ("speak-original", "朗读原文"),
+            let (key, label, stop_label) = match action {
+                Action::American => ("speak-us", "美式发音", "停止美式发音"),
+                Action::British => ("speak-gb", "英式发音", "停止英式发音"),
+                Action::Read => ("speak-original", "朗读原文", "停止朗读"),
             };
-            let active = self
-                .pending
-                .as_ref()
-                .is_some_and(|pending| pending.1 == action);
-            let mut button = action_icon(p, key, "\u{e767}", label)
-                .text_color(p.accent)
-                .max_w_full();
+            let current = self.active_speech(action).cloned();
+            let active = current.is_some();
+            let mut button = action_icon(
+                p,
+                key,
+                speaker::icon(p.accent, self.playing(action)),
+                if active { stop_label } else { label },
+            )
+            .text_color(p.accent)
+            .max_w_full();
             if let Some(entry) = self.entry.as_ref().filter(|_| self.is_word()) {
                 let (accent, ipa) = accent_label(action, &entry.phonetics);
                 button = button
@@ -333,19 +338,22 @@ impl Popup {
                     .hover(move |s| s.bg(if active { p.highlight } else { p.hover }))
                     .when(active, |b| b.bg(p.highlight))
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        if this.id == id
-                            && let Some(request) = this
-                                .speech
-                                .as_ref()
-                                .and_then(|s| s.request(this.id, action))
+                        if this.id != id {
+                            return;
+                        }
+                        if let Some(result) = &current {
+                            if this.stop_speech(result) {
+                                cx.notify();
+                            }
+                        } else if let Some(request) = this
+                            .speech
+                            .as_ref()
+                            .and_then(|s| s.request(this.id, action))
                         {
                             this.speak(request, cx);
                         }
                     })),
             );
-        }
-        if !self.is_word() {
-            bar = bar.children(self.stop_button(p, cx));
         }
         let settings = cx.try_global::<Settings>().map(|s| s.0).unwrap_or_default();
         let label = match self.speech_source.as_ref() {
@@ -538,6 +546,47 @@ mod tests {
     }
 
     #[test]
+    fn speaker_only_animates_for_the_current_playback_source() {
+        let mut popup = Popup::default();
+        let (tx, result) = bounded(1);
+        popup.pending = Some(Pending(result.clone(), Action::British));
+        assert!(!popup.playing(Action::British));
+        popup.speech_source = Some(Source::Loading);
+        assert!(!popup.playing(Action::British));
+        popup.speech_source = Some(Source::System { fallback: true });
+        assert!(popup.playing(Action::British));
+        assert!(!popup.playing(Action::American));
+        assert!(popup.finish_speech(&result, None));
+        assert!(tx.is_closed());
+        assert!(!popup.playing(Action::British));
+        assert!(popup.speech_source.is_some());
+    }
+
+    #[test]
+    fn clicking_active_read_button_cancels_and_releases_playback() {
+        let (queue, jobs) = bounded(1);
+        let (tx, result) = bounded(1);
+        let mut popup = Popup {
+            pending: Some(Pending(result.clone(), Action::Read)),
+            speech_source: Some(Source::Piper),
+            player: Some(Player {
+                queue,
+                generation: 0,
+            }),
+            ..Default::default()
+        };
+        assert!(popup.playing(Action::Read));
+        let current = popup.active_speech(Action::Read).unwrap().clone();
+        assert!(popup.stop_speech(&current));
+        assert!(tx.is_closed());
+        assert!(jobs.try_recv().unwrap().is_none());
+        assert!(!popup.playing(Action::Read));
+        assert!(popup.speech_source.is_none());
+        assert!(!popup.finish_speech(&result, Some("迟到错误".into())));
+        assert!(popup.speech_error.is_none());
+    }
+
+    #[test]
     fn b09_old_speech_cannot_stop_or_overwrite_a_new_accent() {
         let language = Language::parse("en").unwrap();
         let missing = |action| speech_message(action, &language, SpeechError::MissingVoice);
@@ -550,10 +599,14 @@ mod tests {
         popup.pending = Some(Pending(first.clone(), Action::British));
         popup.pending = Some(Pending(second.clone(), Action::American));
         assert!(tx.is_closed());
-        assert!(!popup.finish_speech(&first, None));
+        popup.speech_source = Some(Source::System { fallback: false });
+        assert!(!popup.stop_speech(&first));
+        assert!(!popup.playing(Action::British));
+        assert!(popup.playing(Action::American));
         assert!(!popup.finish_speech(&first, Some(missing(Action::British))));
         assert!(!next.is_closed());
         assert!(popup.finish_speech(&second, Some(missing(Action::American))));
+        assert!(!popup.playing(Action::American));
         assert_eq!(popup.speech_error, Some(missing(Action::American)));
         let (tx, stale) = bounded(1);
         popup.pending = Some(Pending(stale.clone(), Action::British));

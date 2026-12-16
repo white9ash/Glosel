@@ -449,11 +449,19 @@ impl Render for ActionHint {
     }
 }
 
-// 图形使用 Windows 自带的符号字体，文字仍沿用用户设置。
+fn symbol(glyph: &'static str) -> Div {
+    div()
+        .font_family("Segoe MDL2 Assets")
+        .flex_none()
+        .text_size(px(14.))
+        .line_height(px(16.))
+        .child(glyph)
+}
+
 fn action_icon(
     p: Flyout,
     id: &'static str,
-    glyph: &'static str,
+    icon: impl IntoElement,
     label: &'static str,
 ) -> Stateful<Div> {
     div()
@@ -472,14 +480,7 @@ fn action_icon(
         .text_color(p.text)
         .cursor_pointer()
         .active(move |s| s.bg(p.pressed))
-        .child(
-            div()
-                .font_family("Segoe MDL2 Assets")
-                .flex_none()
-                .text_size(px(14.))
-                .line_height(px(16.))
-                .child(glyph),
-        )
+        .child(icon)
 }
 
 const TOOLBAR_BUTTON_SIZE: f32 = 30.;
@@ -490,7 +491,7 @@ fn toolbar_button(
     glyph: &'static str,
     label: &'static str,
 ) -> Stateful<Div> {
-    action_icon(p, id, glyph, label)
+    action_icon(p, id, symbol(glyph), label)
         .hover(move |s| s.bg(p.hover))
         .size(px(TOOLBAR_BUTTON_SIZE))
         .p_0()
@@ -505,7 +506,7 @@ fn action_button(
     glyph: &'static str,
     label: &'static str,
 ) -> Stateful<Div> {
-    action_icon(p, id, glyph, label)
+    action_icon(p, id, symbol(glyph), label)
         .hover(move |s| s.bg(p.hover))
         .child(label)
 }
@@ -582,10 +583,6 @@ impl Popup {
             .items_center()
             .justify_end()
             .gap_1()
-            // 单词的发音行会随长释义滚出视区，停止操作始终放在固定栏。
-            .when(self.is_word(), |actions| {
-                actions.children(self.stop_button(p, cx))
-            })
             .children(self.favorite_button(p, cx))
             .when(
                 self.missing_dictionary && cx.has_global::<SettingsLink>(),
