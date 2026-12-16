@@ -322,7 +322,7 @@ fn start_session(
     let check = matches!(mode, RunMode::CheckUia | RunMode::Copy(_, true));
     let web_window = matches!(mode, RunMode::WebWindow);
     let entry = if plan.listening == glosel_platform::Listening::Preview {
-        format!("左击「译」或按 {}", keys.translate)
+        format!("左击「T」或按 {}", keys.translate)
     } else {
         format!("按 {}", keys.translate)
     };

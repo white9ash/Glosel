@@ -282,7 +282,7 @@ impl Render for Welcome {
         let detail = match provider {
             Provider::Offline => "仅查本地英文单词和短语，不联网。",
             Provider::GoogleWeb => {
-                "本地未命中或未安装词库时，点击「译」或按 Alt + Q 可能将原文放入 Google 网页请求 URL。"
+                "本地未命中或未安装词库时，点击「T」或按 Alt + Q 可能将原文放入 Google 网页请求 URL。"
             }
             Provider::GoogleCloud => {
                 "本地未命中或未安装词库时，允许将原文发给 Google Cloud，可能计费。请先添加 Windows 普通凭据 Glosel/GoogleTranslation/v2。"

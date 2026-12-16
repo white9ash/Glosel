@@ -98,7 +98,7 @@ unsafe extern "system" fn icon_proc(
     if message == WM_MOUSEACTIVATE {
         return MA_NOACTIVATE as isize;
     }
-    // 图标没有标题栏和可拖动边框。整个窗口均为客户区，避免系统预留的左右边框裁掉“译”。
+    // 图标没有标题栏和可拖动边框。整个窗口均为客户区，避免系统预留的左右边框裁掉“T”。
     if message == WM_NCCALCSIZE {
         return 0;
     }

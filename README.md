@@ -2,7 +2,7 @@
 
 [![Windows CI](https://github.com/white9ash/Glosel/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/white9ash/Glosel/actions/workflows/ci.yml)　Windows x64 · 开发预览 · [MIT](LICENSE)
 
-**在原文旁查词，按 Esc 继续阅读。** Glosel 是一款用 Rust 和 GPUI 开发的 Windows 划词翻译工具。读网页、论文或代码时，选中文字，点击「译」或按 <kbd>Alt</kbd> + <kbd>Q</kbd> 查看结果。选中文字或出现图标时，Glosel 不会发起翻译请求。
+**在原文旁查词，按 Esc 继续阅读。** Glosel 是一款用 Rust 和 GPUI 开发的 Windows 划词翻译工具。读网页、论文或代码时，选中文字，点击「T」或按 <kbd>Alt</kbd> + <kbd>Q</kbd> 查看结果。选中文字或出现图标时，Glosel 不会发起翻译请求。
 
 [快速开始](#快速开始) · [安装与恢复](docs/user/installation.md) · [使用手册](docs/user/usage.md) · [配置与隐私](docs/user/privacy.md) · [故障排查](docs/user/troubleshooting.md) · [变更日志](CHANGELOG.md)
 
@@ -45,7 +45,7 @@ cargo build --locked --release -p glosel
 
 ## 联网与兼容性
 
-- **默认离线。** 模拟复制默认关闭。整句翻译需要另选服务。点击「译」和按快捷键共用服务配置，允许按序转交后，同一原文可能发送给多个服务。启用在线录音后，点击口音按钮才会请求单词音频。详见[数据去向](docs/user/privacy.md#哪些动作会发送数据)。
+- **默认离线。** 模拟复制默认关闭。整句翻译需要另选服务。点击「T」和按快捷键共用服务配置，允许按序转交后，同一原文可能发送给多个服务。启用在线录音后，点击口音按钮才会请求单词音频。详见[数据去向](docs/user/privacy.md#哪些动作会发送数据)。
 - **翻译服务。** Google 网页翻译为实验选项，原文进入请求 URL，实测曾遇限流。选用 Google 服务时，译文由 Google Translate 自动生成。[Google Cloud](https://cloud.google.com/translate) 和 [OpenAI 兼容服务](docs/user/usage.md#多服务配置)需要自备凭据，可能计费，真实账户仍待验证。请将密钥保存在 [Windows 凭据管理器](docs/user/usage.md#独立服务凭据)。
 - **系统与应用。** 已测 Windows 11 x64 单屏 125% 缩放，Windows 10 22H2 和多屏仍待验证。VS Code 可能需要读屏优化，Edge PDF 末词和跨行选区可能被拒绝。详见[兼容性与排查办法](docs/user/troubleshooting.md#应用兼容性)。
 

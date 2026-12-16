@@ -66,7 +66,7 @@ impl Render for Icon {
                 MouseButton::Right,
                 cx.listener(|view, _, _, _| view.finish(false)),
             )
-            .child("译")
+            .child("T")
     }
 }
 
