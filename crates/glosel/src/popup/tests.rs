@@ -19,7 +19,7 @@ impl Popup {
             let entry = self.entry.as_ref().unwrap();
             assert_eq!(entry.original, original);
             if kind == super::EntryKind::Phrase {
-                assert!(super::word_details(entry).is_empty());
+                assert!(super::word_details(entry, false).is_empty());
             }
         } else {
             assert_eq!(self.mode, DisplayMode::Ready(BodyKind::Text));
@@ -253,7 +253,8 @@ fn dictionary_result_does_not_inherit_google_badge() {
 
 #[test]
 fn dictionary_tag_styles_preserve_multiline_selection_and_clear_on_reuse() {
-    use glosel_core::{config::Theme, dictionary::Sense};
+    use super::definitions::{local_selection, rows};
+    use glosel_core::dictionary::Sense;
     let mut popup = Popup::default();
     let mut entry = super::sample_entry("奔跑");
     entry.senses[0].part_of_speech = Some("vi.".into());
@@ -276,24 +277,59 @@ fn dictionary_tag_styles_preserve_multiline_selection_and_clear_on_reuse() {
     assert_eq!(popup.tags, [0..3, end..end + 2]);
     popup.select_from(end + 1);
     popup.finish_selection(1);
-    let palette = super::Flyout::new(Theme::Light, gpui::WindowAppearance::Light);
-    let runs = popup.highlights(palette).collect::<Vec<_>>();
-    assert_eq!(runs.len(), 5);
-    for (range, style) in runs {
-        assert_eq!(
-            style.background_color.is_some(),
-            popup.selection.contains(&range.start)
-        );
-        assert_eq!(
-            style.font_style == Some(gpui::FontStyle::Italic),
-            popup.tags.iter().any(|r| r.contains(&range.start))
-        );
-    }
+    let parts = rows(text.len(), &popup.tags);
+    assert_eq!(
+        parts,
+        [
+            (Some(0..3), 4..end - 1),
+            (Some(end..end + 2), end + 3..text.len())
+        ]
+    );
+    assert_eq!(local_selection(&(0..3), &popup.selection), Some(1..3));
+    assert_eq!(
+        local_selection(&parts[0].1, &popup.selection),
+        Some(0.."奔跑\n运转\n运行".len())
+    );
+    assert_eq!(
+        local_selection(&(end..end + 2), &popup.selection),
+        Some(0..1)
+    );
+    assert_eq!(local_selection(&parts[1].1, &popup.selection), None);
     assert_eq!(popup.copy_text(), Some("i. 奔跑\n运转\n运行\nn"));
     popup.apply(Update::Reset);
     popup.apply(Update::Chunk("新的译文".into()));
     assert!(!popup.is_word());
-    assert!(popup.highlights(palette).next().is_none());
+    assert!(popup.tags.is_empty());
+    assert_eq!(
+        rows(popup.body().len(), &popup.tags),
+        [(None, 0.."新的译文".len())]
+    );
+}
+
+#[test]
+fn untagged_first_sense_and_multibyte_tags_keep_their_original_offsets() {
+    use super::definitions::{local_selection, rows};
+    use glosel_core::dictionary::Sense;
+    let mut entry = super::sample_entry("推进");
+    entry.senses.push(Sense {
+        part_of_speech: Some("名词".into()),
+        meaning: "进展，进步".into(),
+    });
+    let mut popup = Popup::default();
+    popup.apply(Update::Dictionary(entry));
+    popup.apply(Update::End(Ok(())));
+    let parts = rows(popup.text.len(), &popup.tags);
+    assert_eq!(parts[0], (None, 0.."推进".len()));
+    let tag = parts[1].0.as_ref().unwrap();
+    assert_eq!(&popup.text[tag.clone()], "名词");
+    assert_eq!(&popup.text[parts[1].1.clone()], "进展，进步");
+    popup.select_from("推".len());
+    popup.finish_selection(parts[1].1.start + "进展".len());
+    assert_eq!(
+        local_selection(tag, &popup.selection),
+        Some(0.."名词".len())
+    );
+    assert_eq!(popup.copy_text(), Some("进\n名词 进展"));
 }
 
 #[test]
@@ -308,11 +344,13 @@ fn b06_dictionary_headings_are_separate_from_the_selectable_body() {
     entry.lemmatized = true;
     entry.senses[0].part_of_speech = Some("vi.".into());
     entry.phonetics.general = Some("rʌn".into());
-    assert_eq!(super::word_details(&entry), ["原形  run", "/rʌn/"]);
+    assert_eq!(super::word_details(&entry, false), ["原形  run", "/rʌn/"]);
+    assert_eq!(super::word_details(&entry, true), ["原形  run", "/rʌn/"]);
     entry.phonetics.british = Some("rʌn".into());
+    assert_eq!(super::word_details(&entry, true), ["原形  run"]);
     entry.phonetics.american = Some("rʌn".into());
     assert_eq!(
-        super::word_details(&entry),
+        super::word_details(&entry, false),
         ["原形  run", "英 /rʌn/", "美 /rʌn/"]
     );
     popup.apply(Update::Dictionary(entry));
@@ -333,7 +371,7 @@ fn b06_dictionary_headings_are_separate_from_the_selectable_body() {
         part_of_speech: None,
         meaning: "顾及".into(),
     });
-    assert!(super::word_details(&phrase).is_empty());
+    assert!(super::word_details(&phrase, false).is_empty());
     popup.apply(Update::Dictionary(phrase));
     popup.apply(Update::End(Ok(())));
     assert_eq!(

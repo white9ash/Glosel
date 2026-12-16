@@ -24,9 +24,9 @@ mod timing;
 mod vscode;
 #[cfg(windows)]
 pub use desktop::{
-    Command, ICON_PADDING, ICON_RADIUS, ICON_SIZE, Listening, PopupPlacement, Tray, WindowCheck,
-    check_hotkeys, hide_icon, hide_popup, icon_hit_test, position_popup, position_popup_at,
-    shifted_digit, show_icon, show_icon_with_check,
+    Command, ICON_PADDING, ICON_RADIUS, ICON_SIZE, Listening, POPUP_PADDING, POPUP_RADIUS,
+    PopupPlacement, Tray, WindowCheck, check_hotkeys, hide_icon, hide_popup, icon_hit_test,
+    position_popup, position_popup_at, shifted_digit, show_icon, show_icon_with_check,
 };
 #[cfg(windows)]
 pub use selection::{Foreground, SelectionError, SelectionSnapshot, SelectionSource};

@@ -1,3 +1,4 @@
+mod definitions;
 pub(crate) mod favorite;
 mod speech;
 use crate::startup::Service;
@@ -6,6 +7,7 @@ use anyhow::{Result, bail};
 use glosel_core::dictionary::{DictionaryEntry, DictionarySource, EntryKind};
 use glosel_core::speech::{Access, Language, Offer};
 use glosel_core::{Failure, RequestId, Update};
+use glosel_platform::{POPUP_PADDING, POPUP_RADIUS};
 use gpui::{prelude::*, *};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::{
@@ -151,6 +153,7 @@ pub struct Popup {
     anchor: Option<usize>,
     selection: Range<usize>,
     copied: bool,
+    copy_feedback: Option<Task<()>>,
     missing_dictionary: bool,
     mode: DisplayMode,
     source: Source,
@@ -390,6 +393,7 @@ impl Popup {
         self.anchor = Some(self.text.floor_char_boundary(pos));
         self.selection = 0..0;
         self.copied = false;
+        self.copy_feedback = None;
     }
 
     fn select_to(&mut self, pos: usize) {
@@ -470,6 +474,7 @@ fn action_icon(
         .child(
             div()
                 .font_family("Segoe MDL2 Assets")
+                .flex_none()
                 .text_size(px(14.))
                 .line_height(px(16.))
                 .child(glyph),
@@ -616,6 +621,17 @@ impl Popup {
                         if this.copy_to(|value| {
                             cx.write_to_clipboard(ClipboardItem::new_string(value.to_owned()));
                         }) {
+                            // 替换任务或复用窗口会取消旧计时，连续复制从最后一次重新计算。
+                            let delay = cx
+                                .background_executor()
+                                .timer(std::time::Duration::from_millis(1500));
+                            this.copy_feedback = Some(cx.spawn(async move |this, cx| {
+                                delay.await;
+                                let _ = this.update(cx, |popup, cx| {
+                                    popup.copied = false;
+                                    cx.notify();
+                                });
+                            }));
                             cx.notify();
                         }
                     })),
@@ -629,8 +645,7 @@ impl Popup {
             .flex_none()
             .pl_4()
             .pr_2()
-            .py(px(6.))
-            .bg(p.toolbar)
+            .py(px(4.))
             .border_b_1()
             .border_color(p.divider)
             .child(title)
@@ -643,13 +658,10 @@ impl Render for Popup {
         let (p, font) = Flyout::resolve(window, cx);
         let id = self.id;
         let revision = self.revision;
-        let styled = StyledText::new(self.body().to_owned()).with_highlights(self.highlights(p));
-        let layout = styled.layout().clone();
+        let (definitions, layout) = self.definitions(p);
         let down = layout.clone();
         let up = layout.clone();
-        let definitions = div()
-            .w_full()
-            .flex_none()
+        let definitions = definitions
             .when(!self.has_result_body(), |body| {
                 body.text_color(if matches!(self.mode, DisplayMode::Failure(_)) {
                     p.warn
@@ -664,14 +676,10 @@ impl Render for Popup {
                     if this.id != id || this.revision != revision || !this.can_copy() {
                         return;
                     }
-                    let pos = down
-                        .index_for_position(event.position)
-                        .unwrap_or_else(|n| n);
-                    this.select_from(pos);
+                    this.select_from(down.index(event.position));
                     cx.notify();
                 }),
-            )
-            .child(styled);
+            );
         // 保持滚动容器只有一个测量项，词头和音标参与排版但不参与正文选取。
         let content = div()
             .flex()
@@ -695,11 +703,16 @@ impl Render for Popup {
         let scroll = self.scroll.clone();
         let measurements = self.measurements.clone();
         let last = self.last_measurement.clone();
-        div()
+        let panel = div()
             .size_full()
             .flex()
             .flex_col()
             .bg(p.surface)
+            .rounded(px(POPUP_RADIUS as f32))
+            .shadow(vec![
+                BoxShadow::new(px(0.), px(1.), black().opacity(0.08)).blur_radius(px(1.5)),
+                BoxShadow::new(px(0.), px(2.), black().opacity(0.13)).blur_radius(px(4.)),
+            ])
             .border_1()
             .border_color(p.border)
             .text_color(p.text)
@@ -713,6 +726,7 @@ impl Render for Popup {
                 let footer = div()
                     .px_2()
                     .py_1()
+                    .rounded_b(px((POPUP_RADIUS - 1) as f32))
                     .bg(p.toolbar)
                     .border_t_1()
                     .border_color(p.divider);
@@ -724,10 +738,7 @@ impl Render for Popup {
                     this.anchor = None;
                 }
                 if this.anchor.is_some() && this.id == id && this.revision == revision {
-                    let pos = layout
-                        .index_for_position(event.position)
-                        .unwrap_or_else(|n| n);
-                    this.select_to(pos);
+                    this.select_to(layout.index(event.position));
                     cx.notify();
                 }
             }))
@@ -736,8 +747,7 @@ impl Render for Popup {
                 cx.listener(move |this, event: &MouseUpEvent, _, cx| {
                     if this.anchor.is_some() && this.id == id && this.revision == revision {
                         // 快速拖动可能没有中间移动事件，松手时再核对一次终点。
-                        let pos = up.index_for_position(event.position).unwrap_or_else(|n| n);
-                        this.finish_selection(pos);
+                        this.finish_selection(up.index(event.position));
                         cx.notify();
                     }
                 }),
@@ -765,14 +775,15 @@ impl Render for Popup {
                 if last.replace(Some(size)) != Some(size) {
                     let _ = tx.force_send(size);
                 }
-            })
+            });
+        div().size_full().p(px(POPUP_PADDING as f32)).child(panel)
     }
 }
 
 #[cfg(test)]
 mod tests;
 
-fn word_details(entry: &DictionaryEntry) -> Vec<String> {
+fn word_details(entry: &DictionaryEntry, grouped: bool) -> Vec<String> {
     if entry.kind() != EntryKind::Word {
         return Vec::new();
     }
@@ -781,10 +792,10 @@ fn word_details(entry: &DictionaryEntry) -> Vec<String> {
         details.push(format!("原形  {}", entry.headword));
     }
     let sounds = &entry.phonetics;
-    if let Some(uk) = &sounds.british {
+    if !grouped && let Some(uk) = &sounds.british {
         details.push(format!("英 /{uk}/"));
     }
-    if let Some(us) = &sounds.american {
+    if !grouped && let Some(us) = &sounds.american {
         details.push(format!("美 /{us}/"));
     }
     if sounds.british.is_none()
@@ -800,23 +811,6 @@ fn word_details(entry: &DictionaryEntry) -> Vec<String> {
 }
 
 impl Popup {
-    fn highlights(&self, p: Flyout) -> impl Iterator<Item = (Range<usize>, HighlightStyle)> {
-        // 合并重叠的词性与选区样式。正文始终只有一个布局，选中时不改变字形和字节索引。
-        let tag = HighlightStyle {
-            color: Some(p.muted.into()),
-            font_style: Some(FontStyle::Italic),
-            ..Default::default()
-        };
-        let selection = HighlightStyle {
-            background_color: Some(p.highlight.into()),
-            ..Default::default()
-        };
-        combine_highlights(
-            self.tags.iter().cloned().map(move |range| (range, tag)),
-            (!self.selection.is_empty()).then_some((self.selection.clone(), selection)),
-        )
-    }
-
     fn entry_heading(&self, p: Flyout, entry: &DictionaryEntry, cx: &mut Context<Self>) -> Div {
         let word = self.is_word();
         let heading = div().flex().flex_col().w_full().mb_2().child(
@@ -831,11 +825,15 @@ impl Popup {
         if !word {
             return heading;
         }
-        let details = div().line_height(rems(1.25)).text_color(p.muted).children(
-            word_details(entry)
-                .into_iter()
-                .map(|item| div().child(item)),
-        );
+        let details = div()
+            .mt_1()
+            .line_height(rems(1.25))
+            .text_color(p.muted)
+            .children(
+                word_details(entry, self.speech.is_some())
+                    .into_iter()
+                    .map(|item| div().child(item)),
+            );
         heading.child(self.speech_bar(details, p, cx))
     }
 }

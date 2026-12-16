@@ -1,11 +1,12 @@
 //! 仅在一次点击后才创建播放线程。队列最多保留一次待播放请求。
-use super::{Flyout, Popup, action_button};
+use super::{Flyout, Popup, action_button, action_icon};
 use crate::speech_worker::{Settings, Source};
 use async_channel::{Receiver, Sender, bounded};
 use glosel_core::config::Speech;
+use glosel_core::dictionary::Phonetics;
 use glosel_core::speech::{Action, Language, Request};
 use glosel_platform::speech::SpeechError;
-use gpui::{Context, Div, div, prelude::*};
+use gpui::{Context, Div, div, prelude::*, px, rems};
 
 type Outcome = Result<(), SpeechError>;
 #[derive(Debug, PartialEq, Eq)]
@@ -18,7 +19,7 @@ pub(super) struct Player {
     queue: Sender<Option<Job>>,
     generation: u64,
 }
-pub(super) struct Pending(Receiver<Event>);
+pub(super) struct Pending(Receiver<Event>, Action);
 
 impl Drop for Pending {
     fn drop(&mut self) {
@@ -48,10 +49,11 @@ impl Player {
     fn submit(&self, request: Request) -> Result<Pending, SpeechError> {
         // 查找、所选来源、可选回退和终态各至多一次。
         let (tx, rx) = bounded(4);
+        let action = request.action;
         self.queue
             .force_send(Some(Job(request, tx, self.generation)))
             .map_err(|_| SpeechError::Unavailable)?;
-        Ok(Pending(rx))
+        Ok(Pending(rx, action))
     }
 
     pub(super) fn release(&mut self) {
@@ -100,6 +102,19 @@ fn speech_message(action: Action, language: &Language, error: SpeechError) -> St
         Action::Read => language.tag(),
     };
     format!("缺少 {tag} 语音，请在 Windows 语言设置中添加")
+}
+
+// 通用音标由词头单独展示，绝不复制到两个口音按钮上。
+fn accent_label(action: Action, sounds: &Phonetics) -> (&'static str, Option<String>) {
+    let (short, full, ipa) = match action {
+        Action::British => ("英", "英式", &sounds.british),
+        Action::American => ("美", "美式", &sounds.american),
+        Action::Read => return ("朗读原文", None),
+    };
+    match ipa {
+        Some(sound) => (short, Some(format!("/{sound}/"))),
+        None => (full, None),
+    }
 }
 
 impl Popup {
@@ -236,7 +251,7 @@ impl Popup {
             .items_center()
             .flex_wrap()
             .flex_none()
-            .gap_x_1()
+            .gap_x_2()
             .gap_y_1()
             .text_sm();
         let Some(offer) = self.speech.as_ref() else {
@@ -244,13 +259,42 @@ impl Popup {
         };
         for &action in offer.actions() {
             let (key, label) = match action {
-                Action::American => ("speak-us", "美式"),
-                Action::British => ("speak-gb", "英式"),
+                Action::American => ("speak-us", "美式发音"),
+                Action::British => ("speak-gb", "英式发音"),
                 Action::Read => ("speak-original", "朗读原文"),
             };
+            let active = self
+                .pending
+                .as_ref()
+                .is_some_and(|pending| pending.1 == action);
+            let mut button = action_icon(p, key, "\u{e767}", label)
+                .text_color(p.accent)
+                .max_w_full();
+            if let Some(entry) = self.entry.as_ref().filter(|_| self.is_word()) {
+                let (accent, ipa) = accent_label(action, &entry.phonetics);
+                button = button
+                    .bg(p.sound)
+                    .rounded(px(6.))
+                    .flex_row_reverse()
+                    .gap(px(6.))
+                    .when_some(ipa, |button, ipa| {
+                        button.child(
+                            div()
+                                .min_w_0()
+                                .text_size(rems(0.875))
+                                .text_color(p.text)
+                                .child(ipa),
+                        )
+                    })
+                    .child(div().flex_none().child(accent));
+            } else {
+                button = button.child(label);
+            }
             bar = bar.child(
-                action_button(p, key, "\u{e767}", label)
-                    .text_color(p.accent)
+                button
+                    .when(active, |b| {
+                        b.bg(p.highlight).hover(move |s| s.bg(p.highlight))
+                    })
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if this.id == id
                             && let Some(request) = this
@@ -333,6 +377,28 @@ mod tests {
         speech::{Access, Language, Offer},
     };
     use std::{sync::mpsc, time::Duration};
+
+    #[test]
+    fn accent_groups_only_use_their_own_phonetics() {
+        let mut sounds = Phonetics {
+            general: Some("test".into()),
+            ..Default::default()
+        };
+        assert_eq!(accent_label(Action::British, &sounds), ("英式", None));
+        assert_eq!(accent_label(Action::American, &sounds), ("美式", None));
+        sounds.british = Some("ədˈvɑːns".into());
+        assert_eq!(
+            accent_label(Action::British, &sounds),
+            ("英", Some("/ədˈvɑːns/".into()))
+        );
+        assert_eq!(accent_label(Action::American, &sounds), ("美式", None));
+        sounds.american = Some("ədˈvæns".into());
+        assert_eq!(
+            accent_label(Action::American, &sounds),
+            ("美", Some("/ədˈvæns/".into()))
+        );
+        assert_eq!(accent_label(Action::Read, &sounds), ("朗读原文", None));
+    }
 
     #[test]
     fn c11_selection_change_and_popup_drop_cancel_inflight_speech() {
@@ -429,8 +495,8 @@ mod tests {
         let mut popup = Popup::default();
         let (tx, first) = bounded(1);
         let (next, second) = bounded(1);
-        popup.pending = Some(Pending(first.clone()));
-        popup.pending = Some(Pending(second.clone()));
+        popup.pending = Some(Pending(first.clone(), Action::British));
+        popup.pending = Some(Pending(second.clone(), Action::American));
         assert!(tx.is_closed());
         assert!(!popup.finish_speech(&first, None));
         assert!(!popup.finish_speech(&first, Some(missing(Action::British))));
@@ -438,7 +504,7 @@ mod tests {
         assert!(popup.finish_speech(&second, Some(missing(Action::American))));
         assert_eq!(popup.speech_error, Some(missing(Action::American)));
         let (tx, stale) = bounded(1);
-        popup.pending = Some(Pending(stale.clone()));
+        popup.pending = Some(Pending(stale.clone(), Action::British));
         popup.reset(None, super::super::Source::Echo);
         assert!(tx.is_closed());
         assert!(!popup.finish_speech(&stale, Some(missing(Action::British))));

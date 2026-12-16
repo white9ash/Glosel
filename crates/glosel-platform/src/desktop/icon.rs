@@ -28,17 +28,8 @@ pub fn icon_hit_test(x: i32, y: i32, width: i32, height: i32) -> bool {
 }
 
 fn inside_button(x: i32, y: i32, width: i32, height: i32) -> bool {
-    if !(0..width).contains(&x) || !(0..height).contains(&y) {
-        return false;
-    }
     let radius = width.min(height) as f32 * ICON_RADIUS as f32 / ICON_SIZE as f32;
-    let distance = |pos: i32, span: i32| {
-        let inset = pos.min(span - 1 - pos) as f32 + 0.5;
-        (radius - inset).max(0.)
-    };
-    let dx = distance(x, width);
-    let dy = distance(y, height);
-    dx * dx + dy * dy <= radius * radius
+    super::rounded_hit(x, y, width, height, radius)
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -206,9 +197,7 @@ pub fn show_icon_with_check(
             style
         };
         let frame = GetWindowLongW(hwnd, GWL_STYLE) as u32;
-        let borderless = (frame
-            & !(WS_CAPTION | WS_THICKFRAME | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX))
-            | WS_POPUP;
+        let borderless = super::borderless(frame);
         if style == 0
             || (frame != borderless && SetWindowLongW(hwnd, GWL_STYLE, borderless as i32) == 0)
             || SetWindowLongW(hwnd, GWL_EXSTYLE, (next | WS_EX_NOACTIVATE) as i32) == 0

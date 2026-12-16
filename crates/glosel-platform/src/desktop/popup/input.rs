@@ -1,9 +1,10 @@
 //! GPUI 默认在 WM_MOUSEACTIVATE 时激活窗口。结果窗需要接收鼠标，同时保留原应用焦点。
-use super::{Anchor, Frame, WindowCheck};
+use super::{Anchor, Frame, POPUP_PADDING, POPUP_RADIUS, WindowCheck};
 use std::{cell::Cell, io, ptr::null_mut};
 use windows_sys::Win32::{
     Foundation::{HWND, POINT, RECT},
     UI::{
+        HiDpi::GetDpiForWindow,
         Input::KeyboardAndMouse::{
             GetAsyncKeyState, GetCapture, ReleaseCapture, SetCapture, VK_LBUTTON, VK_RBUTTON,
         },
@@ -181,6 +182,17 @@ fn primary_down() -> bool {
     }
 }
 
+fn inside(frame: Frame, x: i32, y: i32, dpi: i32) -> bool {
+    let padding = (POPUP_PADDING * dpi + 48) / 96;
+    super::super::rounded_hit(
+        x - frame.origin.x - padding,
+        y - frame.origin.y - padding,
+        frame.width - 2 * padding,
+        frame.height - 2 * padding,
+        POPUP_RADIUS as f32 * dpi as f32 / 96.,
+    )
+}
+
 unsafe extern "system" fn popup_proc(
     hwnd: HWND,
     message: u32,
@@ -190,6 +202,17 @@ unsafe extern "system" fn popup_proc(
     inspect: usize,
 ) -> isize {
     match message {
+        WM_NCCALCSIZE => return 0,
+        WM_NCHITTEST => {
+            // SAFETY: 回调期间句柄有效，仅同步读取当前窗口的 DPI。
+            let dpi = unsafe { GetDpiForWindow(hwnd) } as i32;
+            if let Ok(frame) = Frame::read(hwnd)
+                && !inside(frame, l as i16 as i32, (l >> 16) as i16 as i32, dpi)
+            {
+                return HTTRANSPARENT as isize;
+            }
+            // 正文和标题继续交给 GPUI，保留原有拖动区域。
+        }
         WM_MOUSEACTIVATE => {
             if inspect != 0 {
                 tracing::info!(stage = "mouse_activate", activate = false);
@@ -240,11 +263,14 @@ pub(super) fn prepare(hwnd: HWND, check: WindowCheck) -> io::Result<()> {
     // SAFETY: 仅调整本线程结果窗。GPUI 弹窗原样式带 TOPMOST，重复安装同一子类只更新数据。
     unsafe {
         let style = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+        let frame = GetWindowLongW(hwnd, GWL_STYLE) as u32;
+        let borderless = super::super::borderless(frame);
         let mut next = style | WS_EX_NOACTIVATE;
         if check == WindowCheck::Interactive {
             next = (next & !WS_EX_TOOLWINDOW) | WS_EX_APPWINDOW;
         }
         if style == 0
+            || (frame != borderless && SetWindowLongW(hwnd, GWL_STYLE, borderless as i32) == 0)
             || (next != style && SetWindowLongW(hwnd, GWL_EXSTYLE, next as i32) == 0)
             || SetWindowSubclass(
                 hwnd,
@@ -262,6 +288,28 @@ pub(super) fn prepare(hwnd: HWND, check: WindowCheck) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn popup_shadow_and_rounded_corners_are_outside_at_each_scale() {
+        for dpi in [96, 120, 144, 192] {
+            let frame = Frame {
+                origin: Anchor { x: -900, y: -100 },
+                width: 406 * dpi / 96,
+                height: 200 * dpi / 96,
+            };
+            let inset = POPUP_PADDING * dpi / 96;
+            for x in [inset, frame.width - 1 - inset] {
+                for y in [inset, frame.height - 1 - inset] {
+                    assert!(!inside(frame, x - 900, y - 100, dpi));
+                }
+                assert!(inside(frame, x - 900, 0, dpi));
+            }
+            for y in [inset - 1, frame.height - inset] {
+                assert!(!inside(frame, -750, y - 100, dpi));
+            }
+            assert!(inside(frame, -750, inset - 100, dpi));
+        }
+    }
 
     #[test]
     fn c06_drop_keeps_all_edges_inside_the_destination_work_area() {

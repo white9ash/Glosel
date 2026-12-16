@@ -18,7 +18,7 @@ pub use icon::{
 };
 use listener::Hooks;
 pub use listener::Listening;
-pub use popup::{PopupPlacement, position_popup, position_popup_at};
+pub use popup::{POPUP_PADDING, POPUP_RADIUS, PopupPlacement, position_popup, position_popup_at};
 use std::{io, mem::size_of, ptr::null_mut, sync::mpsc, thread};
 use windows_sys::Win32::{
     Foundation::HWND,
@@ -34,6 +34,25 @@ use windows_sys::Win32::{
         WindowsAndMessaging::*,
     },
 };
+
+// 图标和弹窗均在透明工具窗口内绘制，按物理像素中心判断圆角。
+fn rounded_hit(x: i32, y: i32, width: i32, height: i32, radius: f32) -> bool {
+    if !(0..width).contains(&x) || !(0..height).contains(&y) {
+        return false;
+    }
+    let distance = |pos: i32, span: i32| {
+        let inset = pos.min(span - 1 - pos) as f32 + 0.5;
+        (radius - inset).max(0.)
+    };
+    let dx = distance(x, width);
+    let dy = distance(y, height);
+    dx * dx + dy * dy <= radius * radius
+}
+
+fn borderless(frame: u32) -> u32 {
+    (frame & !(WS_CAPTION | WS_THICKFRAME | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX))
+        | WS_POPUP
+}
 
 const CHANGE_ICON: u32 = WM_APP + 6;
 const ICON: u32 = WM_APP + 1;

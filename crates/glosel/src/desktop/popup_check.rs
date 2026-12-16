@@ -221,6 +221,15 @@ fn c06_corners_reuse_one_popup_for_each_layout_and_font() -> Result<()> {
                                 let mut entry = crate::popup::sample_entry(meaning);
                                 entry.original = text.into();
                                 entry.headword = text.into();
+                                if text == "running" {
+                                    entry.phonetics.british = Some("ˈrʌnɪŋ".into());
+                                    entry.phonetics.american = Some("ˈrʌnɪŋ".into());
+                                    entry.senses[0].part_of_speech = Some("n.".into());
+                                    entry.senses.push(glosel_core::dictionary::Sense {
+                                        part_of_speech: Some("adj.".into()),
+                                        meaning: "连续的，流动的".into(),
+                                    });
+                                }
                                 view.apply(Update::Dictionary(entry));
                             } else {
                                 view.apply(Update::Chunk(SAMPLE.repeat(4)));

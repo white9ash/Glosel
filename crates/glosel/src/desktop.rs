@@ -902,6 +902,7 @@ async fn create_popup(
 ) -> Result<WindowHandle<Popup>> {
     let options = WindowOptions {
         kind: WindowKind::PopUp,
+        window_background: WindowBackgroundAppearance::Transparent,
         titlebar: None,
         show: false,
         focus: false,

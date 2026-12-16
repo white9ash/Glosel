@@ -13,7 +13,11 @@ use windows_sys::Win32::{
     UI::{HiDpi::GetDpiForWindow, WindowsAndMessaging::*},
 };
 
-const WIDTH: i32 = 390;
+/// 结果窗四周留给阴影的逻辑像素，计入窗口尺寸，但不参与鼠标命中。
+pub const POPUP_PADDING: i32 = 8;
+/// GPUI 与原生命中测试共用的结果窗圆角半径。
+pub const POPUP_RADIUS: i32 = 10;
+const WIDTH: i32 = 390 + 2 * POPUP_PADDING;
 const MIN_HEIGHT: i32 = 112;
 const MAX_HEIGHT: i32 = 420;
 
@@ -211,7 +215,7 @@ impl PopupPlacement {
                     return Ok(());
                 }
                 let flags = if current.is_none() {
-                    SWP_SHOWWINDOW
+                    SWP_SHOWWINDOW | SWP_FRAMECHANGED
                 } else {
                     SWP_NOZORDER
                 };
@@ -295,7 +299,7 @@ mod tests {
                     for (measured, expected) in [(25, 112), (167, 167), (5000, 420)] {
                         let frame =
                             Frame::fit(Anchor { x, y }, None, WORK, dpi, measured, MIN_HEIGHT);
-                        assert_eq!(frame.width, 390 * dpi / 96);
+                        assert_eq!(frame.width - 2 * POPUP_PADDING * dpi / 96, 390 * dpi / 96);
                         assert_eq!(frame.height, expected * dpi / 96);
                         assert_eq!(
                             frame.origin.x,
@@ -366,7 +370,7 @@ mod tests {
         let moved = Some(Anchor { x: -1100, y: -80 });
         let frame = Frame::fit(anchor, moved, WORK, 144, 999, MIN_HEIGHT);
         assert_eq!(Some(frame.origin), moved);
-        assert_eq!((frame.width, frame.height), (585, 630));
+        assert_eq!((frame.width, frame.height), (609, 630));
         let tiny = RECT {
             left: -250,
             top: 25,

@@ -72,6 +72,7 @@ fn colors(mode: Theme, system: WindowAppearance) -> impl Fn(u32, u32) -> Rgba {
 pub(crate) struct Flyout {
     pub surface: Rgba,
     pub toolbar: Rgba,
+    pub sound: Rgba,
     pub border: Rgba,
     pub divider: Rgba,
     pub text: Rgba,
@@ -96,7 +97,8 @@ impl Flyout {
         Self {
             surface: pair(0xffffff, 0x292929),
             toolbar: pair(0xf6f6f6, 0x222222),
-            border: pair(0xbcbec2, 0x57585b),
+            sound: pair(0xf0f5fa, 0x313e4a),
+            border: pair(0xc8cbd0, 0x57585b),
             divider: pair(0xe6e6e6, 0x3d3d3d),
             text: pair(0x1b1b1b, 0xf5f5f5),
             muted: pair(0x5a5c60, 0xbfc1c5),
@@ -207,6 +209,8 @@ mod tests {
                 (f.muted, f.highlight),
                 (f.on_mark, f.mark),
                 (f.warn, f.surface),
+                (f.text, f.sound),
+                (f.accent, f.sound),
                 (f.accent, f.toolbar),
                 (f.accent, f.hover),
                 (f.accent, f.pressed),
