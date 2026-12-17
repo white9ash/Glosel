@@ -192,6 +192,22 @@ fn valid_component(part: &str) -> bool {
         )
 }
 
+impl Adapter {
+    /// 按可执行文件名限制专用复制方式。实际取词仍要验证完整路径、窗口和焦点。
+    pub fn supports(self, path: &str) -> bool {
+        let name = path
+            .rsplit(['\\', '/'])
+            .next()
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        match self {
+            Self::Vscode => matches!(name.as_str(), "code.exe" | "code - insiders.exe"),
+            Self::EdgePdf => name == "msedge.exe",
+            Self::Edit | Self::Off => true,
+        }
+    }
+}
+
 /// 判断单个进程文件名是否合法，不接受路径、设备名和通配符。
 pub fn valid_executable(name: &str) -> bool {
     valid_component(name) && name.len() > 4 && name.to_ascii_lowercase().ends_with(".exe")
@@ -259,11 +275,7 @@ impl Config {
         for (i, rule) in file.apps.iter().enumerate() {
             let key = normalized(&rule.path).ok_or(ConfigError::Path(i + 1))?;
             let name = key.rsplit('\\').next().unwrap_or_default();
-            let compatible = match rule.copy {
-                Adapter::Vscode => matches!(name, "code.exe" | "code - insiders.exe"),
-                Adapter::EdgePdf => name == "msedge.exe",
-                Adapter::Edit | Adapter::Off => true,
-            };
+            let compatible = rule.copy.supports(name);
             if paths.insert(key, i).is_some() {
                 return Err(ConfigError::Path(i + 1));
             }

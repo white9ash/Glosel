@@ -22,8 +22,106 @@ fn revoke<T>(rules: &mut [Application<T>]) {
     }
 }
 
+pub(super) struct Picker {
+    filter: Entity<Field>,
+    paths: Option<Vec<String>>,
+    scroll: ScrollHandle,
+}
+
+pub(super) struct RuleEditor {
+    index: Option<usize>,
+    rule: Application<Entity<Field>>,
+    scroll: ScrollHandle,
+}
+
+fn label(path: &str) -> &str {
+    let name = path.rsplit(['\\', '/']).next().unwrap_or_default();
+    match name.to_ascii_lowercase().as_str() {
+        "code.exe" => "Visual Studio Code",
+        "msedge.exe" => "Microsoft Edge",
+        "chrome.exe" => "Google Chrome",
+        "notepad.exe" => "记事本",
+        "wechat.exe" | "weixin.exe" => "微信",
+        "keepass.exe" => "KeePass",
+        "" => "新应用",
+        _ => name,
+    }
+}
+
+fn matches_app(path: &str, search: &str) -> bool {
+    let term = search.trim().to_lowercase();
+    path.to_lowercase().contains(&term) || label(path).to_lowercase().contains(&term)
+}
+
 impl Preferences {
-    fn browse(&mut self, index: Option<usize>, cx: &mut Context<Self>) {
+    pub(super) fn close_app_dialog(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.picker.take().is_none() {
+            self.rule_editor = None;
+        }
+        self.message = None;
+        w.focus(&self.recorder, cx);
+        cx.notify();
+    }
+
+    fn start_picker(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.busy {
+            return;
+        }
+        self.message = None;
+        let filter = Self::input(String::new(), "搜索应用、进程名或路径", cx);
+        w.focus(&filter.read(cx).focus.clone(), cx);
+        let id = filter.entity_id();
+        self.picker = Some(Picker {
+            filter,
+            paths: None,
+            scroll: ScrollHandle::new(),
+        });
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_spawn(async { glosel_platform::running_applications() })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if let Some(picker) = &mut this.picker
+                    && picker.filter.entity_id() == id
+                {
+                    if result.is_err() {
+                        this.message = Some(Warning("无法读取应用列表，请浏览本地文件。".into()));
+                    }
+                    picker.paths = Some(result.unwrap_or_default());
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn select_path(&mut self, path: &str, cx: &mut Context<Self>) {
+        let name = path.rsplit('\\').next().unwrap_or_default();
+        self.message = None;
+        if !glosel_core::config::valid_executable(name) {
+            self.message = Some(Error("请选择有效的 .exe 文件".into()));
+        } else if let Some(edit) = &mut self.rule_editor {
+            if edit.rule.copy == Adapter::Off {
+                edit.rule.path = Self::input(path.to_owned(), "程序完整路径", cx);
+                self.picker = None;
+            }
+        } else if self.draft.excluded.iter().any(|f| {
+            f.read(cx)
+                .value()
+                .is_some_and(|v| v.to_lowercase() == name.to_lowercase())
+        }) {
+            self.message = Some(Warning("该文件名已在隐藏列表中".into()));
+        } else {
+            let field = Self::input(name.to_owned(), "程序.exe", cx);
+            self.reveal = Some(field.entity_id());
+            self.draft.excluded.push(field);
+            self.picker = None;
+        }
+        cx.notify();
+    }
+
+    fn browse(&mut self, cx: &mut Context<Self>) {
         if self.busy {
             return;
         }
@@ -38,42 +136,11 @@ impl Preferences {
             let result = dialog.await;
             let _ = this.update(cx, |this, cx| {
                 this.busy = false;
-                this.message = None;
                 match result {
-                    Ok(Ok(Some(paths))) => {
-                        if let Some(path) = paths.first() {
-                            let name = path
-                                .file_name()
-                                .and_then(|n| n.to_str())
-                                .unwrap_or_default();
-                            if !glosel_core::config::valid_executable(name)
-                                || path.to_str().is_none()
-                            {
-                                this.message = Some(Error("请选择有效的 .exe 文件".into()));
-                            } else if let Some(i) = index {
-                                if let Some(app) = this.draft.apps.get_mut(i)
-                                    && app.copy == Adapter::Off
-                                {
-                                    this.expanded.remove(&app.path.entity_id());
-                                    app.path =
-                                        Self::input(path.display().to_string(), "程序完整路径", cx);
-                                    this.expanded.insert(app.path.entity_id());
-                                }
-                            } else if this.draft.excluded.iter().any(|e| {
-                                e.read(cx)
-                                    .value()
-                                    .is_some_and(|v| v.eq_ignore_ascii_case(name))
-                            }) {
-                                this.message = Some(Warning("此应用已在列表中".into()));
-                            } else {
-                                this.draft.excluded.push(Self::input(
-                                    name.to_owned(),
-                                    "程序.exe",
-                                    cx,
-                                ));
-                            }
-                        }
-                    }
+                    Ok(Ok(Some(paths))) => this.select_path(
+                        paths.first().and_then(|p| p.to_str()).unwrap_or_default(),
+                        cx,
+                    ),
                     Ok(Ok(None)) => {}
                     _ => this.message = Some(Error("无法打开文件选择器".into())),
                 }
@@ -82,6 +149,345 @@ impl Preferences {
         })
         .detach();
         cx.notify();
+    }
+
+    fn icon(&self, path: &str, p: Palette) -> AnyElement {
+        match self.app_icons.get(path) {
+            Some(Some(image)) => img(image.clone())
+                .size(px(25.))
+                .flex_none()
+                .into_any_element(),
+            _ => ui::icons::APP
+                .draw(p.accent)
+                .size(px(23.))
+                .into_any_element(),
+        }
+    }
+
+    pub(super) fn pick_app(
+        &self,
+        picker: &Picker,
+        p: Palette,
+        w: &mut Window,
+        cx: &Context<Self>,
+    ) -> Div {
+        let term = picker.filter.read(cx).value().unwrap_or_default();
+        let mut list = div().flex().flex_col().gap_1();
+        let mut count = 0;
+        for (i, path) in picker
+            .paths
+            .iter()
+            .flatten()
+            .enumerate()
+            .filter(|(_, s)| matches_app(s, term))
+        {
+            count += 1;
+            let selected = path.clone();
+            let hint = path.clone();
+            list = list.child(
+                ui::action(p, ("running", i), "选择应用")
+                    .py_2()
+                    .gap_3()
+                    .hover(move |b| b.bg(p.hover))
+                    .focusable()
+                    .tab_stop(true)
+                    .focus_visible(move |b| b.bg(p.highlight))
+                    .aria_label(path.clone())
+                    .child(self.icon(path, p))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .child(label(path).to_owned()),
+                            )
+                            .child(div().truncate().text_color(p.muted).child(path.clone())),
+                    )
+                    .child(chevron(false, p))
+                    .tooltip(move |_, cx| cx.new(|_| ui::ActionHint(p, hint.clone().into())).into())
+                    .on_click(cx.listener(move |this, _, w, cx| {
+                        this.select_path(&selected, cx);
+                        if this.picker.is_none() {
+                            w.focus(&this.recorder, cx);
+                        }
+                    })),
+            );
+        }
+        let body = section(p)
+            .child(row().child(picker.filter.clone()))
+            .child(if picker.paths.is_none() {
+                "正在查找可见窗口…".to_owned()
+            } else if count == 0 {
+                "未找到匹配应用，可浏览本地文件。".into()
+            } else {
+                format!("正在运行 · {count} 个应用")
+            })
+            .child(list);
+        let actions = row()
+            .justify_between()
+            .child(
+                button(p, "browse", "浏览本地文件", false)
+                    .on_click(cx.listener(|this, _, _, cx| this.browse(cx))),
+            )
+            .child(
+                button(p, "close-picker", "取消", false)
+                    .on_click(cx.listener(|this, _, w, cx| this.close_app_dialog(w, cx))),
+            );
+        self.dialog("选择应用", body, actions, &picker.scroll, w, cx)
+    }
+
+    fn open_rule(&mut self, index: Option<usize>, w: &mut Window, cx: &mut Context<Self>) {
+        if self.busy {
+            return;
+        }
+        self.message = None;
+        self.confirm_copy = false;
+        let existing = index.and_then(|i| self.draft.apps.get(i));
+        let path = Self::input(
+            existing
+                .and_then(|a| a.path.read(cx).value())
+                .unwrap_or_default()
+                .to_owned(),
+            r"C:\Example\App.exe",
+            cx,
+        );
+        w.focus(&self.recorder, cx);
+        let rule = Application {
+            path,
+            deny: existing.is_none_or(|a| a.deny),
+            copy: existing.map_or(Adapter::Off, |a| a.copy),
+            upload: existing.is_some_and(|a| a.upload),
+        };
+        self.rule_editor = Some(RuleEditor {
+            index,
+            rule,
+            scroll: ScrollHandle::new(),
+        });
+        cx.notify();
+    }
+
+    fn accept_rule(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(edit) = &self.rule_editor else {
+            return;
+        };
+        let r = &edit.rule;
+        let check = || -> Result<()> {
+            let mut draft = Config::parse("version=1")?.draft();
+            draft.copy = self.draft.copy;
+            draft.apps = self.read_draft(cx)?.apps;
+            if let Some(index) = edit.index {
+                draft.apps.remove(index);
+            }
+            draft.apps.push(Application {
+                path: r
+                    .path
+                    .read(cx)
+                    .value()
+                    .context("请完成输入法选字")?
+                    .to_owned(),
+                deny: r.deny,
+                copy: r.copy,
+                upload: r.upload,
+            });
+            draft
+                .validate()
+                .context("请选择有效且不重复的 .exe 完整路径，并核对复制方式")?;
+            Ok(())
+        };
+        if let Err(error) = check() {
+            self.message = Some(Error(error.to_string()));
+            cx.notify();
+            return;
+        }
+        if let Some(edit) = self.rule_editor.take() {
+            self.reveal = Some(edit.rule.path.entity_id());
+            if let Some(i) = edit.index {
+                self.draft.apps[i] = edit.rule;
+            } else {
+                self.draft.apps.push(edit.rule);
+            }
+        }
+        self.close_app_dialog(w, cx);
+    }
+
+    pub(super) fn edit_rule(
+        &self,
+        editor: &RuleEditor,
+        p: Palette,
+        w: &mut Window,
+        cx: &Context<Self>,
+    ) -> Div {
+        let rule = &editor.rule;
+        let path = rule.path.read(cx).value().unwrap_or_default();
+        let mut body = section(p).child(
+            row().child(self.icon(path, p)).child(
+                div()
+                    .text_color(p.text)
+                    .text_base()
+                    .font_weight(FontWeight::MEDIUM)
+                    .child(label(path).to_owned()),
+            ),
+        );
+        if rule.copy == Adapter::Off {
+            body = body.child(
+                div()
+                    .flex()
+                    .gap_2()
+                    .items_center()
+                    .child(rule.path.clone())
+                    .child(
+                        button(p, "pick", "选择应用", false)
+                            .on_click(cx.listener(|this, _, w, cx| this.start_picker(w, cx))),
+                    )
+                    .child(
+                        button(p, "browse", "浏览", false)
+                            .on_click(cx.listener(|this, _, _, cx| this.browse(cx))),
+                    ),
+            );
+        } else {
+            body = body
+                .child(div().child(path.to_owned()))
+                .child("修改路径前请先关闭此应用的模拟复制。");
+        }
+        body = body.child(title(p, "取词策略"));
+        let mut strategies = row();
+        for (i, (name, desc)) in [
+            ("禁止取词", "禁用图标和快捷键"),
+            ("仅 UIA", "仅使用系统自动化取词"),
+            ("UIA 优先", "失败时允许模拟复制"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            if i == 2 && !self.draft.copy {
+                continue;
+            }
+            let selected = if rule.deny {
+                i == 0
+            } else if rule.copy == Adapter::Off {
+                i == 1
+            } else {
+                i == 2
+            };
+            strategies = strategies.child(
+                button(p, ("strategy", i), name, selected)
+                    .tooltip(move |_, cx| cx.new(|_| ui::ActionHint(p, desc.into())).into())
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if let Some(edit) = &mut this.rule_editor {
+                            let r = &mut edit.rule;
+                            if selected {
+                                return;
+                            }
+                            r.deny = i == 0;
+                            r.upload = false;
+                            let path = r.path.read(cx).value().unwrap_or_default();
+                            r.copy = if i != 2 {
+                                Adapter::Off
+                            } else if Adapter::Vscode.supports(path) {
+                                Adapter::Vscode
+                            } else if Adapter::EdgePdf.supports(path) {
+                                Adapter::EdgePdf
+                            } else {
+                                Adapter::Edit
+                            };
+                            this.message = None;
+                            cx.notify();
+                        }
+                    })),
+            );
+        }
+        body = body
+            .child(strategies)
+            .child(div().text_sm().child(if rule.deny {
+                "此应用中的划词图标和翻译快捷键都将停用。"
+            } else if rule.copy != Adapter::Off {
+                "UIA 失败后，仅在手动快捷键取词时尝试复制，可能暂时改动剪贴板。"
+            } else if self.draft.copy {
+                "仅使用 UI 自动化取词，失败时不尝试复制。"
+            } else {
+                "仅使用 UI 自动化取词。启用「允许按规则模拟复制」后可选 UIA 优先。"
+            }));
+        if rule.copy != Adapter::Off {
+            let mut adapters = row().child("复制方式");
+            for (n, (adapter, name)) in [
+                (Adapter::Edit, "原生 Edit"),
+                (Adapter::Vscode, "VS Code"),
+                (Adapter::EdgePdf, "Edge PDF"),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                if adapter.supports(path) {
+                    adapters = adapters.child(
+                        button(p, ("adapter", n), name, rule.copy == adapter).on_click(
+                            cx.listener(move |this, _, _, cx| {
+                                if let Some(e) = &mut this.rule_editor
+                                    && e.rule.copy != adapter
+                                {
+                                    e.rule.copy = adapter;
+                                    e.rule.upload = false;
+                                    cx.notify();
+                                }
+                            }),
+                        ),
+                    );
+                }
+            }
+            body = body.child(adapters).child(
+                setting_row(
+                    p,
+                    "允许复制结果联网",
+                    "允许将复制取得的原文发送给已配置的在线服务。",
+                    ui::switch(p, "upload", "允许复制结果联网", rule.upload).on_click(cx.listener(
+                        |this, _, _, cx| {
+                            if let Some(e) = &mut this.rule_editor {
+                                e.rule.upload = !e.rule.upload;
+                                cx.notify();
+                            }
+                        },
+                    )),
+                )
+                .px_0(),
+            );
+        }
+        let actions = row()
+            .justify_between()
+            .child(row().when_some(editor.index, |b, i| {
+                b.child(
+                    button(p, "remove-rule", "移除规则", false)
+                        .text_color(p.danger)
+                        .on_click(cx.listener(move |this, _, w, cx| {
+                            this.draft.apps.remove(i);
+                            this.close_app_dialog(w, cx);
+                        })),
+                )
+            }))
+            .child(
+                row()
+                    .child(
+                        button(p, "cancel-rule", "取消", false)
+                            .on_click(cx.listener(|this, _, w, cx| this.close_app_dialog(w, cx))),
+                    )
+                    .child(
+                        primary(p, "accept-rule", "确定")
+                            .on_click(cx.listener(|this, _, w, cx| this.accept_rule(w, cx))),
+                    ),
+            );
+        self.dialog(
+            if editor.index.is_some() {
+                "编辑应用规则"
+            } else {
+                "添加应用规则"
+            },
+            body,
+            actions,
+            &editor.scroll,
+            w,
+            cx,
+        )
     }
 
     fn exclusions(&self, p: Palette, cx: &Context<Self>) -> Div {
@@ -98,7 +504,6 @@ impl Preferences {
                     .text_sm()
                     .focusable()
                     .tab_stop(true)
-                    .aria_toggled(open.into())
                     .hover(move |s| s.bg(p.hover))
                     .focus_visible(move |s| s.bg(p.highlight))
                     .child(ui::icons::HIDDEN.draw(p.text))
@@ -138,7 +543,7 @@ impl Preferences {
                     row()
                         .child(
                             button(p, "select-app", "选择应用", false)
-                                .on_click(cx.listener(|this, _, _, cx| this.browse(None, cx))),
+                                .on_click(cx.listener(|this, _, w, cx| this.start_picker(w, cx))),
                         )
                         .child(button(p, "manual", "手动输入", false).on_click(cx.listener(
                             |this, _, window, cx| {
@@ -163,166 +568,63 @@ impl Preferences {
         cx: &Context<Self>,
     ) -> Div {
         let path = app.path.read(cx).value().unwrap_or_default();
-        let name = path.rsplit(['\\', '/']).next().unwrap_or_default();
-        let label = match name.to_ascii_lowercase().as_str() {
-            "code.exe" => "Visual Studio Code",
-            "keepass.exe" => "KeePass",
-            "msedge.exe" => "Microsoft Edge",
-            "" => "新应用",
-            _ => name,
-        };
-        let icon = match self.app_icons.get(path) {
-            Some(Some(image)) => img(image.clone())
-                .size(px(24.))
-                .flex_none()
-                .into_any_element(),
-            _ => ui::icons::APP
-                .draw(p.accent)
-                .size(px(22.))
-                .into_any_element(),
-        };
+        let label = label(path);
+        let icon = self.icon(path, p);
         let id = app.path.entity_id();
-        let open = self.expanded.contains(&id);
         let hint = path.to_owned();
-        item(p)
-            .flex_col()
-            .items_stretch()
-            .child(
-                ui::action(p, ("rule", i), "编辑应用规则")
-                    .anchor_scroll(self.anchor_for(id))
-                    .p_0()
-                    .gap_3()
-                    .min_h(px(26.))
-                    .text_sm()
-                    .focusable()
-                    .tab_stop(true)
-                    .aria_toggled(open.into())
-                    .aria_label(format!("{label}，{}", summary(app)))
-                    .hover(move |s| s.bg(p.hover))
-                    .focus_visible(move |s| s.bg(p.highlight))
-                    .child(icon)
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .font_weight(FontWeight::MEDIUM)
-                            .child(label.to_owned()),
-                    )
-                    .when(app.deny, |b| {
-                        b.child(ui::icons::LOCK.draw(p.muted).size(px(15.)))
-                    })
-                    .child(
-                        div()
-                            .text_color(p.muted)
-                            .text_size(rems(0.8125))
-                            .child(summary(app)),
-                    )
-                    .child(chevron(open, p))
-                    .tooltip(move |_, cx| cx.new(|_| ui::ActionHint(p, hint.clone().into())).into())
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.edit(cx, |this, _| {
-                            if !this.expanded.remove(&id) {
-                                this.expanded.insert(id);
-                            }
-                        })
-                    })),
-            )
-            .when(open, |b| {
-                b.when(app.copy == Adapter::Off, |b| {
-                    b.child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .child("完整路径")
-                            .child(app.path.clone())
-                            .child(button(p, ("browse", i), "浏览", false).on_click(
-                                cx.listener(move |this, _, _, cx| this.browse(Some(i), cx)),
-                            )),
-                    )
-                })
-                .when(app.copy != Adapter::Off, |b| {
-                    b.child(div().truncate().child(path.to_owned()))
-                        .child("修改路径前请先关闭此应用的复制权限。")
-                })
-                .child(setting_row(
-                    p,
-                    "禁止取词",
-                    "同时禁用自动图标和快捷键。",
-                    ui::switch(p, ("deny", i), "禁止取词", app.deny).on_click(cx.listener(
-                        move |this, _, _, cx| {
-                            this.edit(cx, |this, _| {
-                                let rule = &mut this.draft.apps[i];
-                                rule.deny = !rule.deny;
-                                revoke(std::slice::from_mut(rule));
-                            })
-                        },
-                    )),
-                ))
-                .when(!app.deny && self.draft.copy, |b| {
-                    b.child(
-                        row().child("模拟复制").children(
-                            [
-                                (Adapter::Off, "关闭"),
-                                (Adapter::Vscode, "VS Code"),
-                                (Adapter::EdgePdf, "Edge PDF"),
-                                (Adapter::Edit, "原生 Edit"),
-                            ]
-                            .into_iter()
-                            .enumerate()
-                            .map(|(n, (adapter, label))| {
-                                button(p, ("adapter", 4 * i + n), label, app.copy == adapter)
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.edit(cx, |this, _| {
-                                            let rule = &mut this.draft.apps[i];
-                                            if rule.copy != adapter {
-                                                rule.copy = adapter;
-                                                rule.upload = false;
-                                            }
-                                        })
-                                    }))
-                            }),
-                        ),
-                    )
-                })
-                .when(app.copy != Adapter::Off, |b| {
-                    b.child(setting_row(
-                        p,
-                        "允许复制外发",
-                        "将复制取得的原文发送给已配置的在线服务。切换复制方式后需重新授权。",
-                        ui::switch(p, ("upload", i), "允许复制外发", app.upload).on_click(
-                            cx.listener(move |this, _, _, cx| {
-                                this.edit(cx, |this, _| {
-                                    let rule = &mut this.draft.apps[i];
-                                    rule.upload = !rule.upload;
-                                })
-                            }),
-                        ),
-                    ))
+        item(p).flex_col().items_stretch().child(
+            ui::action(p, ("rule", i), "编辑应用规则")
+                .anchor_scroll(self.anchor_for(id))
+                .p_0()
+                .gap_3()
+                .min_h(px(26.))
+                .text_sm()
+                .focusable()
+                .tab_stop(true)
+                .aria_label(format!("{label}，{}", summary(app)))
+                .hover(move |s| s.bg(p.hover))
+                .focus_visible(move |s| s.bg(p.highlight))
+                .child(icon)
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(label.to_owned()),
+                )
+                .when(app.deny, |b| {
+                    b.child(ui::icons::LOCK.draw(p.muted).size(px(15.)))
                 })
                 .child(
-                    row().justify_end().child(
-                        button(p, ("remove-rule", i), "移除规则", false)
-                            .text_color(p.danger)
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.edit(cx, |this, _| {
-                                    this.expanded.remove(&id);
-                                    this.draft.apps.remove(i);
-                                })
-                            })),
-                    ),
+                    div()
+                        .text_color(p.muted)
+                        .text_size(rems(0.8125))
+                        .child(summary(app)),
                 )
-            })
+                .child(chevron(false, p))
+                .tooltip(move |_, cx| cx.new(|_| ui::ActionHint(p, hint.clone().into())).into())
+                .on_click(cx.listener(move |this, _, w, cx| this.open_rule(Some(i), w, cx))),
+        )
     }
 
-    // 同一窗口每个路径最多查询一次，包括失败的路径。仅保留当前规则中的图标。
-    fn load_icons(&mut self, cx: &mut Context<Self>) {
+    // 只在选择器存在时保留运行程序的图标缓存。
+    pub(super) fn load_icons(&mut self, cx: &mut Context<Self>) {
         let paths = self
             .draft
             .apps
             .iter()
             .filter_map(|app| app.path.read(cx).value())
+            .chain(
+                self.picker
+                    .iter()
+                    .flat_map(|picker| picker.paths.iter().flatten().map(String::as_str)),
+            )
+            .chain(
+                self.rule_editor
+                    .iter()
+                    .filter_map(|e| e.rule.path.read(cx).value()),
+            )
             .filter(|v| v.to_ascii_lowercase().ends_with(".exe"))
             .map(str::to_owned)
             .collect::<HashSet<_>>();
@@ -402,20 +704,7 @@ impl Preferences {
                     .child(title(p, "应用取词规则"))
                     .child(add_button(p, "add-rule", "添加规则").on_click(cx.listener(
                         |this, _, window, cx| {
-                            this.edit(cx, |this, cx| {
-                                let path = Self::input(String::new(), r"C:\Example\App.exe", cx);
-                                let focus = path.read(cx).focus.clone();
-                                this.expanded.insert(path.entity_id());
-                                this.reveal = Some(path.entity_id());
-                                this.draft.apps.push(Application {
-                                    path,
-                                    deny: true,
-                                    copy: Adapter::Off,
-                                    upload: false,
-                                });
-
-                                window.focus(&focus, cx);
-                            })
+                            this.open_rule(None, window, cx);
                         },
                     ))),
             )
@@ -482,6 +771,16 @@ impl Preferences {
 #[cfg(test)]
 mod tests {
     use super::{Adapter, Application, revoke, summary};
+    #[test]
+    fn search_and_adapter_choices_follow_the_executable() {
+        let code = r"C:\Sample\Code.exe";
+        assert!(super::matches_app(code, "studio"));
+        assert!(super::matches_app(code, "CODE.EXE"));
+        assert!(!super::matches_app(code, "msedge"));
+        assert!(Adapter::Vscode.supports(code));
+        assert!(!Adapter::EdgePdf.supports(code));
+        assert!(!Adapter::Vscode.supports(r"C:\Code.exe\other.exe"));
+    }
     #[test]
     fn revocation_clears_upload_without_changing_deny() {
         let mut rules = [

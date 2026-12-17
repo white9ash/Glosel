@@ -2,6 +2,10 @@
 #[cfg(windows)]
 mod app_icon;
 #[cfg(windows)]
+mod running;
+#[cfg(windows)]
+pub use running::running_applications;
+#[cfg(windows)]
 pub mod copy;
 #[cfg(windows)]
 mod credentials;

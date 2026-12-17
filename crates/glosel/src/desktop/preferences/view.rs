@@ -62,7 +62,6 @@ impl Preferences {
         self.statuses.clear();
         self.keys.clear();
         self.menu = None;
-        self.expanded.clear();
         self.confirm_copy = false;
         self.exclusions = false;
         self.message = None;
@@ -74,7 +73,6 @@ impl Preferences {
         match *error {
             ConfigError::Path(n) | ConfigError::Permission(n) => {
                 if let Some(rule) = self.draft.apps.get(n - 1) {
-                    self.expanded.insert(rule.path.entity_id());
                     self.reveal = Some(rule.path.entity_id());
                 }
             }
@@ -282,6 +280,14 @@ impl Preferences {
             return self.record(event, window, cx);
         }
         let k = &event.keystroke;
+        if !self.closing && (self.picker.is_some() || self.rule_editor.is_some()) {
+            if k.key == "escape" {
+                self.close_app_dialog(window, cx);
+                window.prevent_default();
+                cx.stop_propagation();
+            }
+            return;
+        }
         if !self.closing && (self.choosing_provider || self.editor.is_some() || self.menu.is_some())
         {
             if k.key == "escape" {
@@ -366,6 +372,15 @@ impl Render for Preferences {
                         ),
                 ),
             );
+        }
+        if self.picker.is_some() || self.rule_editor.is_some() {
+            self.load_icons(cx);
+            if let Some(picker) = &self.picker {
+                return root.child(self.pick_app(picker, p, window, cx));
+            }
+            if let Some(rule) = &self.rule_editor {
+                return root.child(self.edit_rule(rule, p, window, cx));
+            }
         }
         if self.choosing_provider {
             return root.child(self.providers(p, window, cx));

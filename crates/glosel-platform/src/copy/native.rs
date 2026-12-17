@@ -75,7 +75,7 @@ fn class(hwnd: HWND) -> String {
     String::from_utf16_lossy(&buf[..n as usize])
 }
 
-fn image_path(process: u32) -> Option<String> {
+pub(crate) fn image_path(process: u32) -> Option<String> {
     let mut buf = [0u16; 1024];
     let mut size = buf.len() as u32;
     // SAFETY: 仅申请查询权限，读取本地缓冲区后立即释放进程句柄。

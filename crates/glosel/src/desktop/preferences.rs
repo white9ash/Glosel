@@ -105,7 +105,8 @@ fn open_window(
                     reveal: None,
                     anchor: None,
                     confirm_copy: false,
-                    expanded: HashSet::new(),
+                    rule_editor: None,
+                    picker: None,
                     draft: Preferences::fields(&saved, &builtin, cx),
                     saved,
                     window: id,
@@ -140,7 +141,7 @@ fn open_window(
                         if this.busy {
                             return false;
                         }
-                        if this.dirty(cx) || this.editor.is_some() {
+                        if this.dirty(cx) || this.editor.is_some() || this.rule_editor.is_some() {
                             this.closing = true;
                             this.recording = None;
                             cx.notify();
@@ -165,6 +166,8 @@ pub(super) async fn show(
         if dictionary
             && !view.busy
             && !view.closing
+            && view.rule_editor.is_none()
+            && view.picker.is_none()
             && !view.choosing_provider
             && view.editor.is_none()
         {
@@ -236,7 +239,8 @@ pub(super) struct Preferences {
     reveal: Option<EntityId>,
     anchor: Option<(EntityId, ScrollAnchor)>,
     confirm_copy: bool,
-    expanded: HashSet<EntityId>,
+    rule_editor: Option<selection::RuleEditor>,
+    picker: Option<selection::Picker>,
     notify: Option<async_channel::Sender<glosel_platform::Command>>,
     settings: Arc<Settings>,
     baseline: Option<String>,

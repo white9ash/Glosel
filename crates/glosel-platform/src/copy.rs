@@ -3,6 +3,8 @@ use crate::{SelectionError, SelectionSource};
 use thiserror::Error;
 
 mod native;
+#[cfg(windows)]
+pub(crate) use native::image_path;
 mod snapshot;
 pub(crate) use native::{copy_from, prepare_editor};
 
