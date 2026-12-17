@@ -1484,6 +1484,7 @@ dependencies = [
  "glosel-platform",
  "gpui",
  "gpui_platform",
+ "image",
  "raw-window-handle",
  "rusqlite",
  "tokio",

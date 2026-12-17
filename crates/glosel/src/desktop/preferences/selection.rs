@@ -101,11 +101,11 @@ impl Preferences {
                     .aria_toggled(open.into())
                     .hover(move |s| s.bg(p.hover))
                     .focus_visible(move |s| s.bg(p.highlight))
-                    .child(ui::symbol("\u{ed1a}"))
+                    .child(ui::icons::HIDDEN.draw(p.text))
                     .child("隐藏图标的应用")
                     .child(div().flex_1())
                     .child(div().text_color(p.muted).child(format!("{count} 个应用")))
-                    .child(chevron(open))
+                    .child(chevron(open, p))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.edit(cx, |this, _| this.exclusions = !this.exclusions)
                     })),
@@ -164,12 +164,22 @@ impl Preferences {
     ) -> Div {
         let path = app.path.read(cx).value().unwrap_or_default();
         let name = path.rsplit(['\\', '/']).next().unwrap_or_default();
-        let (label, glyph) = match name.to_ascii_lowercase().as_str() {
-            "code.exe" => ("Visual Studio Code", "\u{e943}"),
-            "keepass.exe" => ("KeePass", "\u{e8d7}"),
-            "msedge.exe" => ("Microsoft Edge", "\u{e774}"),
-            "" => ("新应用", "\u{e8b7}"),
-            _ => (name, "\u{e737}"),
+        let label = match name.to_ascii_lowercase().as_str() {
+            "code.exe" => "Visual Studio Code",
+            "keepass.exe" => "KeePass",
+            "msedge.exe" => "Microsoft Edge",
+            "" => "新应用",
+            _ => name,
+        };
+        let icon = match self.app_icons.get(path) {
+            Some(Some(image)) => img(image.clone())
+                .size(px(24.))
+                .flex_none()
+                .into_any_element(),
+            _ => ui::icons::APP
+                .draw(p.accent)
+                .size(px(22.))
+                .into_any_element(),
         };
         let id = app.path.entity_id();
         let open = self.expanded.contains(&id);
@@ -190,7 +200,7 @@ impl Preferences {
                     .aria_label(format!("{label}，{}", summary(app)))
                     .hover(move |s| s.bg(p.hover))
                     .focus_visible(move |s| s.bg(p.highlight))
-                    .child(ui::symbol(glyph).text_color(p.accent).text_size(px(20.)))
+                    .child(icon)
                     .child(
                         div()
                             .flex_1()
@@ -200,7 +210,7 @@ impl Preferences {
                             .child(label.to_owned()),
                     )
                     .when(app.deny, |b| {
-                        b.child(ui::symbol("\u{e72e}").text_color(p.muted))
+                        b.child(ui::icons::LOCK.draw(p.muted).size(px(15.)))
                     })
                     .child(
                         div()
@@ -208,7 +218,7 @@ impl Preferences {
                             .text_size(rems(0.8125))
                             .child(summary(app)),
                     )
-                    .child(chevron(open))
+                    .child(chevron(open, p))
                     .tooltip(move |_, cx| cx.new(|_| ui::ActionHint(p, hint.clone().into())).into())
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.edit(cx, |this, _| {
@@ -306,7 +316,54 @@ impl Preferences {
             })
     }
 
-    pub(super) fn selection(&self, p: Palette, cx: &Context<Self>) -> Div {
+    // 同一窗口每个路径最多查询一次，包括失败的路径。仅保留当前规则中的图标。
+    fn load_icons(&mut self, cx: &mut Context<Self>) {
+        let paths = self
+            .draft
+            .apps
+            .iter()
+            .filter_map(|app| app.path.read(cx).value())
+            .filter(|v| v.to_ascii_lowercase().ends_with(".exe"))
+            .map(str::to_owned)
+            .collect::<HashSet<_>>();
+        self.app_icons.retain(|path, _| paths.contains(path));
+        let pending = paths
+            .into_iter()
+            .filter(|path| !self.app_icons.contains_key(path))
+            .collect::<Vec<_>>();
+        if pending.is_empty() {
+            return;
+        }
+        self.app_icons
+            .extend(pending.iter().map(|path| (path.clone(), None)));
+        cx.spawn(async move |this, cx| {
+            let icons = cx
+                .background_spawn(async move {
+                    pending
+                        .into_iter()
+                        .filter_map(|path| {
+                            let pixels = glosel_platform::application_icon(&path)?;
+                            let frame =
+                                image::Frame::new(image::RgbaImage::from_raw(32, 32, pixels)?);
+                            Some((path, Arc::new(RenderImage::new([frame]))))
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                for (path, icon) in icons {
+                    if let Some(entry) = this.app_icons.get_mut(&path) {
+                        *entry = Some(icon);
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn selection(&mut self, p: Palette, cx: &mut Context<Self>) -> Div {
+        self.load_icons(cx);
         let d = &self.draft;
         let grants = d.apps.iter().filter(|a| a.copy != Adapter::Off).count();
         section(p)
@@ -318,7 +375,7 @@ impl Preferences {
                             .flex()
                             .items_center()
                             .pl_4()
-                            .child(ui::symbol("\u{e7c9}"))
+                            .child(ui::icons::POINTER.draw(p.text))
                             .child(
                                 setting_row(
                                     p,

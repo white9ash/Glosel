@@ -98,6 +98,7 @@ fn open_window(
                 Preferences {
                     font,
                     closing: false,
+                    app_icons: Default::default(),
                     exclusions: false,
                     reveal: None,
                     anchor: None,
@@ -218,6 +219,7 @@ pub(super) async fn toggle(
 pub(super) struct Preferences {
     window: WindowId,
     closing: bool,
+    app_icons: std::collections::HashMap<String, Option<Arc<RenderImage>>>,
     exclusions: bool,
     reveal: Option<EntityId>,
     anchor: Option<(EntityId, ScrollAnchor)>,
@@ -722,8 +724,14 @@ fn subtitle(p: crate::theme::Palette, label: &'static str) -> Div {
         .border_color(p.divider)
 }
 
-fn chevron(expanded: bool) -> Div {
-    ui::symbol(if expanded { "\u{e70d}" } else { "\u{e76c}" }).text_size(px(12.))
+fn chevron(expanded: bool, p: crate::theme::Palette) -> Svg {
+    (if expanded {
+        ui::icons::DOWN
+    } else {
+        ui::icons::NEXT
+    })
+    .draw(p.secondary)
+    .size(px(16.))
 }
 fn inset(p: crate::theme::Palette) -> Div {
     card(p).p_3().gap_2()
@@ -734,7 +742,7 @@ fn card(p: crate::theme::Palette) -> Div {
         .flex()
         .flex_col()
         .flex_none()
-        .rounded(px(8.))
+        .rounded(px(9.))
         .bg(p.surface)
         .border_1()
         .border_color(p.divider)
@@ -763,7 +771,7 @@ fn add_button(p: crate::theme::Palette, id: &'static str, label: &'static str) -
         .hover(move |s| s.bg(p.hover))
         .focus_visible(move |s| s.bg(p.highlight))
         .min_h(px(30.))
-        .child(ui::symbol("\u{e710}").text_size(px(13.)))
+        .child(ui::icons::PLUS.draw(p.text).size(px(16.)))
         .child(label)
 }
 
@@ -777,7 +785,7 @@ fn setting(
         .bg(p.surface)
         .border_1()
         .border_color(p.divider)
-        .rounded(px(8.))
+        .rounded(px(9.))
 }
 fn setting_row(
     p: crate::theme::Palette,
@@ -807,7 +815,7 @@ fn setting_row(
                     col.child(
                         div()
                             .mt_1()
-                            .text_size(rems(0.8125))
+                            .text_size(rems(0.85))
                             .line_height(rems(1.25))
                             .text_color(p.muted)
                             .child(help),

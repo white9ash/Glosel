@@ -137,12 +137,12 @@ pub(crate) fn switch(
     on: bool,
 ) -> Stateful<Div> {
     let motion = SpringAnimation::new(SpringConfig::new(2025., 90., 1.))
-        .to(px(if on { 23. } else { 3. }))
+        .to(px(if on { 25. } else { 3. }))
         .with_epsilon(0.1);
     let thumb = div()
         .absolute()
         .top(px(3.))
-        .size(px(14.))
+        .size(px(16.))
         .rounded_full()
         .bg(if on { p.on_accent } else { p.muted })
         .with_spring("thumb", motion, |thumb, x| thumb.left(x));
@@ -166,10 +166,10 @@ pub(crate) fn switch(
         .child(
             div()
                 .relative()
-                .w(px(40.))
-                .h(px(20.))
+                .w(px(44.))
+                .h(px(22.))
                 .rounded_full()
-                .bg(if on { p.accent } else { p.pressed })
+                .bg(if on { p.accent } else { p.border })
                 .child(thumb),
         )
 }

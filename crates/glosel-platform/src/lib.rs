@@ -1,8 +1,12 @@
 //! Windows 事件、只读选区和手动取词的系统边界。
 #[cfg(windows)]
+mod app_icon;
+#[cfg(windows)]
 pub mod copy;
 #[cfg(windows)]
 mod credentials;
+#[cfg(windows)]
+pub use app_icon::application_icon;
 #[cfg(windows)]
 pub use credentials::{CredentialError, CredentialTarget, google_api_key};
 #[cfg(windows)]

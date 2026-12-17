@@ -2,8 +2,8 @@
 use gpui::{Rgba, Role, prelude::*, px, svg};
 
 const WORDMARK: &[u8] = include_bytes!("../../assets/glosel.svg");
-const WIDTH: f32 = 60.;
-const HEIGHT: f32 = 20.;
+const WIDTH: f32 = 66.;
+const HEIGHT: f32 = 22.;
 
 pub(super) fn wordmark(ink: Rgba) -> impl IntoElement {
     svg()

@@ -3,6 +3,52 @@ use super::*;
 use crate::theme::Palette;
 use form::line;
 use glosel_core::config::draft::Engine;
+use std::sync::LazyLock;
+
+fn brand(id: &str, endpoint: Option<&str>, p: Palette) -> AnyElement {
+    static GOOGLE: LazyLock<Arc<Image>> = LazyLock::new(|| {
+        Arc::new(Image::from_bytes(
+            ImageFormat::Png,
+            include_bytes!("../../../assets/translate.png").to_vec(),
+        ))
+    });
+    static CLOUD: LazyLock<Arc<Image>> = LazyLock::new(|| {
+        Arc::new(Image::from_bytes(
+            ImageFormat::Svg,
+            include_bytes!("../../../assets/googlecloud-color.svg").to_vec(),
+        ))
+    });
+    static DEEPSEEK: LazyLock<Arc<Image>> = LazyLock::new(|| {
+        Arc::new(Image::from_bytes(
+            ImageFormat::Svg,
+            include_bytes!("../../../assets/deepseek-color.svg").to_vec(),
+        ))
+    });
+    // 兼容服务按端点识别，用户填写的 ID 不能证明请求会发给哪个服务商。
+    let host = endpoint
+        .and_then(|url| url.strip_prefix("https://"))
+        .and_then(|url| url.split('/').next());
+    let image = match (id, host) {
+        ("google-web", None) => &GOOGLE,
+        ("google-cloud", None) => &CLOUD,
+        (_, Some("api.deepseek.com")) => &DEEPSEEK,
+        (_, Some("api.openai.com")) => {
+            return svg()
+                .data(include_bytes!("../../../assets/openai.svg").as_slice())
+                .size(px(25.))
+                .text_color(p.text)
+                .into_any_element();
+        }
+        _ => {
+            return ui::icons::BOT
+                .draw(p.accent)
+                .size(px(23.))
+                .into_any_element();
+        }
+    };
+    img(Arc::clone(image)).size(px(26.)).into_any_element()
+}
+
 struct ServiceDrag(EntityId, usize);
 
 impl Render for ServiceDrag {
@@ -204,11 +250,11 @@ impl Preferences {
             None if id == "google-web" => "网页版 · 无需密钥",
             None => "Cloud Translation · 需要密钥",
         };
-        let icon = match id {
-            "google-web" => "\u{f2b7}",
-            "google-cloud" => "\u{e753}",
-            _ => "\u{e945}",
-        };
+        let icon = brand(
+            id,
+            ai.and_then(|(_, service)| service.base_url.read(cx).value()),
+            p,
+        );
         let info = div()
             .flex_1()
             .min_w_0()
@@ -284,7 +330,7 @@ impl Preferences {
                             .aria_label("拖动调整顺序")
                             .text_color(p.muted)
                             .hover(move |s| s.text_color(p.accent))
-                            .child(ui::symbol("\u{e700}"))
+                            .child(ui::icons::GRIP.draw(p.muted))
                             .on_drag(ServiceDrag(key, i), |d, _, _, cx| {
                                 cx.new(|_| ServiceDrag(d.0, d.1))
                             }),
@@ -298,8 +344,7 @@ impl Preferences {
                     .justify_center()
                     .size(px(28.))
                     .rounded_md()
-                    .bg(p.tint)
-                    .child(ui::symbol(icon).text_size(px(20.)).text_color(p.accent)),
+                    .child(icon),
             )
             .child(info)
             .children(status)
@@ -325,7 +370,14 @@ impl Preferences {
                     .aria_toggled(expanded.into())
                     .hover(move |s| s.bg(p.hover))
                     .focus_visible(move |s| s.bg(p.highlight))
-                    .child(ui::symbol(if expanded { "\u{e70e}" } else { "\u{e712}" }))
+                    .child(
+                        (if expanded {
+                            ui::icons::UP
+                        } else {
+                            ui::icons::MORE
+                        })
+                        .draw(p.text),
+                    )
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.edit(cx, |this, _| {
                             if !this.expanded.remove(&key) {
@@ -441,7 +493,7 @@ impl Preferences {
                     .px_4()
                     .py_3()
                     .text_color(p.accent)
-                    .child(ui::symbol("\u{e8ab}"))
+                    .child(ui::icons::ROUTE.draw(p.accent))
                     .child(div().flex_1().min_w_0().child(route(&names, d.fallback))),
             )
             .child(

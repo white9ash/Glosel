@@ -1,17 +1,22 @@
 //! 设置窗口固定导航和操作区。各页独立滚动，核对期间只展示冻结的草稿。
 use super::*;
-use crate::theme::Palette;
+use crate::{theme::Palette, ui::icons};
 use glosel_core::config::ConfigError;
 
-const PAGES: [(Tab, &str, &str, &str); 8] = [
-    (Tab::General, "general", "常规", "\u{e713}"),
-    (Tab::Selection, "selection", "取词与权限", "\u{e7c9}"),
-    (Tab::Translation, "translation", "翻译服务", "\u{f2b7}"),
-    (Tab::Dictionary, "dictionary", "离线词库", "\u{e82d}"),
-    (Tab::Speech, "speech", "发音与朗读", "\u{e767}"),
-    (Tab::Appearance, "appearance", "外观", "\u{e790}"),
-    (Tab::Shortcuts, "shortcuts", "快捷键", "\u{e765}"),
-    (Tab::About, "about", "关于", "\u{e946}"),
+const PAGES: [(Tab, &str, &str, icons::Icon); 8] = [
+    (Tab::General, "general", "常规", icons::GEAR),
+    (Tab::Selection, "selection", "取词与权限", icons::POINTER),
+    (
+        Tab::Translation,
+        "translation",
+        "翻译服务",
+        icons::TRANSLATE,
+    ),
+    (Tab::Dictionary, "dictionary", "离线词库", icons::BOOK),
+    (Tab::Speech, "speech", "发音与朗读", icons::SOUND),
+    (Tab::Appearance, "appearance", "外观", icons::PALETTE),
+    (Tab::Shortcuts, "shortcuts", "快捷键", icons::KEYBOARD),
+    (Tab::About, "about", "关于", icons::INFO),
 ];
 
 pub(super) struct Changes {
@@ -161,7 +166,11 @@ impl Preferences {
                             .rounded_full()
                             .when(selected, |b| b.bg(p.accent)),
                     )
-                    .child(ui::symbol(glyph).text_size(px(18.)))
+                    .child(
+                        glyph
+                            .draw(if selected { p.accent } else { p.text })
+                            .size(px(19.)),
+                    )
                     .when(!compact, |b| b.child(label))
                     .when(compact, |b| {
                         b.tooltip(move |_, cx| cx.new(|_| ui::ActionHint(p, label.into())).into())
@@ -201,11 +210,11 @@ impl Preferences {
         };
         let label = if reviewing { "确认保存" } else { "保存" };
         ui::window_footer(p)
-            .py_2()
+            .py(px(10.))
             .pr_4()
             .child(
                 row()
-                    .text_color(p.text)
+                    .text_color(if count > 0 { p.text } else { p.muted })
                     .when(count > 0, |r| {
                         r.child(div().size(px(9.)).rounded_full().bg(rgb(0xe69519)))
                     })
@@ -219,7 +228,12 @@ impl Preferences {
                             .border_1()
                             .border_color(p.border)
                             .text_color(p.text)
-                            .when(!enabled && !reviewing, |b| b.opacity(0.5).cursor_default())
+                            .when(!enabled && !reviewing, |b| {
+                                b.bg(p.toolbar)
+                                    .text_color(p.secondary)
+                                    .border_color(p.divider)
+                                    .cursor_default()
+                            })
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 if !this.busy {
                                     if reviewing {
@@ -236,7 +250,9 @@ impl Preferences {
                         primary(p, "save", label)
                             .min_w(px(92.))
                             .justify_center()
-                            .when(!enabled, |b| b.opacity(0.45).cursor_default())
+                            .when(!enabled, |b| {
+                                b.bg(p.pressed).text_color(p.secondary).cursor_default()
+                            })
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 if enabled {
                                     if reviewing {
@@ -432,7 +448,7 @@ impl Render for Preferences {
                                             div()
                                                 .text_size(rems(1.45))
                                                 .line_height(rems(2.))
-                                                .font_weight(FontWeight::BOLD)
+                                                .font_weight(FontWeight::SEMIBOLD)
                                                 .mb_4()
                                                 .child(label),
                                         )

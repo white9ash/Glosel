@@ -34,3 +34,29 @@ Windows x86_64 分发程序可在 PowerShell 中运行 `.\glosel.exe --licenses`
 索引的 target 表示产生了 Windows 目标产物，host 表示只在主机构建阶段使用。索引覆盖直接及传递依赖，包含构建工具和过程宏，不表示每个包的全部代码都进入最终程序。每项保留包名、版本、原始许可表达式和来源。方括号中的编号对应附录正文。重复文本只列一次。
 
 部分归档未附独立许可文件。AccessKit、lyon、profiling、svg_fmt 和 zune-inflate 所列版本按其声明收录 Apache-2.0 文本。[Taffy](https://github.com/DioxusLabs/taffy/blob/d0ab9cf7344d702d2d24774d31e5237bde989c14/LICENSE) 使用上游版权行和 MIT 条款。[SeaHash](https://docs.rs/crate/seahash/4.1.0/source/Cargo.toml.orig) 按发布清单列出作者并附标准 MIT 条款，未推定版权年份。
+
+## 设置页图标
+
+Google 翻译使用 [Google 产品图标](https://www.gstatic.com/images/branding/product/2x/translate_48dp.png)。Google Cloud、DeepSeek 和 OpenAI 图标来自 [Lobe Icons](https://github.com/lobehub/lobe-icons/tree/master/packages/static-svg/icons)，调整了渲染尺寸。品牌图标仅用于区分服务，商标归各权利人所有。
+
+MIT License
+
+Copyright (c) 2023 LobeHub
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
