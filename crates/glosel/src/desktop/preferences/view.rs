@@ -282,7 +282,8 @@ impl Preferences {
             return self.record(event, window, cx);
         }
         let k = &event.keystroke;
-        if !self.closing && (self.editor.is_some() || self.menu.is_some()) {
+        if !self.closing && (self.choosing_provider || self.editor.is_some() || self.menu.is_some())
+        {
             if k.key == "escape" {
                 self.cancel_editor(window, cx);
                 window.prevent_default();
@@ -365,6 +366,9 @@ impl Render for Preferences {
                         ),
                 ),
             );
+        }
+        if self.choosing_provider {
+            return root.child(self.providers(p, window, cx));
         }
         if let Some(editor) = &self.editor {
             return root.child(self.editor_dialog(editor, p, window, cx));

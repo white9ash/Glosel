@@ -1,6 +1,7 @@
 //! 设置草稿与正在运行的服务隔离。预览后冻结表单，保存和连接测试使用同一配置快照。
 mod editor;
 mod form;
+mod presets;
 mod selection;
 mod shortcuts;
 mod translation;
@@ -112,6 +113,8 @@ fn open_window(
                     settings: Arc::new(settings),
                     baseline,
 
+                    choosing_provider: false,
+                    provider_scroll: ScrollHandle::new(),
                     editor: None,
                     menu: None,
                     keys: Default::default(),
@@ -159,7 +162,12 @@ pub(super) async fn show(
     cx: &mut AsyncApp,
 ) -> Result<()> {
     let activate = |view: &mut Preferences, window: &mut Window, cx: &mut Context<Preferences>| {
-        if dictionary && !view.busy && !view.closing && view.editor.is_none() {
+        if dictionary
+            && !view.busy
+            && !view.closing
+            && !view.choosing_provider
+            && view.editor.is_none()
+        {
             view.menu = None;
             // 返回编辑态仍保留未保存的草稿。
             view.preview = None;
@@ -233,6 +241,8 @@ pub(super) struct Preferences {
     settings: Arc<Settings>,
     baseline: Option<String>,
     saved: Draft<String>,
+    choosing_provider: bool,
+    provider_scroll: ScrollHandle,
     editor: Option<editor::Editor>,
     menu: Option<(Entity<Field>, Point<Pixels>)>,
     keys: KeyChanges,

@@ -7,6 +7,7 @@ use translation::{disable, display, reorder};
 use zeroize::Zeroizing;
 
 pub(super) struct Editor {
+    adding_builtin: bool,
     original: Option<String>,
     ai: Option<Engine<Entity<Field>>>,
     secret: Entity<Field>,
@@ -119,18 +120,29 @@ impl Preferences {
         &mut self,
         field: Option<&Entity<Field>>,
         duplicate: bool,
+        preset: Option<presets::Preset>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         if self.busy {
             return;
         }
+        self.choosing_provider = false;
         self.menu = None;
         self.message = None;
         let original = field.and_then(|f| f.read(cx).value()).map(str::to_owned);
         let existing = field.and_then(|f| self.draft.engines.iter().find(|ai| ai.id == *f));
         let ai = if field.is_none() || existing.is_some() {
-            let mut model = Engine::default();
+            let mut model = preset
+                .map(|p| {
+                    p.engine(|id| {
+                        self.draft
+                            .engines
+                            .iter()
+                            .any(|ai| ai.id.read(cx).value() == Some(id))
+                    })
+                })
+                .unwrap_or_default();
             if let Some(service) = existing {
                 let copy = |f: &Entity<Field>| f.read(cx).value().unwrap_or_default().to_owned();
                 if !duplicate {
@@ -188,7 +200,10 @@ impl Preferences {
             .as_ref()
             .and_then(|id| self.keys.get(id))
             .is_some_and(|c| c.value.is_none());
+        let adding_builtin =
+            preset.is_some() && field.is_some_and(|f| !self.draft.order.contains(f));
         self.editor = Some(Editor {
+            adding_builtin,
             original,
             ai,
             secret,
@@ -197,6 +212,13 @@ impl Preferences {
             clear,
             deleting: false,
         });
+        self.message = match preset.map(|p| p.id) {
+            Some("ollama") => Some(Info(
+                "请填写本机已安装的模型名。若本机服务忽略密钥，可填非敏感占位值 ollama。".into(),
+            )),
+            Some("qwen") => Some(Info("默认使用北京地域，请按账号所在地域核对地址。".into())),
+            _ => None,
+        };
         window.focus(&focus, cx);
         cx.notify();
     }
@@ -206,6 +228,7 @@ impl Preferences {
             return;
         }
         self.editor = None;
+        self.choosing_provider = false;
         self.menu = None;
         self.message = None;
         window.focus(&self.recorder, cx);
@@ -273,6 +296,9 @@ impl Preferences {
         } else {
             self.builtin[usize::from(id == "google-cloud")].clone()
         };
+        if editor.adding_builtin && !self.draft.order.contains(&field) {
+            self.draft.order.push(field.clone());
+        }
         if let Some(change) = change {
             if change.value.is_none() {
                 disable(&mut self.draft, &field);
@@ -345,7 +371,13 @@ impl Preferences {
                                     this.reveal = Some(field.entity_id());
                                 }
                                 _ => {
-                                    this.open_editor(Some(&field), action == "copy", window, cx);
+                                    this.open_editor(
+                                        Some(&field),
+                                        action == "copy",
+                                        None,
+                                        window,
+                                        cx,
+                                    );
                                     if let Some(e) = &mut this.editor {
                                         e.deleting = action == "delete";
                                         if e.deleting {
@@ -389,10 +421,10 @@ impl Preferences {
         &self,
         e: &Editor,
         p: Palette,
-        window: &Window,
+        window: &mut Window,
         cx: &Context<Self>,
     ) -> Div {
-        let adding = e.original.is_none();
+        let adding = e.original.is_none() || e.adding_builtin;
         let original = e.original.as_deref().unwrap_or_default();
         let heading = if e.deleting {
             "删除服务？"
@@ -561,6 +593,19 @@ impl Preferences {
                             ),
                     ),
             );
+        self.dialog(heading, body, actions, &e.scroll, window, cx)
+    }
+
+    pub(super) fn dialog(
+        &self,
+        heading: &'static str,
+        body: Div,
+        actions: Div,
+        scroll: &ScrollHandle,
+        window: &mut Window,
+        cx: &Context<Self>,
+    ) -> Div {
+        let (p, _) = crate::theme::resolve(window, cx);
         let panel = card(p)
             .p_5()
             .gap_3()
@@ -581,7 +626,7 @@ impl Preferences {
                     .id("editor-fields")
                     .min_h_0()
                     .overflow_y_scroll()
-                    .track_scroll(&e.scroll)
+                    .track_scroll(scroll)
                     .child(body),
             )
             .when_some(self.message.clone(), |b, msg| {
@@ -608,7 +653,7 @@ impl Preferences {
             .items_center()
             .justify_center()
             .bg(p.pressed)
-            .child(self.scrollbar.attach(panel, p, &e.scroll, cx))
+            .child(self.scrollbar.attach(panel, p, scroll, cx))
     }
 }
 

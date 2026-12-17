@@ -4,7 +4,7 @@ use crate::theme::Palette;
 
 use std::sync::LazyLock;
 
-fn brand(id: &str, endpoint: Option<&str>, p: Palette) -> AnyElement {
+pub(super) fn brand(id: &str, endpoint: Option<&str>, p: Palette) -> AnyElement {
     static GOOGLE: LazyLock<Arc<Image>> = LazyLock::new(|| {
         Arc::new(Image::from_bytes(
             ImageFormat::Png,
@@ -88,6 +88,10 @@ pub(super) fn display(id: &str) -> &str {
         "google-web" => "Google 翻译",
         "google-cloud" => "Google Cloud",
         "deepseek" => "DeepSeek",
+        "openai" => "OpenAI",
+        "ollama" => "Ollama",
+        "qwen" => "通义千问",
+        "siliconflow" => "硅基流动",
         "" => "新建 AI 服务",
         other => other,
     }
@@ -331,7 +335,7 @@ impl Preferences {
                     .child(info)
                     .children(status)
                     .on_click(cx.listener(move |this, _, window, cx| {
-                        this.open_editor(Some(&open), false, window, cx)
+                        this.open_editor(Some(&open), false, None, window, cx)
                     })),
             )
             .child(
@@ -432,7 +436,11 @@ impl Preferences {
                             })
                             .child(add_button(p, "add-ai", "添加服务").on_click(cx.listener(
                                 |this, _, window, cx| {
-                                    this.open_editor(None, false, window, cx);
+                                    this.choosing_provider = true;
+                                    this.provider_scroll = ScrollHandle::new();
+                                    this.message = None;
+                                    window.focus(&this.recorder, cx);
+                                    cx.notify();
                                 },
                             ))),
                     ),
