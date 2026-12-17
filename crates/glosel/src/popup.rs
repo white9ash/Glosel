@@ -552,30 +552,29 @@ impl Popup {
     fn copy_button(&self, p: Palette, cx: &mut Context<Self>) -> Stateful<Div> {
         let id = self.id;
         let revision = self.revision;
-        let icon = if self.copied { "\u{e73e}" } else { "\u{e8c8}" };
         let button = if self.saved.is_some() {
-            action_button(p, "copy", icon, self.copy_label()).text_color(p.muted)
+            let (icon, ink) = if self.copied {
+                (ui::icons::CHECK, p.success)
+            } else {
+                (ui::icons::COPY, p.muted)
+            };
+            icon.labeled(p, "copy", self.copy_label(), ink)
+                .text_color(ink)
         } else {
+            let icon = if self.copied { "\u{e73e}" } else { "\u{e8c8}" };
             toolbar_button(p, "copy", icon, self.copy_label())
+                .when(self.copied, |button| button.text_color(p.accent))
         };
-        button
-            .when(self.copied, |button| {
-                button.text_color(if self.saved.is_some() {
-                    p.success
-                } else {
-                    p.accent
-                })
-            })
-            .on_click(cx.listener(move |this, _, _, cx| {
-                if this.id != id || this.revision != revision {
-                    return;
-                }
-                if this.copy_to(|value| {
-                    cx.write_to_clipboard(ClipboardItem::new_string(value.to_owned()));
-                }) {
-                    this.copy_success(cx);
-                }
-            }))
+        button.on_click(cx.listener(move |this, _, _, cx| {
+            if this.id != id || this.revision != revision {
+                return;
+            }
+            if this.copy_to(|value| {
+                cx.write_to_clipboard(ClipboardItem::new_string(value.to_owned()));
+            }) {
+                this.copy_success(cx);
+            }
+        }))
     }
     pub(crate) fn copy_success(&mut self, cx: &mut Context<Self>) {
         self.copied = true;

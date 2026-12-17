@@ -1,4 +1,5 @@
 //! 生词本与设置共用的输入框。输入法坐标用 UTF-16，内部选区用 UTF-8 字节。
+use crate::ui::icons;
 use gpui::{prelude::*, *};
 use std::ops::Range;
 
@@ -279,7 +280,7 @@ impl Render for Field {
                             .flex()
                             .items_center()
                             .gap_2()
-                            .child(crate::ui::symbol("\u{e721}").text_color(p.muted))
+                            .child(icons::SEARCH.draw(p.muted).size(px(16.)))
                     })
                     .child(
                         div()
@@ -342,7 +343,8 @@ impl Render for Field {
                         self.is_search && !empty && field.marked.is_none(),
                         |input| {
                             input.child(
-                                crate::ui::toolbar_button(p, "clear", "\u{e894}", "清空搜索")
+                                icons::CLEAR
+                                    .toolbar(p, "clear", "清空搜索")
                                     .size(px(20.))
                                     .cursor_pointer()
                                     .on_mouse_down(MouseButton::Left, |_, _, cx| {

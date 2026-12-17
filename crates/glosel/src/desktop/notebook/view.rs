@@ -2,7 +2,7 @@
 use super::*;
 use crate::{
     theme::Palette,
-    ui::{button, search},
+    ui::{button, icons, search},
 };
 use glosel_core::vocabulary::Record;
 
@@ -67,7 +67,7 @@ fn delete_button(p: Palette, confirm: bool) -> Stateful<Div> {
     } else {
         "删除词条"
     };
-    ui::action_icon(p, "delete", ui::symbol("\u{e74d}"), label)
+    ui::action_icon(p, "delete", icons::DELETE.draw(p.danger), label)
         .text_color(p.danger)
         .hover(move |s| s.bg(p.danger_bg))
         .child(label)
@@ -79,7 +79,10 @@ fn column(width: Pixels) -> Div {
 
 impl Notebook {
     fn filters(&self, p: Palette, cx: &mut Context<Self>) -> Div {
-        let oldest = self.results.order == Order::Oldest;
+        let (sort, hint, next) = match self.results.order {
+            Order::Newest => (icons::NEWEST, "最新优先，切换为最早优先", Order::Oldest),
+            Order::Oldest => (icons::OLDEST, "最早优先，切换为最新优先", Order::Newest),
+        };
         let tabs = [
             ("all-items", "全部", None),
             ("words", "单词", Some(EntryKind::Word)),
@@ -123,25 +126,11 @@ impl Notebook {
                                 }
                             }))
                     }))
-                    .child(
-                        ui::toolbar_button(
-                            p,
-                            "order",
-                            if oldest { "\u{e74a}" } else { "\u{e74b}" },
-                            if oldest {
-                                "最早优先，切换为最新优先"
-                            } else {
-                                "最新优先，切换为最早优先"
-                            },
-                        )
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            let next = match this.results.order {
-                                Order::Newest => Order::Oldest,
-                                Order::Oldest => Order::Newest,
-                            };
+                    .child(sort.toolbar(p, "order", hint).on_click(cx.listener(
+                        move |this, _, _, cx| {
                             this.filter(this.results.kind, next, cx);
-                        })),
-                    ),
+                        },
+                    ))),
             )
     }
 
@@ -157,17 +146,16 @@ impl Notebook {
             .when(
                 !self.results.loading && self.results.error.is_none(),
                 |body| {
-                    let glyph = if self.results.query.is_empty() && self.results.kind.is_none() {
-                        "\u{e734}"
+                    if self.results.query.is_empty() && self.results.kind.is_none() {
+                        body.child(
+                            ui::symbol("\u{e734}")
+                                .text_size(rems(1.75))
+                                .line_height(rems(2.))
+                                .text_color(p.mark),
+                        )
                     } else {
-                        "\u{e721}"
-                    };
-                    body.child(
-                        ui::symbol(glyph)
-                            .text_size(rems(1.75))
-                            .line_height(rems(2.))
-                            .text_color(p.mark),
-                    )
+                        body.child(icons::SEARCH.draw(p.mark).size(rems(1.75)))
+                    }
                 },
             )
             .child(
@@ -539,6 +527,11 @@ impl Notebook {
 
     fn header(&self, p: Palette, cx: &mut Context<Self>) -> Div {
         let open = self.results.menu == Some(Menu::Export);
+        let (chevron, ink) = if open {
+            (icons::UP, p.accent)
+        } else {
+            (icons::DOWN, p.muted)
+        };
         let title = div()
             .flex()
             .items_center()
@@ -568,15 +561,18 @@ impl Notebook {
             .items_center()
             .gap_1()
             .child(
-                ui::action_button(p, "import", "\u{e896}", "导入")
+                icons::IMPORT
+                    .labeled(p, "import", "导入", p.muted)
                     .on_click(cx.listener(|this, _, _, cx| this.exchange(None, cx))),
             )
             .child(
                 div()
                     .relative()
                     .child(
-                        ui::action_button(p, "export", "\u{e898}", "导出全部")
-                            .child(ui::symbol("\u{e70d}"))
+                        icons::EXPORT
+                            .labeled(p, "export", "导出全部", ink)
+                            .child(chevron.draw(ink).size(px(14.)))
+                            .when(open, |button| button.bg(p.tint).text_color(p.accent))
                             .aria_toggled(open.into())
                             .on_mouse_down(
                                 MouseButton::Left,
@@ -606,7 +602,8 @@ impl Notebook {
                     }),
             )
             .child(
-                ui::toolbar_button(p, "refresh", "\u{e72c}", "刷新")
+                icons::REFRESH
+                    .toolbar(p, "refresh", "刷新")
                     .on_click(cx.listener(|this, _, _, cx| this.load(this.results.page.index, cx))),
             );
         ui::header(p)
@@ -623,8 +620,8 @@ impl Notebook {
         let page = &self.results.page;
         let pages = page.count.div_ceil(PAGE_SIZE);
         let index = page.index;
-        let arrow = |id, icon, label, target: Option<u64>| {
-            let button = ui::toolbar_button(p, id, icon, label);
+        let arrow = |id, icon: icons::Icon, label, target: Option<u64>| {
+            let button = icon.toolbar(p, id, label);
             match target {
                 Some(target) if !self.results.loading => {
                     button.on_click(cx.listener(move |this, _, _, cx| this.load(target, cx)))
@@ -640,7 +637,7 @@ impl Notebook {
             .when(pages > 0, |bar| {
                 bar.child(arrow(
                     "previous",
-                    "\u{e76b}",
+                    icons::PREVIOUS,
                     "上一页",
                     index.checked_sub(1),
                 ))
@@ -651,7 +648,7 @@ impl Notebook {
                 )))
                 .child(arrow(
                     "next",
-                    "\u{e76c}",
+                    icons::NEXT,
                     "下一页",
                     (index + 1 < pages).then_some(index + 1),
                 ))

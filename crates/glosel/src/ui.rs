@@ -1,4 +1,5 @@
 //! 划词弹窗、设置和生词本共享的标题、工具栏和词条排版。
+pub(crate) mod icons;
 mod logo;
 mod scrollbar;
 pub(crate) mod search;
