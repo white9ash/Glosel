@@ -527,33 +527,6 @@ fn c05_pdf_copy_button_requires_the_visible_offer() {
 }
 
 #[test]
-fn c02_editor_action_is_local_and_bound_to_the_current_failure() {
-    let mut session = Session::default();
-    let mut popup = Popup::default();
-    let id = Some(session.begin());
-    popup.reset(id, WEB);
-    popup.apply(Update::OfferEditorWindow("重载窗口".into()));
-    let revision = popup.revision;
-    assert_blocked(&popup);
-    assert!(matches!(
-        popup.editor_window_command(id, revision),
-        Some(glosel_platform::Command::LaunchVsCode(Some(current))) if Some(current) == id
-    ));
-    assert!(popup.editor_window_command(None, revision).is_none());
-    assert!(popup.editor_window_command(id, revision - 1).is_none());
-    popup.reset(Some(session.begin()), WEB);
-    assert!(popup.editor_window_command(id, revision).is_none());
-    popup.apply(Update::SelectionFailed("重载窗口".into()));
-    assert!(
-        popup
-            .editor_window_command(popup.id, popup.revision)
-            .is_none()
-    );
-    popup.reset(None, WEB);
-    assert!(!popup.offer_editor_window);
-}
-
-#[test]
 fn selection_outcomes_are_independent_of_provider_and_message_text() {
     let mut popup = Popup::default();
     for source in [Source::Echo, WEB, CLOUD, Source::Dictionary] {

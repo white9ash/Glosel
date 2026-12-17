@@ -90,9 +90,6 @@ impl RunMode {
             ["--check-service", id] if !id.is_empty() && !id.starts_with("--") => {
                 CheckService((*id).into())
             }
-            ["--copy-vscode", tail @ ..] if matches!(tail, [] | ["--check"]) => {
-                Copy(CopyMode::VsCode, !tail.is_empty())
-            }
             ["--copy-edge-pdf", tail @ ..] if matches!(tail, [] | ["--check"]) => Copy(
                 CopyMode::EdgePdf {
                     check_sample: !tail.is_empty(),
@@ -105,7 +102,7 @@ impl RunMode {
                 Copy(CopyMode::Edit((*exe).into()), !tail.is_empty())
             }
             _ => bail!(
-                "用法 glosel [--version | --licenses | --about | --vscode [--isolated 新目录 样例文件] | --init-config | --check-config | --settings | --credential-target 服务ID | --check-credentials | --check-service 服务ID | --dictionary | --check-dictionary | --install-ipa 目录 | --vocabulary | --import-vocabulary 文件 | --export-vocabulary 文件 | --check-vocabulary | --check-dictionary-update 来源 | --update-dictionary 来源 | --google-web | --check-google-web | --check-google-web-en | --check-google-web-window | --google | --check-google | --demo | --measure | --measure-long | --check-uia | --check-window | --copy-edge-pdf [--check] | --copy-vscode [--check] | --copy-edit 应用.exe [--check]]"
+                "用法 glosel [--version | --licenses | --about | --init-config | --check-config | --settings | --credential-target 服务ID | --check-credentials | --check-service 服务ID | --dictionary | --check-dictionary | --install-ipa 目录 | --vocabulary | --import-vocabulary 文件 | --export-vocabulary 文件 | --check-vocabulary | --check-dictionary-update 来源 | --update-dictionary 来源 | --google-web | --check-google-web | --check-google-web-en | --check-google-web-window | --google | --check-google | --demo | --measure | --measure-long | --check-uia | --check-window | --copy-edge-pdf [--check] | --copy-edit 应用.exe [--check]]"
             ),
         })
     }
@@ -154,6 +151,10 @@ impl RunMode {
             _ => CopyScope::Fixed(CopyMode::Off),
         };
         Ok(LaunchPlan {
+            vscode: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(
+                matches!(self, Self::Resident)
+                    && config.as_ref().is_some_and(Config::vscode_enabled),
+            )),
             icon: matches!(self, Self::Resident).then(|| {
                 std::sync::Arc::new(std::sync::atomic::AtomicBool::new(
                     config.as_ref().is_some_and(Config::icon_enabled),
@@ -175,7 +176,6 @@ impl RunMode {
 
 fn adapter(mode: &CopyMode) -> Option<(Adapter, Option<&str>)> {
     match mode {
-        CopyMode::VsCode => Some((Adapter::Vscode, None)),
         CopyMode::EdgePdf { .. } => Some((Adapter::EdgePdf, None)),
         CopyMode::Edit(name) => Some((Adapter::Edit, Some(name))),
         CopyMode::Off | CopyMode::EdgePdfOnce(_) => None,
@@ -189,6 +189,7 @@ enum CopyScope {
 }
 
 pub struct LaunchPlan {
+    pub(crate) vscode: std::sync::Arc<std::sync::atomic::AtomicBool>,
     pub(crate) icon: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     pub listening: Listening,
     config: Option<Config>,
@@ -235,6 +236,11 @@ impl LaunchPlan {
                 .is_some_and(|config| config.can_offer_pdf_copy(path))
     }
 
+    pub fn vscode_allowed(&self) -> bool {
+        matches!(self.copy, CopyScope::ByApplication)
+            && self.vscode.load(std::sync::atomic::Ordering::Acquire)
+    }
+
     pub fn allow_preview(&self, path: Option<&str>) -> bool {
         self.icon.as_ref().is_some_and(|switch| {
             self.config.as_ref().is_some_and(|c| {
@@ -259,7 +265,6 @@ impl LaunchPlan {
         match &self.copy {
             CopyScope::ByApplication => Ok(match access.copy {
                 Adapter::Off => CopyMode::Off,
-                Adapter::Vscode => CopyMode::VsCode,
                 Adapter::EdgePdf => CopyMode::EdgePdf {
                     check_sample: false,
                 },
@@ -289,7 +294,7 @@ impl LaunchPlan {
             | SelectionSource::WebTableRow
             | SelectionSource::WebListItem
             | SelectionSource::ZoteroPdf => return false,
-            SelectionSource::VsCodeCopy => Adapter::Vscode,
+            SelectionSource::VsCode(_) => return false,
             SelectionSource::EditCopy => Adapter::Edit,
             SelectionSource::EdgePdfCopy => Adapter::EdgePdf,
             SelectionSource::EdgePdfNoRangeCopy => return true,
@@ -441,7 +446,7 @@ selection='deny'
         assert!(!plan.allow_preview(Some("C:/Tools/msedge.exe")));
         assert!(matches!(
             plan.copy_for(Some("c:/TOOLS/Code - Insiders.exe")),
-            Ok(CopyMode::VsCode)
+            Ok(CopyMode::Off)
         ));
         assert!(matches!(
             plan.copy_for(Some(r"C:\Tools\MSEdge.exe")),
@@ -572,7 +577,6 @@ selection='deny'
             "--check-window",
             "--demo",
             "--measure",
-            "--copy-vscode",
         ] {
             let plan = RunMode::parse(&[flag.into()])
                 .unwrap()
@@ -584,13 +588,10 @@ selection='deny'
                 plan.copy_for(Some("D:/tools/Code.exe")),
                 Ok(CopyMode::Off)
             ));
-            assert_eq!(
-                matches!(
-                    plan.copy_for(Some("C:/tools/Code.exe")),
-                    Ok(CopyMode::VsCode)
-                ),
-                flag == "--copy-vscode"
-            );
+            assert!(matches!(
+                plan.copy_for(Some("C:/tools/Code.exe")),
+                Ok(CopyMode::Off)
+            ));
             let engine = online(plan.assemble(|| panic!("不得继承 Cloud")).unwrap());
             assert_eq!(engine.is_some(), flag == "--google-web");
         }
@@ -708,8 +709,6 @@ selection='deny'
             ("--check-google-web-window", "web", false),
             ("--google", "cloud", false),
             ("--check-google", "cloud", false),
-            ("--copy-vscode", "echo", true),
-            ("--copy-vscode --check", "echo", true),
             ("--copy-edge-pdf", "echo", true),
             ("--copy-edge-pdf --check", "echo", true),
             ("--copy-edit app.exe", "echo", true),
@@ -779,15 +778,9 @@ selection='deny'
         ] {
             assert!(matches!(copy_mode(&args), Ok(CopyMode::Off)));
         }
-        assert!(matches!(
-            copy_mode(&["--copy-vscode".into()]),
-            Ok(CopyMode::VsCode)
-        ));
-        assert!(matches!(
-            copy_mode(&["--copy-vscode".into(), "--check".into()]),
-            Ok(CopyMode::VsCode)
-        ));
-        assert!(copy_mode(&["--check".into()]).is_err());
+        for removed in ["--vscode", "--copy-vscode", "--check"] {
+            assert!(copy_mode(&[removed.into()]).is_err());
+        }
         assert!(matches!(
             copy_mode(&["--copy-edge-pdf".into()]),
             Ok(CopyMode::EdgePdf {

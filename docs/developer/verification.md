@@ -216,6 +216,13 @@ Word 16.0.20326.20468 以 UTF-8 打开[双入口样例](../../fixtures/Glosel-P1
 
 最终常驻版从 Zotero 用 Alt + Q 查 Bravo，命中 ECDICT 一次，焦点不变。保留结果双击左上词，旧弹窗收起，新图标出现。此处没有物理点击图标。离线测试另覆盖来源改变、区域改变、单次提交、换行与等长错词拒绝。
 
+### C02　VS Code 原生扩展
+
+当前实现默认忽略 Code.exe 和 Code - Insiders.exe。以下是 0.2.0 版扩展的验收方法。下方旧版读屏和 F24 记录只保留为历史对照，旧命令与绑定不再适用。
+
+- **离线**　运行 `node --test integrations/vscode/extension.test.js`、`python -I -X utf8 scripts/build_vscode.py` 和 `./scripts/check.ps1`。覆盖预览不传正文、复核版本、等长改选、空白与多选、失焦、凭据不符、管道收发、默认关闭、开关保存和旧规则撤销。Windows 管道单测只用测试进程和合成数据。
+- **桌面待验**　使用独立配置的离线常驻版与独立 VS Code 用户、扩展目录，打开[纯文本样例](../../fixtures/Glosel-P02.txt)。关闭开关时，双击和 Alt+Q 都应无弹窗。开启并保存，未安装时检查连接应显示未连接。将 `target/glosel-selection.vsix` 安装到独立扩展目录，常规启动，保持默认读屏设置。选中 GloselAlpha 后点图标，再选中 GloselBravo 按 Alt+Q，分别核对本地词条、焦点和剪贴板。取消选区、多选、改选后点旧图标、停用扩展、关闭开关时均不得查询旧文本。
+
 ### C02　默认编辑器与 PDF
 
 2026-12-17 补测 VS Code 1.150.0。默认配置双击首词，状态栏显示选中 11 字符，探针返回 empty、ranges=caret，常驻热键提示读屏优化且未查库。使用下方隔离命令启动后，双击首词和反向拖选次词的 `--compare` 均通过，按右箭头取消后返回 empty。两组都保留受限模式、禁用扩展，未改个人设置或尝试复制。
@@ -234,9 +241,9 @@ VS Code 对照用 Computer Use 操作。普通启动时首词高亮，逐次核�
 
 另用[选区探针](../../crates/glosel-platform/examples/selection_probe.rs)的 `--series` 核对 Edge。单栏首词同一选区连续 11 次匹配，来源均为 `ParentDocument`。单栏末词、单栏按 Ctrl + A 后、双栏左侧两行各在首次读取时返回 `pdf_unavailable` 并退出，均未通过文本匹配。上述探针采样中焦点和剪贴板序号稳定，未测试多格式剪贴板恢复。安全拒绝通过的场景仍计为取词受限。
 
-#### C02　VS Code 可选扩展冷启动
+#### C02　VS Code 可选扩展冷启动（旧版 0.1）
 
-2026-12-17 在 VS Code 1.150.0 保留受限模式。使用两组独立用户目录和扩展目录，普通启动，不加读屏参数，不预先调用取词接口，不重载。第一组只放入[适配清单](../../integrations/vscode/package.json)，首窗双击首词匹配。第二组运行 `python -I -X utf8 scripts/build_vscode.py`，用 `code --user-data-dir <独立用户目录> --extensions-dir <独立扩展目录> --install-extension <VSIX 绝对路径>` 验证实际安装包。启动时沿用相同目录并打开[公开样例](../../fixtures/Glosel-P02.txt)。
+2026-12-17 在 VS Code 1.150.0 保留受限模式。使用两组独立用户目录和扩展目录，普通启动，不加读屏参数，不预先调用取词接口，不重载。第一组只放入当时的适配清单，首窗双击首词匹配。第二组运行 `python -I -X utf8 scripts/build_vscode.py`，用 `code --user-data-dir <独立用户目录> --extensions-dir <独立扩展目录> --install-extension <VSIX 绝对路径>` 验证实际安装包。启动时沿用相同目录并打开[公开样例](../../fixtures/Glosel-P02.txt)。
 
 Computer Use 确认首个窗口显示 Screen Reader Optimized，首次双击次词再改选首词，`selection_probe b --compare`、`selection_probe a --compare` 均逐字匹配，来源 Focused。按右箭头后读空。焦点和剪贴板序号稳定。未在个人配置中安装，未验证其他版本或显式覆盖设置。
 
@@ -296,7 +303,7 @@ Computer Use 确认首个窗口显示 Screen Reader Optimized，首次双击次�
 耗时取平台 `total_us`，不含排队或界面绘制。18 次均记录到焦点未变，14 次复制均记录到 `restored`。PDF 两组结束后、VS Code 结束后、经典 Edit 结束后分别在记事本粘贴，均为原标记，随即撤销临时粘贴。该标记已替换实测前的剪贴板内容。
 
 - Edge 使用关闭同步的访客窗口。单栏末词和双栏右下末词均为 `EdgePdfNoRangeCopy`，只允许本地使用。单栏首词为 `ParentDocument`。其余七次为 `EdgePdfCopy`。单栏第二行前十字符回显 GloselBrav，跨行部分选择也未补齐末字母。第一次反向拖选少高亮首字母，回显同样从小写 l 开始，扩大范围后两行完整。两次部分选区日志分类为 other，按屏幕高亮与回显核对。双栏左侧部分和完整两行、右侧完整两行均未串栏。两次清空选区未复用旧文。单栏退出标记后出现两条 GPUI 移动和缩放回调 `window not found`，见[既有记录](../archive/phase-3/phase-3-performance.md)，后续[退出复测](#c12查词后退出)已覆盖这一现象。
-- VS Code 受限模式，使用独立用户目录和扩展目录，仅临时绑定[有选区条件的 F24](../safe-copy.md#vs-code)，未启用读屏优化。首词、次词、两行全选均匹配。单击后状态栏仍为 24 字符选中，再次返回两行。按左箭头确认为插入点后，热键未取得新内容，742.1 ms 提示空选区，没有返回整行。普通启动的默认只读限制仍见 C02。
+- VS Code 受限模式，使用独立用户目录和扩展目录，仅临时绑定有选区条件的 F24，未启用读屏优化。首词、次词、两行全选均匹配。单击后状态栏仍为 24 字符选中，再次返回两行。按左箭头确认为插入点后，热键未取得新内容，742.1 ms 提示空选区，没有返回整行。普通启动的默认只读限制仍见 C02。
 - 经典 Edit 的 `classic_edit_hotkey` 只收到一次 WM_COPY，两行内容、选区、焦点和标记均通过断言。此项使用真实 Alt + Q，下方回环联测单独运行。
 
 #### 平台专项与本机回环

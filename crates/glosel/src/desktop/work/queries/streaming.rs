@@ -56,7 +56,7 @@ async fn c15_stream_failover_and_restricted_copy_leave_no_private_markers() {
             let config = routing::settings(
                 &server,
                 "order=['a','b']\nallow_fallback=true\n[selection]\ncopy_enabled=true\n\
-                 [[apps]]\npath='C:/Code.exe'\ncopy='vscode'\nallow_copy_upload=false",
+                 [[apps]]\npath='C:/classic.exe'\ncopy='edit'\nallow_copy_upload=false",
             );
             let plan = RunMode::Resident.plan(Some(config)).unwrap();
             super::super::upload::check_restricted_copy(&google, &plan).await;

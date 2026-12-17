@@ -10,10 +10,10 @@ fn plan() -> LaunchPlan {
 version=1
 translation.provider='google-web'
 selection.copy_enabled=true
-icon.excluded_apps=['Code.exe']
+icon.excluded_apps=['Sample.exe']
 [[apps]]
-path='C:/Code.exe'
-copy='vscode'
+path='C:/Sample.exe'
+copy='edit'
 allow_copy_upload=false
 [[apps]]
 path='C:/classic.exe'
@@ -46,9 +46,9 @@ fn c02_unreadable_editor_selection_never_submits_or_reuses_previous_text() {
     let config = Config::parse("version=1\ntranslation.provider='google-web'").unwrap();
     let plan = RunMode::Resident.plan(Some(config)).unwrap();
     for path in [
-        r"C:\Editor\CODE.EXE",
-        "D:/Code - Insiders.exe",
-        "D:/OtherCode.exe",
+        r"C:\Editor\SAMPLE.EXE",
+        "D:/Sample2.exe",
+        "D:/OtherSample.exe",
     ] {
         let (tx, rx) = async_channel::bounded(1);
         let mut flow = Coordinator::new(tx);
@@ -86,15 +86,10 @@ fn c02_unreadable_editor_selection_never_submits_or_reuses_previous_text() {
             };
             if protected {
                 assert!(matches!(reason, SelectionError::Protected));
-            } else if path.ends_with("OtherCode.exe") {
-                assert!(matches!(
-                    reason,
-                    SelectionError::Empty | SelectionError::Unsupported
-                ));
             } else {
                 assert!(matches!(
                     reason,
-                    SelectionError::EditorUnavailable { can_launch: false }
+                    SelectionError::Empty | SelectionError::Unsupported
                 ));
             }
             assert!(rx.is_empty());
@@ -110,7 +105,7 @@ fn c04_icon_exclusion_and_application_denial_gate_reads_independently() {
         "Notepad.exe",
         "chrome.exe",
         "WINWORD.EXE",
-        "Code.exe",
+        "Sample.exe",
         "msedge.exe",
     ] {
         let path = format!(r"C:\Public Samples\{exe}");
@@ -218,11 +213,7 @@ fn c04_blank_or_protected_selection_never_queues_lookup_on_either_entry() {
 #[test]
 fn resident_keeps_source_and_confines_only_copied_text_to_dictionary() {
     let plan = plan();
-    for (path, copied) in [
-        ("C:/Code.exe", VsCodeCopy),
-        ("C:/classic.exe", EditCopy),
-        ("C:/msedge.exe", EdgePdfCopy),
-    ] {
+    for (path, copied) in [("C:/classic.exe", EditCopy), ("C:/msedge.exe", EdgePdfCopy)] {
         for source in [Focused, ParentDocument, copied] {
             let (tx, rx) = async_channel::bounded(1);
             let mut flow = Coordinator::new(tx);
@@ -362,7 +353,7 @@ fn deny_before_read_and_reject_mismatched_source_or_changed_identity() {
         );
         assert!(matches!(result, Err(SelectionError::Denied)));
     }
-    for (path, source) in [("D:/Code.exe", VsCodeCopy), ("C:/Code.exe", EdgePdfCopy)] {
+    for (path, source) in [("D:/Sample.exe", EditCopy), ("C:/Sample.exe", EdgePdfCopy)] {
         flow.apply(Input::Hotkey(1, Instant::now()));
         let mut job = rx.try_recv().unwrap();
         let result = execute(
@@ -472,7 +463,9 @@ fn authorized_app_icon_is_read_only_and_hotkey_copy_can_hit_locally() {
 
 #[test]
 fn explicit_copy_still_echoes_locally_without_a_config() {
-    let plan = RunMode::Copy(CopyMode::VsCode, false).plan(None).unwrap();
+    let plan = RunMode::Copy(CopyMode::Edit("Sample.exe".into()), false)
+        .plan(None)
+        .unwrap();
     assert!(plan.service.is_none());
     let (tx, rx) = async_channel::bounded(1);
     let mut flow = Coordinator::new(tx);
@@ -482,7 +475,7 @@ fn explicit_copy_still_echoes_locally_without_a_config() {
         &mut job,
         &plan,
         None,
-        |_| Ok(selected(VsCodeCopy)),
+        |_| Ok(selected(EditCopy)),
         |_, _| panic!(),
     );
     assert!(matches!(
@@ -501,4 +494,130 @@ fn explicit_copy_still_echoes_locally_without_a_config() {
         output,
         Ok(Output::Result(Lookup::Text(_), Access::LocalOnly))
     ));
+}
+
+#[test]
+fn c02_vscode_only_native_resident_opt_in_can_read() {
+    for path in ["C:/Code.exe", r"D:\Tools\CODE - INSIDERS.exe"] {
+        for (mode, config) in [
+            (RunMode::Resident, None),
+            (RunMode::Resident, Some("version=1")),
+            (
+                RunMode::Service(glosel_core::config::Provider::Offline),
+                Some("version=1\nselection.vscode_enabled=true"),
+            ),
+        ] {
+            let plan = mode
+                .plan(config.map(|c| Config::parse(c).unwrap()))
+                .unwrap();
+            let (tx, rx) = async_channel::bounded(1);
+            let mut flow = Coordinator::new(tx);
+            for event in [
+                Input::Hotkey(1, Instant::now()),
+                Input::Release(1, Anchor { x: 1, y: 2 }, Instant::now()),
+            ] {
+                flow.apply(event);
+                let mut job = rx.try_recv().unwrap();
+                assert!(matches!(
+                    execute(
+                        &mut job,
+                        &plan,
+                        Some(path),
+                        |_| panic!("不能读取"),
+                        |_, _| panic!()
+                    ),
+                    Err(SelectionError::Denied)
+                ));
+            }
+        }
+    }
+    let config = Config::parse(
+        "version=1\nselection.vscode_enabled=true\n[[apps]]\npath='D:/Code.exe'\nselection='deny'",
+    )
+    .unwrap();
+    let plan = RunMode::Resident.plan(Some(config)).unwrap();
+    let (tx, rx) = async_channel::bounded(1);
+    let mut flow = Coordinator::new(tx);
+    for (path, source, ok) in [
+        ("D:/Code.exe", VsCode([1; 16]), false),
+        ("C:/Code.exe", Focused, false),
+        ("C:/Code.exe", EditCopy, false),
+        ("C:/OtherCode.exe", VsCode([1; 16]), false),
+        ("C:/Code.exe", VsCode([1; 16]), true),
+    ] {
+        flow.apply(Input::Hotkey(1, Instant::now()));
+        let mut job = rx.try_recv().unwrap();
+        let result = execute(
+            &mut job,
+            &plan,
+            Some(path),
+            |mode| {
+                assert!(matches!(mode, CopyMode::Off));
+                assert_ne!(path, "D:/Code.exe");
+                Ok(selected(source))
+            },
+            |_, _| panic!(),
+        );
+        assert_eq!(result.is_ok(), ok);
+    }
+}
+
+#[test]
+fn c02_vscode_click_requires_the_same_revision_and_still_enabled() {
+    let path = Some("C:/Code.exe");
+    for (matches, disable) in [(true, false), (false, false), (true, true)] {
+        let plan = RunMode::Resident
+            .plan(Some(
+                Config::parse(
+                    "version=1\nselection.vscode_enabled=true\ntranslation.provider='offline'",
+                )
+                .unwrap(),
+            ))
+            .unwrap();
+        let (tx, rx) = async_channel::bounded(1);
+        let mut flow = Coordinator::new(tx);
+        let point = Anchor { x: 1, y: 2 };
+        let Action::Preview(id, ..) = flow.apply(Input::Release(1, point, Instant::now())) else {
+            panic!()
+        };
+        let mut job = rx.try_recv().unwrap();
+        let mut token = selected(VsCode([1; 16]));
+        token.text.clear();
+        let result = execute(&mut job, &plan, path, |_| Ok(token), |_, _| panic!());
+        assert!(flow.deliver((job, result), |_| true).is_none());
+        assert_eq!(
+            flow.icon_target(id, flow.icon_deadline().unwrap().1),
+            Some((1, point))
+        );
+        flow.apply(Input::Click(id, Instant::now()));
+        let mut job = rx.try_recv().unwrap();
+        let result = execute(
+            &mut job,
+            &plan,
+            path,
+            |_| Ok(selected(VsCode([u8::from(matches); 16]))),
+            |_, _| panic!(),
+        );
+        assert_eq!(flow.deliver((job, result), |_| true).is_some(), matches);
+        if matches {
+            let mut job = rx.try_recv().unwrap();
+            if disable {
+                plan.vscode
+                    .store(false, std::sync::atomic::Ordering::Release)
+            }
+            let result = execute(
+                &mut job,
+                &plan,
+                path,
+                |_| panic!(),
+                |text, local| {
+                    assert!(!disable && local);
+                    assert_eq!(text, " bilingual\r\n");
+                    Lookup::Text(text)
+                },
+            );
+            assert_eq!(result.is_ok(), !disable);
+        }
+        assert!(rx.is_empty());
+    }
 }

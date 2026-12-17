@@ -61,6 +61,8 @@ pub struct Draft<T> {
     pub apps: Vec<Application<T>>,
     /// 复制总开关。
     pub copy: bool,
+    /// 仅从 VS Code 原生扩展读取选区。
+    pub vscode: bool,
     /// 依次启用的服务标识，空列表表示离线。
     pub order: Vec<T>,
     /// 明确授权多服务转交。
@@ -85,6 +87,7 @@ impl Config {
             hotkeys: file.hotkeys,
             excluded: file.icon.excluded_apps.clone(),
             copy: file.selection.copy_enabled,
+            vscode: file.selection.vscode_enabled,
             apps: file
                 .apps
                 .iter()
@@ -125,6 +128,7 @@ impl<T> Draft<T> {
             appearance: self.appearance.clone(),
             hotkeys: self.hotkeys,
             copy: self.copy,
+            vscode: self.vscode,
             fallback: self.fallback,
             loopback: self.loopback,
             legacy: self.legacy,
@@ -182,6 +186,7 @@ impl Draft<String> {
             },
             selection: Capture {
                 copy_enabled: self.copy,
+                vscode_enabled: self.vscode,
             },
             apps: self
                 .apps

@@ -1,4 +1,4 @@
-"""仅用 Python 标准库构建无代码的本地 VSIX，不安装扩展。"""
+"""仅用 Python 标准库构建原生选区扩展本地 VSIX，不安装扩展。"""
 import json
 from pathlib import Path
 from xml.sax.saxutils import escape, quoteattr
@@ -11,11 +11,8 @@ SOURCE = ROOT / "integrations" / "vscode"
 def build(output: Path) -> None:
     data = (SOURCE / "package.json").read_bytes()
     package = json.loads(data)
-    if package["contributes"] != {"configurationDefaults": {"editor.accessibilitySupport": "on"}}:
-        raise ValueError("只允许声明读屏优化默认值")
-    if set(package) - {"name", "displayName", "description", "version", "publisher",
-                       "engines", "categories", "extensionKind", "capabilities", "contributes"}:
-        raise ValueError("扩展不得引入执行入口、依赖或其他行为")
+    if package["main"] != "./extension.js" or "contributes" in package:
+        raise ValueError("扩展不得更改编辑器默认配置")
     manifest = f"""<?xml version="1.0" encoding="utf-8"?>
 <PackageManifest Version="2.0.0" xmlns="http://schemas.microsoft.com/developer/vsx-schema/2011">
   <Metadata>
@@ -37,6 +34,7 @@ def build(output: Path) -> None:
     types = """<?xml version="1.0" encoding="utf-8"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
   <Default Extension="vsixmanifest" ContentType="text/xml" />
+  <Default Extension="js" ContentType="application/javascript" />
   <Default Extension="json" ContentType="application/json" />
   <Default Extension="md" ContentType="text/markdown" />
   <Default Extension="txt" ContentType="text/plain" />
@@ -47,6 +45,7 @@ def build(output: Path) -> None:
             "[Content_Types].xml": types,
             "extension.vsixmanifest": manifest,
             "extension/package.json": data,
+            "extension/extension.js": (SOURCE / "extension.js").read_bytes(),
             "extension/README.md": (SOURCE / "README.md").read_bytes(),
             "extension/LICENSE.txt": (ROOT / "LICENSE").read_bytes(),
         }.items():
@@ -54,6 +53,7 @@ def build(output: Path) -> None:
 
 
 if __name__ == "__main__":
-    target = ROOT / "target" / "glosel-selection.vsix"
+    import sys
+    target = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "target" / "glosel-selection.vsix"
     build(target)
     print(target)

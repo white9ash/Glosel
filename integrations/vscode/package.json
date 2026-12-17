@@ -1,19 +1,16 @@
 {
   "name": "glosel-selection",
   "displayName": "Glosel 划词支持",
-  "description": "默认启用 VS Code 读屏优化，让 Glosel 从首次打开的编辑器窗口读取选区。无执行代码。",
-  "version": "0.1.0",
+  "description": "按本机 Glosel 请求读取当前编辑器的单个选区，不修改读屏或复制设置。",
+  "version": "0.2.0",
   "publisher": "glosel",
   "engines": { "vscode": "^1.85.0" },
   "categories": ["Other"],
   "extensionKind": ["ui"],
+  "activationEvents": ["onStartupFinished"],
+  "main": "./extension.js",
   "capabilities": {
     "untrustedWorkspaces": { "supported": true },
     "virtualWorkspaces": { "supported": true }
-  },
-  "contributes": {
-    "configurationDefaults": {
-      "editor.accessibilitySupport": "on"
-    }
   }
 }

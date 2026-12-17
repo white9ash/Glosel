@@ -308,8 +308,8 @@ version=1
 selection.copy_enabled=true
 translation.provider='{provider}'
 [[apps]]
-path='C:/PRIVATE/Code.exe'
-copy='vscode'
+path='C:/PRIVATE/Sample.exe'
+copy='edit'
 allow_copy_upload=true
 [[apps]]
 path='C:/PRIVATE/Code - Insiders.exe'

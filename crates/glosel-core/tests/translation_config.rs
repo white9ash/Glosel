@@ -74,7 +74,7 @@ copy="edit"
     assert_eq!(config.upload_rule_count(), 1);
     assert!(config.allows_copy_upload("C:/Editor.exe", Adapter::Edit));
     assert!(!config.allows_copy_upload("C:/Other.exe", Adapter::Edit));
-    assert!(!config.allows_copy_upload("C:/Editor.exe", Adapter::Vscode));
+    assert!(!config.allows_copy_upload("C:/Editor.exe", Adapter::EdgePdf));
 }
 
 #[test]

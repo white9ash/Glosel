@@ -7,7 +7,7 @@
 下一轮优先解决 [Windows 划词兼容性](developer/selection-plan.md)。目标是用户在常用应用中选中文字，点「T」或按 Alt + Q 就能查到当前选区，按 Esc 后可以继续阅读。先按默认权限测试，单独记录需要改变应用设置、安装扩展或授权复制才能成功的情况。
 
 1. **网页与常驻取词。** 已适配[可聚焦表格行](developer/verification.md#网页表格取词)与[列表项](developer/verification.md#网页列表取词)，修复记事本键盘改选后旧弹窗残留。下一步补齐常驻图标物理点击和双入口连续验收。
-2. **逐应用验证。** 已调整 Word 自动预览时机，完成[双栏 PDF 对照](developer/verification.md#c02双栏-pdf-对照与-zotero)并适配 Zotero。优先解决默认 VS Code 无可读选区、Edge PDF 末词和跨行受限。继续验证 Word 普通拖选、Zotero 多页文档与 Windows 10 记事本。
+2. **逐应用验证。** 已调整 Word 自动预览时机，完成[双栏 PDF 对照](developer/verification.md#c02双栏-pdf-对照与-zotero)并适配 Zotero。VS Code 默认关闭，按需启用[原生扩展](../integrations/vscode/README.md)，需复测冷启动、改选与断连。继续验证 Edge PDF 末词和跨行受限。继续验证 Word 普通拖选、Zotero 多页文档与 Windows 10 记事本。
 3. **复核首次使用。** 取词与查库分开验收。从空目录检查词库准备过程，再选一条授权的真实服务路径验证整句翻译、取消和等待时间。
 
 发现错词提交、越权外发、焦点异常、剪贴板误写或数据丢失，优先修复并复测。设置改动优先处理取词和外发权限撤销，完整设置热更新、新服务预设和外观扩展后排。

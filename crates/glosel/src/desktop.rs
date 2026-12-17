@@ -163,22 +163,6 @@ pub fn run() -> Result<()> {
     if args == ["--about"] {
         return notice::run();
     }
-    if args == ["--vscode"] {
-        return Ok(glosel_platform::launch_vscode(None)?);
-    }
-    if let [flag, option, dir, file] = args.as_slice()
-        && flag == "--vscode"
-        && option == "--isolated"
-    {
-        let file = std::path::Path::new(file);
-        let dir = std::path::Path::new(dir);
-        anyhow::ensure!(
-            dir.is_absolute() && file.is_absolute() && file.is_file(),
-            "请提供独立目录和样例文件的绝对路径"
-        );
-        std::fs::create_dir(dir).context("隔离目录必须是尚不存在的新目录")?;
-        return Ok(glosel_platform::launch_vscode(Some((dir, file)))?);
-    }
     if args == ["--measure-dictionary"] {
         anyhow::ensure!(profiling, "词库计时需要 GLOSEL_PERF=1");
         return perf::measure_dictionary();
@@ -359,6 +343,7 @@ fn start_session(
     }
     let (tx, commands) = async_channel::unbounded();
     let switch = plan.icon.clone();
+    let vscode = plan.vscode.clone();
     let tray = Arc::new(
         Tray::configured(tx.clone(), status, plan.listening, keys, switch.is_some())
             .context("无法启动托盘")?,
@@ -498,6 +483,11 @@ fn start_session(
                             }
                             Ok(Command::Hotkey(target, at, point)) => {
                                 if web_idle { continue; }
+                                // 默认静默跳过 VS Code，不能等弹窗已经打开后才拒绝。
+                                if !vscode.load(std::sync::atomic::Ordering::Acquire)
+                                    && cx.background_executor().spawn(async move {
+                                        target.app_path().as_deref().is_some_and(glosel_core::config::is_vscode)
+                                    }).await { continue; }
                                 anchor = Some(point);
                                 Input::Hotkey(target, at)
                             }
@@ -512,20 +502,14 @@ fn start_session(
                                 }
                                 Input::Close
                             }
-                            Ok(Command::LaunchVsCode(id))=>{
-                                if id.is_some() && flow.popup_id() != id {
-                                    continue;
-                                }
-                                if cx.background_executor().spawn(async { glosel_platform::launch_vscode(None) }).await.is_err() {
-                                    notice::show(&mut notice,"无法启动 VS Code。请检查稳定版是否装在默认位置，或在编辑器中将 editor.accessibilitySupport 设为 on。",cx).await;
-                                }
-                                Input::Close
-                            }
                             Ok(Command::About)=>{
                                 notice::show(&mut notice,notice::Content::About(handle.clone()),cx).await;
                                 Input::Close
                             }
-                            Ok(Command::ToggleIcon(enabled)) | Ok(Command::IconSaved(enabled)) => {
+                            Ok(Command::ToggleIcon(enabled)) | Ok(Command::SelectionSaved(enabled, _)) => {
+                                if let Ok(Command::SelectionSaved(_, allowed)) = command {
+                                    vscode.store(allowed, std::sync::atomic::Ordering::Release);
+                                }
                                 let Some(switch) = &switch else { continue };
                                 if matches!(command, Ok(Command::ToggleIcon(_)))
                                     && preferences::toggle(preferences,enabled,cx).await.is_err() {

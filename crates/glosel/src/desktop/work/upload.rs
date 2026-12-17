@@ -14,21 +14,14 @@ use std::time::Duration;
 use tokio::{runtime::Handle, sync::mpsc::unbounded_channel, time::timeout};
 
 const TEXT: &str = " GloselAlpha\nGloselBravo ";
-const CODE: &str = "C:/Code.exe";
 const EDGE: &str = "C:/msedge.exe";
 const EDIT: &str = "C:/classic.exe";
-const INSIDERS: &str = "C:/Code - Insiders.exe";
 
 fn plan(provider: &str, allow: bool) -> LaunchPlan {
     let mut file = format!(
-        "version=1\ntranslation.provider='{provider}'\nselection.copy_enabled=true\nicon.excluded_apps=['Code.exe']\n"
+        "version=1\ntranslation.provider='{provider}'\nselection.copy_enabled=true\nicon.excluded_apps=['classic.exe']\n"
     );
-    for (path, adapter) in [
-        (CODE, "vscode"),
-        (INSIDERS, "vscode"),
-        (EDGE, "edge-pdf"),
-        (EDIT, "edit"),
-    ] {
+    for (path, adapter) in [(EDGE, "edge-pdf"), (EDIT, "edit")] {
         file.push_str(&format!(
             "[[apps]]\npath='{path}'\ncopy='{adapter}'\nallow_copy_upload={allow}\n"
         ));
@@ -126,7 +119,6 @@ impl Memory {
             _ => {}
         }
         let (failure, source) = match mode {
-            CopyMode::VsCode => (SelectionError::Empty, VsCodeCopy),
             CopyMode::EdgePdfOnce(region) => (
                 SelectionError::PdfNoRange(region.clone()),
                 EdgePdfNoRangeCopy,
@@ -479,7 +471,7 @@ pub(super) async fn check_restricted_copy(servers: &Endpoints, plan: &LaunchPlan
         Case::RestoreFailed,
         Case::Switch,
     ] {
-        assert_eq!(servers.count(plan, CODE, case).await, (1, 1, 0));
+        assert_eq!(servers.count(plan, EDIT, case).await, (1, 1, 0));
     }
 }
 
@@ -602,7 +594,7 @@ async fn b10_ordered_services_do_not_expand_copy_upload_permissions() {
         let config = routing::settings(
             &ai,
             &format!(
-                "order=[{order}]\nallow_fallback=true\n[selection]\ncopy_enabled=true\n[[apps]]\npath='{CODE}'\ncopy='vscode'\nallow_copy_upload=false"
+                "order=[{order}]\nallow_fallback=true\n[selection]\ncopy_enabled=true\n[[apps]]\npath='{EDIT}'\ncopy='edit'\nallow_copy_upload=false"
             ),
         );
         let plan = RunMode::Resident.plan(Some(config)).unwrap();
@@ -620,7 +612,7 @@ async fn upload_counts_by_source_permission_and_provider() {
         for allow in [false, true] {
             let plan = plan(provider, allow);
             let online = provider != "offline";
-            for path in [CODE, EDIT, EDGE] {
+            for path in [EDIT, EDGE] {
                 assert_eq!(
                     servers.count(&plan, path, Miss).await,
                     (1, 1, usize::from(online && allow))
@@ -637,7 +629,6 @@ async fn upload_counts_by_source_permission_and_provider() {
                 );
             }
             assert_eq!(servers.count(&plan, EDGE, NoRange).await, (1, 1, 0));
-            assert_eq!(servers.count(&plan, INSIDERS, Miss).await, (1, 1, 0));
         }
     }
 }
@@ -647,7 +638,7 @@ async fn c05_unusable_copy_never_reaches_lookup_or_service_even_with_upload_enab
     let servers = Endpoints::bind().await;
     for provider in ["google-web", "google-cloud"] {
         let plan = plan(provider, true);
-        for path in [CODE, EDIT, EDGE] {
+        for path in [EDIT, EDGE] {
             // 同一授权和服务先验证成功对照，避免因服务不可用而误判零请求。
             assert_eq!(servers.count(&plan, path, Case::Miss).await, (1, 1, 1));
             for (case, restores) in [
@@ -673,11 +664,11 @@ async fn blocked_unsafe_or_stale_selection_never_reaches_either_service() {
     for provider in ["google-web", "google-cloud"] {
         for allow in [false, true] {
             let plan = plan(provider, allow);
-            for path in ["D:/Code.exe", "C:/private.exe"] {
+            for path in ["D:/classic.exe", "C:/private.exe"] {
                 assert_eq!(servers.count(&plan, path, Miss).await, (0, 0, 0));
             }
             assert_eq!(servers.count(&plan, "C:/private.exe", Uia).await, (0, 0, 0));
-            for path in [CODE, EDIT, EDGE] {
+            for path in [EDIT, EDGE] {
                 for case in [Protected, Blank, Unsafe] {
                     assert_eq!(servers.count(&plan, path, case).await, (0, 0, 0));
                 }
@@ -705,12 +696,12 @@ async fn disabling_copy_or_using_a_service_flag_never_disables_uia_or_grants_cop
         let mut config =
             "version=1\nicon.enabled=false\ntranslation.provider='google-web'\n".to_owned();
         if !matches!(mode, RunMode::Resident) {
-            config.push_str("selection.copy_enabled=true\n[[apps]]\npath='C:/Code.exe'\ncopy='vscode'\nallow_copy_upload=true\n");
+            config.push_str("selection.copy_enabled=true\n[[apps]]\npath='C:/classic.exe'\ncopy='edit'\nallow_copy_upload=true\n");
         }
         config.push_str("[[apps]]\npath='C:/private.exe'\nselection='deny'");
         let plan = mode.plan(Some(Config::parse(&config).unwrap())).unwrap();
-        assert_eq!(servers.count(&plan, CODE, Case::Miss).await, (0, 0, 0));
-        assert_eq!(servers.count(&plan, CODE, Case::Uia).await, (0, 0, 1));
+        assert_eq!(servers.count(&plan, EDIT, Case::Miss).await, (0, 0, 0));
+        assert_eq!(servers.count(&plan, EDIT, Case::Uia).await, (0, 0, 1));
         assert_eq!(
             servers.count(&plan, "C:/private.exe", Case::Uia).await,
             (0, 0, 0)

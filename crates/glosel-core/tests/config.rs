@@ -113,19 +113,13 @@ copy='vscode'
             .unwrap();
             assert_eq!(
                 config.upload_rule_count(),
-                if allow && provider != "offline" { 3 } else { 0 }
+                if allow && provider != "offline" { 2 } else { 0 }
             );
             for (path, adapter) in [
-                (r"c:\CODE.exe", Adapter::Vscode),
                 ("C:/msedge.exe", Adapter::EdgePdf),
                 ("C:/工具/编辑器.exe", Adapter::Edit),
             ] {
-                for source in [
-                    Adapter::Vscode,
-                    Adapter::EdgePdf,
-                    Adapter::Edit,
-                    Adapter::Off,
-                ] {
+                for source in [Adapter::EdgePdf, Adapter::Edit, Adapter::Off] {
                     assert_eq!(
                         config.allows_copy_upload(path, source),
                         provider != "offline" && allow && source == adapter
@@ -138,7 +132,7 @@ copy='vscode'
                 "E:/Code.exe",
                 "Code.exe",
             ] {
-                assert!(!config.allows_copy_upload(path, Adapter::Vscode));
+                assert!(!config.allows_copy_upload(path, Adapter::Edit));
             }
         }
     }
@@ -156,8 +150,8 @@ path='C:\blocked.exe'
 path='C:\deny.exe'
 selection='deny'
 [[apps]]
-path='C:\工具\Code.exe'
-copy='vscode'
+path='C:\工具\Sample.exe'
+copy='edit'
 allow_copy_upload=true
 "#,
     )
@@ -176,14 +170,48 @@ allow_copy_upload=true
     }
     assert!(config.access(Preview, Some("C:/blocked.exe")).is_none());
     assert!(config.access(Hotkey, Some("C:/blocked.exe")).is_some());
-    let path = Some("c:/工具/CODE.exe");
+    let path = Some("c:/工具/SAMPLE.exe");
     let preview = config.access(Preview, path).unwrap();
     assert_eq!(preview.copy, Adapter::Off);
     assert!(!preview.allow_copy_upload);
     let manual = config.access(Hotkey, path).unwrap();
-    assert_eq!(manual.copy, Adapter::Vscode);
+    assert_eq!(manual.copy, Adapter::Edit);
     assert!(manual.allow_copy_upload);
     let disabled = Config::parse("version=1\nicon.enabled=false").unwrap();
     assert!(disabled.access(Preview, path).is_none());
     assert!(disabled.access(Hotkey, path).is_some());
+}
+
+#[test]
+fn vscode_setting_is_independent_of_legacy_copy_and_preserves_deny() {
+    let config = Config::parse(
+        r#"version=1
+selection.copy_enabled=true
+[[apps]]
+path='C:/Code.exe'
+copy='vscode'
+allow_copy_upload=true
+[[apps]]
+path='D:/Code.exe'
+selection='deny'"#,
+    )
+    .unwrap();
+    assert!(!config.vscode_enabled());
+    assert_eq!(config.upload_rule_count(), 0);
+    let mut draft = config.draft();
+    assert!(!draft.vscode);
+    assert_eq!(draft.apps[0].copy, Adapter::Off);
+    assert!(!draft.apps[0].upload);
+    draft.vscode = true;
+    draft.copy = false;
+    let encoded = draft.validate().unwrap().encode().unwrap();
+    assert!(!encoded.contains("\"vscode\""));
+    let saved = Config::parse(&encoded).unwrap();
+    assert!(saved.vscode_enabled());
+    assert!(saved.access(Hotkey, Some("D:/Code.exe")).is_none());
+    assert_eq!(
+        saved.access(Hotkey, Some("C:/Code.exe")).unwrap().copy,
+        Adapter::Off
+    );
+    assert!(!Adapter::Edit.supports("C:/CODE - INSIDERS.EXE"));
 }

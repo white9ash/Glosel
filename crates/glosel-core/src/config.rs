@@ -32,8 +32,6 @@ pub enum Adapter {
     /// 禁止模拟复制。
     #[default]
     Off,
-    /// VS Code 编辑器的选区快捷键。
-    Vscode,
     /// Edge 内置 PDF。
     EdgePdf,
     /// 经典 Win32 Edit 控件。
@@ -68,6 +66,7 @@ impl Default for Icon {
 #[serde(deny_unknown_fields, default)]
 struct Capture {
     copy_enabled: bool,
+    vscode_enabled: bool,
 }
 
 #[derive(Deserialize, Serialize, PartialEq, Eq)]
@@ -192,6 +191,13 @@ fn valid_component(part: &str) -> bool {
         )
 }
 
+/// 正式版和预览版都只能通过原生扩展取词。名称匹配不能授权读取。
+pub fn is_vscode(path: &str) -> bool {
+    path.rsplit(['/', '\\']).next().is_some_and(|name| {
+        name.eq_ignore_ascii_case("Code.exe") || name.eq_ignore_ascii_case("Code - Insiders.exe")
+    })
+}
+
 impl Adapter {
     /// 按可执行文件名限制专用复制方式。实际取词仍要验证完整路径、窗口和焦点。
     pub fn supports(self, path: &str) -> bool {
@@ -201,9 +207,9 @@ impl Adapter {
             .unwrap_or_default()
             .to_ascii_lowercase();
         match self {
-            Self::Vscode => matches!(name.as_str(), "code.exe" | "code - insiders.exe"),
             Self::EdgePdf => name == "msedge.exe",
-            Self::Edit | Self::Off => true,
+            Self::Edit => !is_vscode(path),
+            Self::Off => true,
         }
     }
 }
@@ -242,6 +248,11 @@ pub enum Trigger {
 }
 
 impl Config {
+    /// 用户明确允许本地 VS Code 扩展提供编辑器选区。
+    pub fn vscode_enabled(&self) -> bool {
+        self.file.selection.vscode_enabled
+    }
+
     /// 已确认的语音来源，实际使用还要检查当前请求权限。
     pub fn speech(&self) -> Speech {
         self.file.speech
@@ -250,15 +261,40 @@ impl Config {
     /// 解析 UTF-8 配置，任何无效项均使整份配置失效。
     pub fn parse(input: &str) -> Result<Self, ConfigError> {
         let input = input.strip_prefix('\u{feff}').unwrap_or(input);
-        let mut file: File = toml::from_str(input).map_err(|err| {
-            let offset = err.span().map_or(0, |span| span.start.min(input.len()));
-            ConfigError::Parse(
-                1 + input.as_bytes()[..offset]
-                    .iter()
-                    .filter(|&&b| b == b'\n')
-                    .count(),
-            )
-        })?;
+        let mut file: File = toml::from_str(input)
+            .or_else(|original| {
+                // 只迁移旧版合法的 VS Code 规则，撤销复制与外发，保留显式禁止取词。
+                let mut table: toml::Table = toml::from_str(input)?;
+                let Some(apps) = table.get_mut("apps").and_then(toml::Value::as_array_mut) else {
+                    return Err(original);
+                };
+                let mut changed = false;
+                for app in apps.iter_mut().filter_map(toml::Value::as_table_mut) {
+                    if app
+                        .get("path")
+                        .and_then(toml::Value::as_str)
+                        .is_some_and(is_vscode)
+                        && app.get("copy").and_then(toml::Value::as_str) == Some("vscode")
+                    {
+                        app.remove("copy");
+                        app.remove("allow_copy_upload");
+                        changed = true;
+                    }
+                }
+                if !changed {
+                    return Err(original);
+                }
+                table.try_into()
+            })
+            .map_err(|err| {
+                let offset = err.span().map_or(0, |span| span.start.min(input.len()));
+                ConfigError::Parse(
+                    1 + input.as_bytes()[..offset]
+                        .iter()
+                        .filter(|&&b| b == b'\n')
+                        .count(),
+                )
+            })?;
         if file.version != 1 {
             return Err(ConfigError::Version);
         }
@@ -345,16 +381,11 @@ impl Config {
         if !access.allow_copy_upload || access.copy != source {
             return false;
         }
-        // VS Code Insiders 未联测。Edit 还须在平台层核验原生控件、选区及写入窗口。
         // Edge PDF 只有可复核范围的结果才可作为 EdgePdf 传入。
         if !self.allows_fallback() && self.provider() == Provider::Offline {
             return false;
         }
         match source {
-            Adapter::Vscode => path
-                .rsplit(['/', '\\'])
-                .next()
-                .is_some_and(|exe| exe.eq_ignore_ascii_case("Code.exe")),
             Adapter::Edit | Adapter::EdgePdf => true,
             Adapter::Off => false,
         }

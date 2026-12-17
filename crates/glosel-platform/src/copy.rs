@@ -6,7 +6,7 @@ mod native;
 #[cfg(windows)]
 pub(crate) use native::image_path;
 mod snapshot;
-pub(crate) use native::{copy_from, prepare_editor};
+pub(crate) use native::copy_from;
 
 /// 指定当前手动请求允许使用的回退路径。每条路径都要求用户显式授权。
 #[derive(Default, Clone)]
@@ -14,8 +14,6 @@ pub enum CopyMode {
     /// 仅使用 UIA，不接触剪贴板。
     #[default]
     Off,
-    /// 仅向 VS Code 发送用户为有选区编辑器配置的 F24。
-    VsCode,
     /// 仅向指定进程的经典 Edit 控件发送 WM_COPY。
     Edit(String),
     /// 仅对已确认的 Edge PDF 选区发送复制命令。
@@ -39,7 +37,7 @@ impl CopyMode {
             | SelectionSource::WebTableRow
             | SelectionSource::WebListItem
             | SelectionSource::ZoteroPdf => true,
-            SelectionSource::VsCodeCopy => matches!(self, Self::VsCode),
+            SelectionSource::VsCode(_) => matches!(self, Self::Off),
             SelectionSource::EditCopy => matches!(self, Self::Edit(_)),
             SelectionSource::EdgePdfCopy | SelectionSource::EdgePdfNoRangeCopy => {
                 matches!(self, Self::EdgePdf { .. })
@@ -47,11 +45,9 @@ impl CopyMode {
         }
     }
 
-    // VS Code 的空返回无法区分无选区和缺少可读范围，最终由有选区条件的 F24 绑定裁决。
     pub(crate) fn can_retry(&self, failure: &SelectionError) -> bool {
         match self {
             Self::Off => false,
-            Self::VsCode => matches!(failure, SelectionError::Empty | SelectionError::Unsupported),
             Self::Edit(_) => matches!(failure, SelectionError::Unsupported),
             Self::EdgePdf { .. } => matches!(
                 failure,

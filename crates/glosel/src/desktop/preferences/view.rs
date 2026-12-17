@@ -30,6 +30,7 @@ pub(super) fn changes(a: &Draft<String>, b: &Draft<String>) -> Changes {
         a.excluded != b.excluded,
         a.apps != b.apps,
         a.copy != b.copy,
+        a.vscode != b.vscode,
         a.order != b.order || a.engines != b.engines,
         a.fallback != b.fallback,
         a.speech.free_dictionary != b.speech.free_dictionary,
@@ -61,6 +62,7 @@ impl Preferences {
         self.preview = None;
         self.recording = None;
         self.statuses.clear();
+        self.vscode_status = None;
         self.keys.clear();
         self.menu = None;
         self.confirm_copy = false;
@@ -205,7 +207,9 @@ impl Preferences {
             match self.tab {
                 Tab::Dictionary => "词库安装后立即生效，音标库需重启",
                 Tab::General if !self.settings.portable() => "登录启动项立即生效",
-                Tab::Selection if self.notify.is_some() => "图标开关保存后生效，应用规则需重启",
+                Tab::Selection if self.notify.is_some() => {
+                    "图标和 VS Code 开关保存后生效，应用规则需重启"
+                }
                 _ => "配置保存后重启生效",
             }
             .into()
@@ -565,6 +569,10 @@ mod tests {
         let a = config.draft();
         let mut b = config.draft();
         assert_eq!(changes(&a, &b).count, 0);
+        b.vscode = true;
+        assert_eq!(changes(&a, &b).count, 1);
+        assert!(changes(&a, &b).review);
+        b.vscode = false;
         b.icon = !a.icon;
         b.appearance.font_size = 17;
         assert_eq!(changes(&a, &b).count, 2);

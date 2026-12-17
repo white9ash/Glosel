@@ -47,8 +47,8 @@ def verify_upgrade(archive: Path, previous: bytes, source: Path) -> None:
 translation.provider='google-web'
 selection.copy_enabled=true
 [[apps]]
-path='C:/Sample/Code.exe'
-copy='vscode'
+path='C:/Sample/Sample.exe'
+copy='edit'
 allow_copy_upload=true
 [[apps]]
 path='C:/Sample/Restricted.exe'

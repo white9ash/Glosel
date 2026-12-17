@@ -19,7 +19,7 @@ use std::{
 
 enum Work {
     Preview(Anchor),
-    Verify,
+    Verify(glosel_platform::SelectionSource),
     Hotkey,
     Lookup {
         selection: SelectionSnapshot,
@@ -101,15 +101,19 @@ fn execute<T>(
     query: impl FnOnce(String, bool) -> Lookup,
 ) -> Result<Output, SelectionError> {
     // 复核、查库时重新解析的进程路径必须与取词时一致，即使两个路径都获准。
-    if (job.pdf_once.is_some() || matches!(job.work, Work::Verify | Work::Lookup { .. }))
+    if (job.pdf_once.is_some() || matches!(job.work, Work::Verify(_) | Work::Lookup { .. }))
         && job.identity.as_deref() != path
     {
         return Err(SelectionError::Changed);
     }
+    let vscode = path.is_some_and(glosel_core::config::is_vscode);
+    if vscode && !plan.vscode_allowed() {
+        return Err(SelectionError::Denied);
+    }
     let from_icon = matches!(
         job.work,
         Work::Preview(_)
-            | Work::Verify
+            | Work::Verify(_)
             | Work::Lookup {
                 from_icon: true,
                 ..
@@ -131,8 +135,12 @@ fn execute<T>(
     } else {
         plan.copy_for(path)?
     };
+    let allowed = |source| {
+        mode.allows_source(source)
+            && vscode == matches!(source, glosel_platform::SelectionSource::VsCode(_))
+    };
     if let Work::Lookup { selection, .. } = &mut job.work {
-        if !mode.allows_source(selection.source) {
+        if !allowed(selection.source) {
             return Err(SelectionError::Denied);
         }
         // 图标和热键的 UIA 结果共用所选服务。复制结果仍需独立授权。
@@ -169,30 +177,25 @@ fn execute<T>(
             }
             return Err(SelectionError::PdfUnavailable);
         }
-        Err(SelectionError::Empty | SelectionError::Unsupported)
-            if matches!(job.work, Work::Hotkey)
-                && matches!(mode, CopyMode::Off)
-                && path
-                    .and_then(|p| p.rsplit(['\\', '/']).next())
-                    .is_some_and(|name| {
-                        ["Code.exe", "Code - Insiders.exe"]
-                            .iter()
-                            .any(|exe| name.eq_ignore_ascii_case(exe))
-                    }) =>
-        {
-            return Err(SelectionError::EditorUnavailable {
-                can_launch: path.is_some_and(glosel_platform::is_installed_vscode),
-            });
-        }
         result => result?,
     };
-    if !mode.allows_source(selection.source) {
+    if !allowed(selection.source) {
         return Err(SelectionError::Denied);
+    }
+    if vscode && matches!(job.work, Work::Preview(_)) {
+        // 扩展仅传随机版本，点击后才能获取正文。
+        if !selection.text.is_empty() {
+            return Err(SelectionError::Changed);
+        }
+        job.identity = path.map(str::to_owned);
+        return Ok(Output::Read(selection));
     }
     if selection.text.trim().is_empty() {
         return Err(SelectionError::Empty);
     }
-    if matches!(job.work, Work::Preview(_)) && !glosel_core::filter::icon_allowed(&selection.text) {
+    if (matches!(job.work, Work::Preview(_)) || vscode && from_icon)
+        && !glosel_core::filter::icon_allowed(&selection.text)
+    {
         tracing::debug!(target:"glosel_perf",stage="icon_filtered",id=?job.id);
         return Err(SelectionError::Empty);
     }
@@ -279,7 +282,7 @@ fn process(
 ) -> Result<Output, SelectionError> {
     let start = Instant::now();
     let target = job.target;
-    let verify = matches!(job.work, Work::Verify);
+    let verify = matches!(job.work, Work::Verify(_));
     if verify && !target.wait_for_focus(|| job.live()) {
         tracing::debug!(target:"glosel_perf",stage="verify_focus_lost", focus_wait_us=start.elapsed().as_micros());
         return Err(SelectionError::Changed);
@@ -289,28 +292,47 @@ fn process(
     } else {
         0
     };
-    let identity = if plan.configured() {
-        Some(target.app_path().ok_or(SelectionError::Denied)?)
-    } else {
-        None
+    let path = target.app_path().ok_or(SelectionError::Denied)?;
+    let identity = Some(path);
+    let vscode = identity
+        .as_deref()
+        .is_some_and(glosel_core::config::is_vscode);
+    use glosel_platform::vscode::Request;
+    let native = match job.work {
+        Work::Preview(_) => Request::Preview,
+        Work::Verify(glosel_platform::SelectionSource::VsCode(id)) => Request::Verify(id),
+        _ => Request::Hotkey,
     };
     let ticket = job.ticket.clone();
     let triggered = job.triggered;
     let current = || {
         ticket.strong_count() != 0
             && triggered.elapsed() < READ_LIMIT
-            && (!plan.configured() || target.app_path() == identity)
+            && (!vscode || plan.vscode_allowed())
+            && target.app_path() == identity
     };
     if !job.live() || !target.is_current() {
         return Err(SelectionError::Changed);
     }
-    let preview = matches!(job.work, Work::Preview(_) | Work::Verify);
+    let preview = matches!(job.work, Work::Preview(_) | Work::Verify(_));
     let id = job.id;
     let output = execute(
         job,
         plan,
         identity.as_deref(),
         |copy| {
+            if vscode {
+                if !verify && preview {
+                    prepare(id);
+                    // 鼠标释放通知可能早于扩展宿主收到编辑器选区变化。
+                    let delay = Duration::from_millis(55).saturating_sub(triggered.elapsed());
+                    std::thread::sleep(delay);
+                }
+                if !current() {
+                    return Err(SelectionError::Changed);
+                }
+                return target.read_vscode(native);
+            }
             if preview {
                 // 只有 execute 核准应用身份和图标权限后才通知界面。
                 if !verify {
@@ -357,14 +379,18 @@ fn process(
             result
         },
     )?;
-    if !job.live() || !target.is_current() || (plan.configured() && target.app_path() != identity) {
+    if !job.live()
+        || !target.is_current()
+        || target.app_path() != identity
+        || (vscode && !plan.vscode_allowed())
+    {
         return Err(SelectionError::Changed);
     }
     if let Output::Read(selection) = &output {
         tracing::info!(
             source = ?selection.source,
             preview,
-            verify = matches!(job.work, Work::Verify),
+            verify = matches!(job.work, Work::Verify(_)),
             elapsed_ms = start.elapsed().as_millis(),
             "取词成功"
         );
@@ -475,7 +501,12 @@ impl<T: Copy + PartialEq> Coordinator<T> {
                 let Some(original) = self.candidate.as_ref().filter(|c| c.id == id) else {
                     return self.apply(Input::Close);
                 };
-                (id, original.target, at, Work::Verify)
+                (
+                    id,
+                    original.target,
+                    at,
+                    Work::Verify(original.original.source),
+                )
             }
             Action::Query(id, target, at) => (id, target, at, Work::Hotkey),
             _ => return action,
@@ -561,7 +592,7 @@ impl<T: Copy + PartialEq> Coordinator<T> {
         self.session.accepts(id).then_some(id)
     }
 
-    // 点击复核只比较当前值，查库始终使用原候选。任何不一致都静默放弃。
+    // 常规选区完整比对，原生扩展只比对预览版本。任何不一致都静默放弃。
     pub fn deliver(
         &mut self,
         (mut job, result): Reply<T, Output>,
@@ -588,12 +619,17 @@ impl<T: Copy + PartialEq> Coordinator<T> {
                 self.ticket = None;
                 return None;
             }
-            (Work::Verify | Work::Hotkey, Ok(Output::Read(current))) => {
-                let (selection, anchor) = if matches!(job.work, Work::Verify) {
+            (Work::Verify(_) | Work::Hotkey, Ok(Output::Read(current))) => {
+                let (selection, anchor) = if matches!(job.work, Work::Verify(_)) {
                     let Some(candidate) = self.candidate.take().filter(|candidate| {
                         candidate.id == id
                             && candidate.target == job.target
-                            && candidate.original == current
+                            && (candidate.original == current
+                                || (matches!(
+                                    current.source,
+                                    glosel_platform::SelectionSource::VsCode(_)
+                                ) && candidate.original.source == current.source
+                                    && candidate.original.text.is_empty()))
                     }) else {
                         self.apply(Input::Close);
                         return None;
@@ -602,7 +638,7 @@ impl<T: Copy + PartialEq> Coordinator<T> {
                         self.apply(Input::Close);
                         return None;
                     }
-                    (candidate.original, Some(candidate.point))
+                    (current, Some(candidate.point))
                 } else {
                     (current, None)
                 };
@@ -621,7 +657,7 @@ impl<T: Copy + PartialEq> Coordinator<T> {
                 }
                 Err(SelectionError::Changed)
             }
-            (Work::Preview(_) | Work::Verify, _) => {
+            (Work::Preview(_) | Work::Verify(_), _) => {
                 self.apply(Input::Close);
                 return None;
             }
@@ -809,7 +845,7 @@ mod tests {
             assert!(!flow.resume_verify(|_| panic!()));
             let job = rx.try_recv().unwrap();
             assert_eq!((job.id, job.triggered), (id, at));
-            assert!(matches!(job.work, Work::Verify));
+            assert!(matches!(job.work, Work::Verify(_)));
             assert!(
                 flow.deliver((job, Ok(Output::Read(snapshot("changed")))), |_| true)
                     .is_none()
@@ -1228,7 +1264,7 @@ mod tests {
     fn preview_never_reaches_copy_dictionary_or_network_and_hotkey_reads_afresh() {
         use crate::startup::RunMode;
         use glosel_core::config::Config;
-        let config = Config::parse("version=1\ntranslation.provider='google-web'\nselection.copy_enabled=true\nicon.excluded_apps=['skip.exe']\n[[apps]]\npath='C:/Code.exe'\ncopy='vscode'").unwrap();
+        let config = Config::parse("version=1\ntranslation.provider='google-web'\nselection.copy_enabled=true\nicon.excluded_apps=['skip.exe']\n[[apps]]\npath='C:/classic.exe'\ncopy='edit'").unwrap();
         let plan = RunMode::Resident.plan(Some(config)).unwrap();
         let (tx, rx) = async_channel::bounded(1);
         let mut flow = Coordinator::new(tx);
@@ -1263,7 +1299,7 @@ mod tests {
         assert!(flow.candidate.is_none());
         for (i, text) in ["  ", "GloselAlpha"].into_iter().enumerate() {
             flow.apply(Input::Release(1, point, Instant::now()));
-            assert_eq!(step(&mut flow, "C:/Code.exe", text), (i + 1, 0, 0, 0));
+            assert_eq!(step(&mut flow, "C:/classic.exe", text), (i + 1, 0, 0, 0));
             assert_eq!(flow.candidate.is_some(), i == 1);
             assert!(rx.is_empty());
         }

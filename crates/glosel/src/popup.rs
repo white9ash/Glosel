@@ -159,7 +159,6 @@ pub struct Popup {
     copied: bool,
     copy_feedback: Option<Task<()>>,
     missing_dictionary: bool,
-    offer_editor_window: bool,
     offer_pdf_copy: bool,
     mode: DisplayMode,
     source: Source,
@@ -325,11 +324,6 @@ impl Popup {
                 self.begin(Source::Selection);
                 self.mode = DisplayMode::Failure(message);
             }
-            Update::OfferEditorWindow(message) => {
-                self.begin(Source::Selection);
-                self.mode = DisplayMode::Failure(message);
-                self.offer_editor_window = true;
-            }
             Update::OfferPdfCopy => {
                 self.begin(Source::Selection);
                 self.mode = DisplayMode::Failure(
@@ -468,18 +462,6 @@ impl Popup {
         }
     }
 
-    fn editor_window_command(
-        &self,
-        id: Option<RequestId>,
-        revision: u64,
-    ) -> Option<glosel_platform::Command> {
-        if id.is_some() && self.id == id && self.revision == revision && self.offer_editor_window {
-            Some(glosel_platform::Command::LaunchVsCode(id))
-        } else {
-            None
-        }
-    }
-
     fn pdf_copy_command(
         &self,
         id: Option<RequestId>,
@@ -540,20 +522,6 @@ impl Popup {
                             .text_color(p.accent)
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 if let Some(command) = this.pdf_copy_command(id, revision) {
-                                    let _ = cx.global::<SettingsLink>().0.try_send(command);
-                                }
-                            })),
-                    )
-                },
-            )
-            .when(
-                self.offer_editor_window && cx.has_global::<SettingsLink>(),
-                |header| {
-                    header.child(
-                        action_button(p, "editor-window", "\u{e8a7}", "新开 VS Code 窗口")
-                            .text_color(p.accent)
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                if let Some(command) = this.editor_window_command(id, revision) {
                                     let _ = cx.global::<SettingsLink>().0.try_send(command);
                                 }
                             })),

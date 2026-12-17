@@ -67,16 +67,16 @@ fn b18_exclusion_and_deny_are_distinct_and_invalid_copy_is_never_applied() {
     let mut next = config.draft();
     next.copy = true;
     next.apps.push(Application {
-        path: "C:/Code.exe".into(),
+        path: "C:/Sample.exe".into(),
         deny: false,
-        copy: Adapter::Vscode,
+        copy: Adapter::Edit,
         upload: true,
     });
     next.order.push("google-web".into());
     let next = next.validate().unwrap();
     assert_eq!(next.provider(), Provider::GoogleWeb);
-    assert!(next.allows_copy_upload("C:/Code.exe", Adapter::Vscode));
-    assert!(!config.allows_copy_upload("C:/Code.exe", Adapter::Vscode));
+    assert!(next.allows_copy_upload("C:/Sample.exe", Adapter::Edit));
+    assert!(!config.allows_copy_upload("C:/Sample.exe", Adapter::Edit));
 }
 
 #[test]

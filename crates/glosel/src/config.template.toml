@@ -22,6 +22,8 @@ excluded_apps = []
 # 仅常驻翻译快捷键可按应用回退。启用前请阅读 docs/safe-copy.md 并确认剪贴板风险。
 # 还需为具体程序配置完整路径、selection = "uia" 和对应的 copy。复制结果默认只查本地词典。
 copy_enabled = false
+# 仅启用 VS Code 原生选区扩展，不使用剪贴板。
+vscode_enabled = false
 
 # [speech]
 # free_dictionary = false # 联网模式点击单词发音才查询 dictionaryapi.dev 和 Wikimedia Commons
@@ -51,7 +53,7 @@ provider = "offline"
 
 # 去掉下列行的注释并换成实际的绝对路径，可以禁用该应用的取词。
 # [[apps]]
-# path = 'C:\Example\Editor\Code.exe'
+# path = 'C:\Example\Private.exe'
 # selection = "deny"
 # copy = "off"
 # 仅在确认允许此应用的复制结果提交给所选在线服务后改为 true。该开关不限制 UIA 结果。

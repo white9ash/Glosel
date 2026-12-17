@@ -206,7 +206,7 @@ copy="vscode"
     let access = config
         .access(Trigger::Hotkey, Some("C:/test/code.exe"))
         .unwrap();
-    assert_eq!(access.copy, Adapter::Vscode);
+    assert_eq!(access.copy, Adapter::Off);
     assert!(!access.allow_copy_upload);
     for text in [original, "version=1\ninvalid='PRIVATE'"] {
         fs::write(&path, text).unwrap();

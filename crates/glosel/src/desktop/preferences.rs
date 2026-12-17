@@ -136,6 +136,7 @@ fn open_window(
                     recording: None,
                     tab: Tab::Selection,
                     preview: None,
+                    vscode_status: None,
                     busy: false,
                     message: None,
                 }
@@ -240,6 +241,7 @@ pub(super) async fn toggle(
 }
 
 pub(super) struct Preferences {
+    vscode_status: Option<&'static str>,
     window: WindowId,
     closing: bool,
     app_icons: std::collections::HashMap<String, Option<Arc<RenderImage>>>,
@@ -442,8 +444,10 @@ impl Preferences {
                 this.message = Some(match result {
                     Ok(text) => {
                         if let Some(tx) = &this.notify {
-                            let _ =
-                                tx.try_send(glosel_platform::Command::IconSaved(this.draft.icon));
+                            let _ = tx.try_send(glosel_platform::Command::SelectionSaved(
+                                this.draft.icon,
+                                this.draft.vscode,
+                            ));
                         }
                         this.baseline = Some(text);
                         for (id, change) in std::mem::take(&mut this.keys) {
@@ -462,7 +466,7 @@ impl Preferences {
                         this.preview = None;
                         Success(
                             if this.notify.is_some() {
-                                "已保存。划词图标开关已同步，其他配置重启后生效。"
+                                "已保存。划词图标和 VS Code 开关已同步，其他配置重启后生效。"
                             } else {
                                 "已保存。请重启常驻进程使配置生效。"
                             }
@@ -622,8 +626,9 @@ impl Preferences {
         let permissions = inset(p)
             .child(title(p, "取词与权限"))
             .child(format!(
-                "划词图标{}　模拟复制{}　允许复制外发 {} 条",
+                "划词图标{}　VS Code {}　模拟复制{}　允许复制外发 {} 条",
                 yes(draft.icon),
+                yes(draft.vscode),
                 yes(draft.copy),
                 config.upload_rule_count()
             ))
@@ -633,14 +638,13 @@ impl Preferences {
             .children(draft.apps.iter().map(|app| {
                 let adapter = match app.copy {
                     glosel_core::config::Adapter::Off => "",
-                    glosel_core::config::Adapter::Vscode => " · VS Code",
                     glosel_core::config::Adapter::EdgePdf => " · Edge PDF",
                     glosel_core::config::Adapter::Edit => " · 原生 Edit",
                 };
                 div().text_color(p.muted).child(format!(
                     "{}　{}{adapter}",
                     app.path,
-                    selection::summary(app)
+                    selection::summary(app, &app.path)
                 ))
             }))
             .children(

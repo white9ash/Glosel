@@ -25,16 +25,8 @@ const OBSERVE_LIMIT: Duration = Duration::from_millis(650);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Action {
-    EditorKey,
     EditMessage,
     PdfMessage { check_sample: bool },
-}
-
-fn is_editor(exe: &str, class: &str) -> bool {
-    ["Code.exe", "Code - Insiders.exe"]
-        .iter()
-        .any(|s| exe.eq_ignore_ascii_case(s))
-        && class.starts_with("Chrome_WidgetWin_")
 }
 
 fn choose(mode: &CopyMode, failure: &SelectionError, exe: &str, class: &str) -> Option<Action> {
@@ -49,7 +41,6 @@ fn choose(mode: &CopyMode, failure: &SelectionError, exe: &str, class: &str) -> 
                 check_sample: matches!(mode, CopyMode::EdgePdf { check_sample: true }),
             })
         }
-        CopyMode::VsCode if is_editor(exe, class) => Some(Action::EditorKey),
         CopyMode::Edit(allowed)
             if exe.eq_ignore_ascii_case(allowed) && class.eq_ignore_ascii_case("Edit") =>
         {
@@ -200,69 +191,12 @@ fn checked_edit_bounds(
 }
 
 fn keys_released() -> bool {
-    [
-        VK_MENU, VK_CONTROL, VK_SHIFT, VK_LWIN, VK_RWIN, VK_Q, VK_F24,
-    ]
-    .iter()
-    .all(|&key| {
-        // SAFETY: 仅在本次显式请求中检查组合键是否仍按下，不修改键盘状态。
-        unsafe { GetAsyncKeyState(i32::from(key)) >= 0 }
-    })
-}
-
-// VS Code 处理 Alt 的过程中可能重建 UIA 焦点节点。等按键释放后再采样，
-// 采样期间若窗口、焦点或请求改变则取消，不把新对象当成旧对象。
-pub(crate) fn prepare_editor(
-    target: Foreground,
-    current: &impl Fn() -> bool,
-    initialize: impl FnOnce() -> Result<(), SelectionError>,
-) -> Result<(), SelectionError> {
-    let active = target.active as HWND;
-    if !executable(pid(active)).is_some_and(|exe| is_editor(&exe, &class(active))) {
-        return Ok(());
-    }
-    initialize()?;
-    let until = Instant::now() + Duration::from_millis(600);
-    let mut released = None;
-    loop {
-        if !current() || !target.is_current() || Instant::now() >= until {
-            tracing::info!(stage = "release", "组合键未及时松开或前台已改变");
-            return Err(SelectionError::Changed);
-        }
-        if keys_released() {
-            if released.get_or_insert_with(Instant::now).elapsed() >= Duration::from_millis(45) {
-                return Ok(());
-            }
-        } else {
-            released = None;
-        }
-        thread::sleep(Duration::from_millis(8));
-    }
-}
-
-fn editor_key() -> Result<(), CopyError> {
-    let pair = [0, KEYEVENTF_KEYUP].map(|flags| INPUT {
-        r#type: INPUT_KEYBOARD,
-        Anonymous: INPUT_0 {
-            ki: KEYBDINPUT {
-                wVk: VK_F24,
-                dwFlags: flags,
-                ..Default::default()
-            },
-        },
-    });
-    // SAFETY: 数组完整包含同一个按键的按下和释放，结构大小与系统 ABI 一致。
-    let sent = unsafe { SendInput(2, pair.as_ptr(), size_of::<INPUT>() as i32) };
-    if sent == 1 {
-        // SAFETY: 只补发本次未能投递的 F24 释放事件，不释放用户的修饰键。
-        unsafe {
-            SendInput(1, &pair[1], size_of::<INPUT>() as i32);
-        }
-    }
-    if sent == 0 {
-        return Err(CopyError::Unavailable);
-    }
-    Ok(())
+    [VK_MENU, VK_CONTROL, VK_SHIFT, VK_LWIN, VK_RWIN, VK_Q]
+        .iter()
+        .all(|&key| {
+            // SAFETY: 仅在本次显式请求中检查组合键是否仍按下，不修改键盘状态。
+            unsafe { GetAsyncKeyState(i32::from(key)) >= 0 }
+        })
 }
 
 fn stable_update(original: u32, observed: u32, locked: u32) -> bool {
@@ -423,7 +357,7 @@ impl Clipboard for Native<'_> {
 
     fn copy_selection(&mut self, original: u32) -> Result<CopyResult, CopyError> {
         let focus = self.target.focus as HWND;
-        if self.action != Action::EditorKey && !self.is_current() {
+        if !self.is_current() {
             return Err(CopyError::Changed);
         }
         if sequence() != original || !self.target.is_current() {
@@ -441,14 +375,6 @@ impl Clipboard for Native<'_> {
                         pdf_copy(self.target.active as HWND, focus).is_ok()
                     }
                 })
-            }
-            Action::EditorKey if keys_released() => {
-                self.profile.time(Stage::Dispatch, editor_key)?;
-                true
-            }
-            _ => {
-                tracing::info!(stage = "keys", "发送前组合键状态已改变");
-                return Err(CopyError::Changed);
             }
         };
         self.profile
@@ -481,10 +407,7 @@ pub(crate) fn copy_from(
     let Some(exe) = executable(process) else {
         return Err(failure);
     };
-    let hwnd = if matches!(
-        mode,
-        CopyMode::VsCode | CopyMode::EdgePdf { .. } | CopyMode::EdgePdfOnce(_)
-    ) {
+    let hwnd = if matches!(mode, CopyMode::EdgePdf { .. } | CopyMode::EdgePdfOnce(_)) {
         active
     } else {
         target.focus as HWND
@@ -530,7 +453,6 @@ pub(crate) fn copy_from(
     let source = match action {
         Action::PdfMessage { .. } => SelectionSource::EdgePdfCopy,
         Action::EditMessage => SelectionSource::EditCopy,
-        Action::EditorKey => SelectionSource::VsCodeCopy,
     };
     let text = match policy.fallback_for(mode, &failure, &mut backend) {
         Ok(text) => text,
@@ -618,11 +540,7 @@ mod tests {
         ] {
             assert_eq!(choose(&mode, &reason, "msedge.exe", class), None);
         }
-        for denied in [
-            CopyMode::Off,
-            CopyMode::VsCode,
-            CopyMode::Edit("msedge.exe".into()),
-        ] {
+        for denied in [CopyMode::Off, CopyMode::Edit("msedge.exe".into())] {
             assert_eq!(choose(&denied, &missing, "msedge.exe", class), None);
         }
         assert_eq!(choose(&mode, &missing, "chrome.exe", class), None);
@@ -637,32 +555,6 @@ mod tests {
         assert!(!stable_update(0, 41, 41));
         assert!(!stable_update(40, 40, 40));
         assert!(stable_update(u32::MAX, 1, 1));
-    }
-
-    #[test]
-    fn only_explicit_code_target_can_retry_empty() {
-        let mode = CopyMode::VsCode;
-        for reason in [SelectionError::Empty, SelectionError::Unsupported] {
-            assert_eq!(
-                choose(&mode, &reason, "Code.exe", "Chrome_WidgetWin_1"),
-                Some(Action::EditorKey)
-            );
-            assert_eq!(
-                choose(&mode, &reason, "chrome.exe", "Chrome_WidgetWin_1"),
-                None
-            );
-            assert_eq!(choose(&mode, &reason, "Code.exe", "Edit"), None);
-            assert_eq!(
-                choose(&CopyMode::Off, &reason, "Code.exe", "Chrome_WidgetWin_1"),
-                None
-            );
-        }
-        for reason in [SelectionError::Protected, SelectionError::Changed] {
-            assert_eq!(
-                choose(&mode, &reason, "Code.exe", "Chrome_WidgetWin_1"),
-                None
-            );
-        }
     }
 
     #[test]

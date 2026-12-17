@@ -29,7 +29,7 @@ pub use startup::{
 #[cfg(windows)]
 mod timing;
 #[cfg(windows)]
-mod vscode;
+pub mod vscode;
 #[cfg(windows)]
 pub use desktop::{
     Command, ICON_PADDING, ICON_RADIUS, ICON_SIZE, Listening, POPUP_PADDING, POPUP_RADIUS,
@@ -40,8 +40,6 @@ pub use desktop::{
 pub use selection::{Foreground, SelectionError, SelectionSnapshot, SelectionSource};
 #[cfg(windows)]
 pub use timing::SelectionTimings;
-#[cfg(windows)]
-pub use vscode::{is_installed_vscode, launch_vscode};
 
 /// 按所在屏幕 DPI 折算尺寸。优先放在光标后方，空间不足时翻转并限制到工作区内。
 #[cfg(any(windows, test))]

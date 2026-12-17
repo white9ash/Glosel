@@ -1,11 +1,14 @@
 //! 应用摘要和权限编辑。隐藏图标按文件名匹配，取词权限始终按完整路径匹配。
 use super::*;
 use crate::theme::Palette;
+use glosel_core::config::is_vscode;
 use glosel_core::config::{Adapter, draft::Application};
 
-pub(super) fn summary<T>(rule: &Application<T>) -> &'static str {
+pub(super) fn summary<T>(rule: &Application<T>, path: &str) -> &'static str {
     if rule.deny {
         "禁止取词"
+    } else if is_vscode(path) {
+        "跟随 VS Code 开关"
     } else if rule.copy == Adapter::Off {
         "仅 UIA 取词"
     } else if rule.upload {
@@ -355,13 +358,17 @@ impl Preferences {
         let mut strategies = row();
         for (i, (name, desc)) in [
             ("禁止取词", "禁用图标和快捷键"),
-            ("仅 UIA", "仅使用系统自动化取词"),
+            if is_vscode(path) {
+                ("跟随开关", "仅使用 VS Code 原生扩展")
+            } else {
+                ("仅 UIA", "仅使用系统自动化取词")
+            },
             ("UIA 优先", "失败时允许模拟复制"),
         ]
         .into_iter()
         .enumerate()
         {
-            if i == 2 && !self.draft.copy {
+            if i == 2 && (!self.draft.copy || is_vscode(path)) {
                 continue;
             }
             let selected = if rule.deny {
@@ -385,8 +392,6 @@ impl Preferences {
                             let path = r.path.read(cx).value().unwrap_or_default();
                             r.copy = if i != 2 {
                                 Adapter::Off
-                            } else if Adapter::Vscode.supports(path) {
-                                Adapter::Vscode
                             } else if Adapter::EdgePdf.supports(path) {
                                 Adapter::EdgePdf
                             } else {
@@ -402,6 +407,8 @@ impl Preferences {
             .child(strategies)
             .child(div().text_sm().child(if rule.deny {
                 "此应用中的划词图标和翻译快捷键都将停用。"
+            } else if is_vscode(path) {
+                "请在应用兼容性中开启 VS Code，模拟复制不适用于此程序。"
             } else if rule.copy != Adapter::Off {
                 "UIA 失败后，仅在手动快捷键取词时尝试复制，可能暂时改动剪贴板。"
             } else if self.draft.copy {
@@ -411,13 +418,10 @@ impl Preferences {
             }));
         if rule.copy != Adapter::Off {
             let mut adapters = row().child("复制方式");
-            for (n, (adapter, name)) in [
-                (Adapter::Edit, "原生 Edit"),
-                (Adapter::Vscode, "VS Code"),
-                (Adapter::EdgePdf, "Edge PDF"),
-            ]
-            .into_iter()
-            .enumerate()
+            for (n, (adapter, name)) in
+                [(Adapter::Edit, "原生 Edit"), (Adapter::EdgePdf, "Edge PDF")]
+                    .into_iter()
+                    .enumerate()
             {
                 if adapter.supports(path) {
                     adapters = adapters.child(
@@ -580,7 +584,7 @@ impl Preferences {
                 .text_sm()
                 .focusable()
                 .tab_stop(true)
-                .aria_label(format!("{label}，{}", summary(app)))
+                .aria_label(format!("{label}，{}", summary(app, path)))
                 .hover(move |s| s.bg(p.hover))
                 .focus_visible(move |s| s.bg(p.highlight))
                 .child(icon)
@@ -599,7 +603,7 @@ impl Preferences {
                     div()
                         .text_color(p.muted)
                         .text_size(rems(0.8125))
-                        .child(summary(app)),
+                        .child(summary(app, path)),
                 )
                 .child(chevron(false, p))
                 .tooltip(move |_, cx| cx.new(|_| ui::ActionHint(p, hint.clone().into())).into())
@@ -663,8 +667,52 @@ impl Preferences {
         .detach();
     }
 
+    fn vscode_action(&mut self, install: bool, cx: &mut Context<Self>) {
+        if self.busy || !self.draft.vscode {
+            return;
+        }
+        self.busy = true;
+        self.vscode_status = Some(if install {
+            "正在安装…"
+        } else {
+            "正在检查…"
+        });
+        cx.spawn(async move |this, cx| {
+            let status = cx
+                .background_spawn(async move {
+                    use glosel_platform::vscode;
+                    if install
+                        && vscode::install(include_bytes!(concat!(
+                            env!("OUT_DIR"),
+                            "/glosel-selection.vsix"
+                        )))
+                        .is_err()
+                    {
+                        return "未能安装。请在 VS Code 中从 VSIX 安装。";
+                    }
+                    if vscode::connected() {
+                        "已连接到 VS Code 扩展"
+                    } else if install {
+                        "已安装。请重新打开 VS Code 后检查连接。"
+                    } else {
+                        "未连接。请安装扩展并打开 VS Code。"
+                    }
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.busy = false;
+                this.vscode_status = Some(status);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     pub(super) fn selection(&mut self, p: Palette, cx: &mut Context<Self>) -> Div {
         self.load_icons(cx);
+        if self.draft.vscode && self.vscode_status.is_none() {
+            self.vscode_action(false, cx);
+        }
         let d = &self.draft;
         let grants = d.apps.iter().filter(|a| a.copy != Adapter::Off).count();
         section(p)
@@ -695,6 +743,40 @@ impl Preferences {
                             ),
                     )
                     .child(self.exclusions(p, cx)),
+            )
+            .child(title(p, "应用兼容性"))
+            .child(
+                card(p)
+                    .child(setting_row(
+                        p,
+                        "Visual Studio Code",
+                        "仅支持代码编辑区。通过原生扩展取词，不使用剪贴板。保存后生效。",
+                        ui::switch(p, "vscode", "VS Code 取词", d.vscode).on_click(cx.listener(
+                            |this, _, _, cx| {
+                                this.edit(cx, |this, _| {
+                                    this.draft.vscode = !this.draft.vscode;
+                                    this.vscode_status = None;
+                                })
+                            },
+                        )),
+                    ))
+                    .when(d.vscode, |panel| {
+                        panel.child(setting_row(
+                            p,
+                            "Glosel 划词支持",
+                            self.vscode_status.unwrap_or("请安装扩展并打开 VS Code。"),
+                            row()
+                                .gap_2()
+                                .child(button(p, "vscode-status", "检查连接", false).on_click(
+                                    cx.listener(|this, _, _, cx| this.vscode_action(false, cx)),
+                                ))
+                                .child(
+                                    button(p, "vscode-install", "安装或更新扩展", false).on_click(
+                                        cx.listener(|this, _, _, cx| this.vscode_action(true, cx)),
+                                    ),
+                                ),
+                        ))
+                    }),
             )
             .child(
                 row()
@@ -776,9 +858,7 @@ mod tests {
         assert!(super::matches_app(code, "studio"));
         assert!(super::matches_app(code, "CODE.EXE"));
         assert!(!super::matches_app(code, "msedge"));
-        assert!(Adapter::Vscode.supports(code));
         assert!(!Adapter::EdgePdf.supports(code));
-        assert!(!Adapter::Vscode.supports(r"C:\Code.exe\other.exe"));
     }
     #[test]
     fn revocation_clears_upload_without_changing_deny() {
@@ -796,10 +876,10 @@ mod tests {
                 upload: false,
             },
         ];
-        assert_eq!(summary(&rules[0]), "允许复制 · 允许复制外发");
+        assert_eq!(summary(&rules[0], ""), "允许复制 · 允许复制外发");
         revoke(&mut rules);
         assert!(rules.iter().all(|r| r.copy == Adapter::Off && !r.upload));
-        assert_eq!(summary(&rules[0]), "仅 UIA 取词");
-        assert_eq!(summary(&rules[1]), "禁止取词");
+        assert_eq!(summary(&rules[0], ""), "仅 UIA 取词");
+        assert_eq!(summary(&rules[1], ""), "禁止取词");
     }
 }

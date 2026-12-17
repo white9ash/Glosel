@@ -210,8 +210,6 @@ pub enum Command {
     Vocabulary,
     /// 打开或激活设置。
     Preferences,
-    /// 主动新开 VS Code 窗口。托盘不带编号，弹窗操作必须与当前请求匹配。
-    LaunchVsCode(Option<RequestId>),
     /// 用户在当前 Edge PDF 提示中点击了单次本地复制按钮。
     CopyPdfOnce(RequestId, std::time::Instant),
     /// 从当前缺库提示进入设置，不附带选区。
@@ -221,7 +219,7 @@ pub enum Command {
     /// 请求将图标开关保存到磁盘。
     ToggleIcon(bool),
     /// 设置窗口已经完成保存。
-    IconSaved(bool),
+    SelectionSaved(bool, bool),
     /// 测量脚本主动收起窗口。
     Close,
     /// 中键打开配置目录，不改变当前查询。

@@ -117,7 +117,7 @@ fn main() -> std::process::ExitCode {
                     classify(&value)
                 }
                 Err(SelectionError::Empty) => "empty",
-                Err(SelectionError::EditorUnavailable { .. }) => "editor_unavailable",
+                Err(SelectionError::EditorUnavailable) => "editor_unavailable",
                 Err(SelectionError::PdfNoRange(_)) if case == "no_range" => "no_range",
                 Err(SelectionError::PdfUnavailable | SelectionError::PdfNoRange(_)) => {
                     "pdf_unavailable"

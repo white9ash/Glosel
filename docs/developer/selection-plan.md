@@ -37,7 +37,7 @@
 | 场景 | 已知证据 | 下一项对照及停止条件 |
 | --- | --- | --- |
 | Word | [双击能查，焦点调用耗时波动，普通拖选待实测](verification.md#常用应用选区复测) | 先分开测手势、焦点、读取、复核。仅当 UIA 持续成为瓶颈时，离线比较微软提供的 [Word 窗口对象](https://learn.microsoft.com/en-us/windows/desktop/api/Oleacc/nf-oleacc-accessibleobjectfromwindow)及 [Selection](https://learn.microsoft.com/en-us/office/vba/api/word.selection)。多窗口、插入点、表格或受保护内容无法确认时停止 |
-| VS Code | 默认可能读不到，读屏优化下已有成功样本。[默认 Ctrl+C 在空选区会复制整行](https://code.visualstudio.com/docs/reference/default-keybindings) | 同文件比较默认、读屏优化、已授权的[有选区条件复制](../safe-copy.md#vs-code)。插入点、多选和改选不得误取整行。若仍不稳定，再评估可选扩展 |
+| VS Code | 默认关闭。开启后通过[原生扩展](../../integrations/vscode/README.md)提供选区 | 检查冷启动、等长改选、失焦、单光标、多选及断连，禁止剪贴板和 UIA 回退 |
 | Edge PDF、Chrome PDF、Zotero | [双栏样例对照](verification.md#c02双栏-pdf-对照与-zotero)已覆盖三个阅读器。Edge 仍有整词被拒绝，Zotero 新增同页适配 | 补齐[单栏](../../fixtures/Glosel-P02.pdf)、多页、缩放和高亮不稳定时的人工复测。分别记录拒绝、首尾偏移、串栏。无法证明正确时不提交 |
 | Windows 10 经典记事本 | [已有手测](../user/troubleshooting.md#应用兼容性)中默认读取失败，启用原生 Edit 复制后可查 | 先核对控件类型和系统构建，再与浏览器同词比较。[EM_GETSEL](https://learn.microsoft.com/en-us/windows/win32/controls/em-getsel)只给边界。另获授权后才测现有本地复制、竞争写入和恢复，不将复制成功计入默认成功 |
 

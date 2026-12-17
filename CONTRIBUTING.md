@@ -20,4 +20,4 @@ Glosel 由个人维护。欢迎提交使用反馈、文档修正和小范围改�
 ./scripts/check.ps1
 ```
 
-[Windows CI](.github/workflows/ci.yml) 运行同一套离线检查，另用 Python 测试打包规则。改动打包脚本或历史数据时，按[专项验证](docs/developer/verification.md)补测对应部分。修改取词或界面时，请写明实测应用、操作结果和未测环境。
+[Windows CI](.github/workflows/ci.yml) 运行同一套离线检查，另用 Python 3.10+ 构建扩展和测试打包规则。修改 VS Code 功能时，请用 Node.js 20+ 运行 `node --test integrations/vscode/extension.test.js`。改动打包脚本或历史数据时，按[专项验证](docs/developer/verification.md)补测对应部分。修改取词或界面时，请写明实测应用、操作结果和未测环境。

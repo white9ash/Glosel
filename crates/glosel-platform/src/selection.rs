@@ -37,14 +37,9 @@ pub enum SelectionError {
     /// 没有选中有效字符。
     #[error("未选中文字")]
     Empty,
-    /// 编辑器未提供可读选区，无法据此判断用户是否已经选中内容。
-    #[error(
-        "未读到 VS Code 选区。若文字已高亮，可保存工作后按 F1，执行「开发人员: 重新加载窗口」(Developer: Reload Window)，再试一次。"
-    )]
-    EditorUnavailable {
-        /// 仅同一默认安装的稳定版可从本次提示手动打开新窗口。
-        can_launch: bool,
-    },
+    /// 原生扩展未响应或已停用。
+    #[error("未连接到 Glosel 划词支持。请在设置中安装或更新 VS Code 扩展，再打开文本编辑器。")]
+    EditorUnavailable,
     /// 阅读器没有提供范围或跨行边界不可靠。
     #[error("无法确认 PDF 选区，未提交。请双击完整单词，或用 Chrome 打开 PDF 后重试。")]
     PdfUnavailable,
@@ -72,8 +67,8 @@ pub enum SelectionSource {
     WebListItem,
     /// Zotero 内置 PDF 阅读器，已核对选区属于当前焦点所在的阅读区域。
     ZoteroPdf,
-    /// VS Code 仅在有选区时生效的编辑器快捷键。
-    VsCodeCopy,
+    /// VS Code 原生选区。随机版本仅用于当前图标复核，不包含内容。
+    VsCode([u8; 16]),
     /// 经典 Edit 控件的 WM_COPY。
     EditCopy,
     /// 已识别的 Edge PDF，复制前后有可复核的选区范围。
@@ -675,14 +670,6 @@ impl Foreground {
                 Ok((apartment, uia))
             }
         })?;
-        if matches!(mode, CopyMode::VsCode) {
-            profile.time(Stage::Prepare, || {
-                copy::prepare_editor(self, &current, || {
-                    // SAFETY: 首次访问让编辑器有机会初始化辅助功能树，只检查保护属性。
-                    check_access(&unsafe { uia.GetFocusedElement()? })
-                })
-            })?;
-        }
         // SAFETY: 客户端引用在后续检查过程中始终有效。
         let focused = profile.time(Stage::Focus, || unsafe { uia.GetFocusedElement() })?;
         let mut pdf_ranges = None;
@@ -973,7 +960,6 @@ mod tests {
             WebListItem,
             ZoteroPdf,
             EditCopy,
-            VsCodeCopy,
         ] {
             assert_eq!(source.with_pdf_range(false), source);
         }
@@ -983,7 +969,6 @@ mod tests {
     fn uia_text_blanks_and_hard_failures_never_enter_copy() {
         for mode in [
             CopyMode::Off,
-            CopyMode::VsCode,
             CopyMode::Edit("app.exe".into()),
             CopyMode::EdgePdf {
                 check_sample: false,
@@ -1040,7 +1025,6 @@ mod tests {
         use SelectionSource::*;
         for (mode, expected) in [
             (CopyMode::Off, [None, None, None]),
-            (CopyMode::VsCode, [Some(VsCodeCopy), Some(VsCodeCopy), None]),
             (
                 CopyMode::Edit("app.exe".into()),
                 [Some(EditCopy), None, None],
@@ -1183,7 +1167,7 @@ mod tests {
             focus: 2,
             process: 3,
         };
-        let result = target.read_for_hotkey(&CopyMode::VsCode, || false);
+        let result = target.read_for_hotkey(&CopyMode::Off, || false);
         assert!(matches!(result, Err(SelectionError::Changed)));
         let (result, timing) = target.measure_hotkey(&CopyMode::Edit("test.exe".into()), || false);
         assert!(matches!(result, Err(SelectionError::Changed)));
