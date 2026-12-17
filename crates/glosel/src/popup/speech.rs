@@ -289,13 +289,14 @@ impl Popup {
 
     pub(super) fn speech_bar(&self, bar: Div, p: Palette, cx: &mut Context<Self>) -> Div {
         let id = self.id;
+        let embedded = self.saved.is_some();
         let mut bar = bar
             .flex()
             .items_center()
             .flex_wrap()
             .flex_none()
             .gap_x_2()
-            .when(self.saved.is_some(), |bar| bar.gap_x(px(20.)))
+            .when(embedded, |bar| bar.gap_x(px(8.)))
             .gap_y_1()
             .text_sm();
         let Some(offer) = self.speech.as_ref() else {
@@ -324,32 +325,47 @@ impl Popup {
                 .or_else(|| self.saved.as_ref().map(|s| &s.sounds));
             if let Some(sounds) = sounds.filter(|_| self.is_word()) {
                 let (accent, ipa) = accent_label(action, sounds);
+                let size = rems(if embedded { 0.9375 } else { 0.875 });
                 button = button
-                    .when(self.saved.is_none(), |b| b.bg(p.tint))
-                    .when(self.saved.is_some(), |b| {
-                        b.px_0().text_size(rems(0.9375)).text_color(p.muted)
-                    })
-                    .rounded(px(6.))
+                    .when(!embedded, |b| b.bg(p.tint).rounded(px(6.)))
+                    .when(embedded, |b| b.text_size(size))
                     .flex_row_reverse()
                     .gap(px(6.))
                     .when_some(ipa, |button, ipa| {
                         button.child(
                             phonetic_label(p, "", ipa, self.revision)
-                                .text_size(rems(if self.saved.is_some() { 0.9375 } else { 0.875 }))
-                                .text_color(if self.saved.is_some() {
-                                    p.muted
-                                } else {
-                                    p.text
-                                }),
+                                .text_size(size)
+                                .text_color(p.text),
                         )
                     })
                     .child(div().flex_none().child(accent));
             } else {
-                button = button.when(self.saved.is_some(), |b| b.px_0()).child(label);
+                button = button.child(label);
             }
+            // 生词本中整组音标都可点击。各状态保留相同边框，防止播放时挤动相邻按钮。
+            let hover = match (active, embedded) {
+                (true, _) => p.highlight,
+                (false, true) => p.accent.opacity(0.13),
+                (false, false) => p.hover,
+            };
+            button = button.when(embedded, |b| {
+                b.min_h(px(30.))
+                    .px(px(7.))
+                    .rounded(px(7.))
+                    .border_1()
+                    .border_color(p.accent.opacity(if active { 1. } else { 0.32 }))
+                    .bg(p.tint)
+            });
             bar = bar.child(
                 button
-                    .hover(move |s| s.bg(if active { p.highlight } else { p.hover }))
+                    .hover(move |s| {
+                        let s = s.bg(hover);
+                        if embedded {
+                            s.border_color(p.accent)
+                        } else {
+                            s
+                        }
+                    })
                     .when(active, |b| b.bg(p.highlight))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if this.id != id {
@@ -369,7 +385,7 @@ impl Popup {
                     })),
             );
         }
-        if self.saved.is_some() && self.speech_source.is_none() && self.speech_error.is_none() {
+        if embedded && self.speech_source.is_none() && self.speech_error.is_none() {
             return bar;
         }
         let settings = cx.try_global::<Settings>().map(|s| s.0).unwrap_or_default();
