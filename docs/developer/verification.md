@@ -234,6 +234,12 @@ VS Code 对照用 Computer Use 操作。普通启动时首词高亮，逐次核�
 
 另用[选区探针](../../crates/glosel-platform/examples/selection_probe.rs)的 `--series` 核对 Edge。单栏首词同一选区连续 11 次匹配，来源均为 `ParentDocument`。单栏末词、单栏按 Ctrl + A 后、双栏左侧两行各在首次读取时返回 `pdf_unavailable` 并退出，均未通过文本匹配。上述探针采样中焦点和剪贴板序号稳定，未测试多格式剪贴板恢复。安全拒绝通过的场景仍计为取词受限。
 
+#### C02　VS Code 可选扩展冷启动
+
+2026-12-17 在 VS Code 1.150.0 保留受限模式。使用两组独立用户目录和扩展目录，普通启动，不加读屏参数，不预先调用取词接口，不重载。第一组只放入[适配清单](../../integrations/vscode/package.json)，首窗双击首词匹配。第二组运行 `python -I -X utf8 scripts/build_vscode.py`，用 `code --user-data-dir <独立用户目录> --extensions-dir <独立扩展目录> --install-extension <VSIX 绝对路径>` 验证实际安装包。启动时沿用相同目录并打开[公开样例](../../fixtures/Glosel-P02.txt)。
+
+Computer Use 确认首个窗口显示 Screen Reader Optimized，首次双击次词再改选首词，`selection_probe b --compare`、`selection_probe a --compare` 均逐字匹配，来源 Focused。按右箭头后读空。焦点和剪贴板序号稳定。未在个人配置中安装，未验证其他版本或显式覆盖设置。
+
 #### C02　VS Code 默认设置下的新窗口和重载
 
 2026-12-17 在 VS Code 1.150.0 使用两组独立目录、禁用扩展、保留受限模式和默认读屏设置，首次启动不传读屏参数。Computer Use 仅操作公开样例，关闭模拟复制和在线翻译。

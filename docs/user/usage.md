@@ -324,6 +324,8 @@ piper = false
 
 ## VS Code 与 Edge PDF 取词
 
+希望从首个窗口直接划词时，可以安装[可选的 VS Code 扩展](../../integrations/vscode/README.md)。在仓库根目录运行 `python -I -X utf8 scripts/build_vscode.py`，然后从 VS Code 扩展菜单选择「从 VSIX 安装」，打开 `target/glosel-selection.vsix`。它只声明读屏优化的默认值，不运行扩展代码。安装后重新启动编辑器。显式设置优先，禁用或卸载扩展并重载可撤销。若已自行把该设置改为 `on`，无需安装。
+
 VS Code 默认设置下，当前窗口可能只向 Glosel 提供插入点。有高亮却没图标时，先按一次翻译快捷键（默认 Alt+Q），让 Glosel 访问编辑器的辅助功能接口。若仍提示未读到选区，可任选一种方式重试。
 
 - 继续使用当前窗口时，先保存工作，再按 F1 搜索并执行「开发人员: 重新加载窗口」(`Developer: Reload Window`)。重载会暂时打断当前窗口中的任务。

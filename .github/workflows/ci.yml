@@ -19,5 +19,7 @@ jobs:
         run: cargo fetch --locked --target x86_64-pc-windows-msvc
       - name: 测试版本、许可与打包规则
         run: python -I -X utf8 scripts/test_windows_package.py
+      - name: 离线构建可选的 VS Code 划词扩展
+        run: python -I -X utf8 scripts/build_vscode.py
       - name: 离线检查格式、Clippy、工作区测试与代表用例
         run: ./scripts/check.ps1
