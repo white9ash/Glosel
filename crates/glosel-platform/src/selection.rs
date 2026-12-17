@@ -55,7 +55,7 @@ pub enum SelectionError {
 }
 
 /// 取词诊断仅标注提供选区的节点类型。
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum SelectionSource {
     /// 焦点控件自身。
     Focused,
@@ -75,6 +75,23 @@ pub enum SelectionSource {
     EdgePdfCopy,
     /// 已识别的 Edge PDF 只返回零个范围，复制结果限本地使用。
     EdgePdfNoRangeCopy,
+}
+
+impl std::fmt::Debug for SelectionSource {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // 选区版本只用于复核，不能随诊断信息输出。
+        f.write_str(match self {
+            Self::Focused => "Focused",
+            Self::ParentDocument => "ParentDocument",
+            Self::WebTableRow => "WebTableRow",
+            Self::WebListItem => "WebListItem",
+            Self::ZoteroPdf => "ZoteroPdf",
+            Self::VsCode(_) => "VsCode",
+            Self::EditCopy => "EditCopy",
+            Self::EdgePdfCopy => "EdgePdfCopy",
+            Self::EdgePdfNoRangeCopy => "EdgePdfNoRangeCopy",
+        })
+    }
 }
 
 impl SelectionSource {
@@ -889,6 +906,12 @@ impl Foreground {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn vscode_diagnostics_omit_selection_version() {
+        let source = SelectionSource::VsCode([42; 16]);
+        assert_eq!(format!("{source:?}"), "VsCode");
+    }
 
     #[test]
     fn c03_cancelled_preview_never_starts_com_even_when_measured() {
