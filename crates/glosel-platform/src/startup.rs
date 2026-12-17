@@ -218,7 +218,15 @@ fn wide(path: &Path) -> io::Result<Vec<u16>> {
 
 /// 只打开当前用户的配置目录，不经过命令解释器。
 pub fn open_config_dir() -> io::Result<()> {
-    let dir = config_dir()?;
+    open_directory(config_dir()?)
+}
+
+/// 打开当前配置对应的词库目录，不接受用户指定的外部路径。
+pub fn open_dictionary_dir() -> io::Result<()> {
+    open_directory(config_dir()?.join("dictionaries"))
+}
+
+fn open_directory(dir: std::path::PathBuf) -> io::Result<()> {
     fs::create_dir_all(&dir)?;
     let path = wide(&dir)?;
     // SAFETY: 输入为存在的目录，字符串在调用期间保持有效，返回值仅作状态判断。

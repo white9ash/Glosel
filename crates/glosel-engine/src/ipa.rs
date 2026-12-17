@@ -96,6 +96,12 @@ const LOOKUP: &str = "SELECT uk,us FROM ipa WHERE word=?";
 pub struct IpaDictionary(Connection);
 
 impl IpaDictionary {
+    /// 统计词头数量，供后台资源检查使用。
+    pub fn entry_count(&self) -> rusqlite::Result<i64> {
+        self.0
+            .query_row("SELECT count(*) FROM ipa", [], |row| row.get(0))
+    }
+
     /// 只读打开并检查查询所需的字段，不创建缺失文件。
     pub fn open(path: &Path) -> rusqlite::Result<Self> {
         let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;

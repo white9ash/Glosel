@@ -252,5 +252,95 @@ fn activate(dir: &Path, release: &Release, temp: &Pending) -> Result<()> {
     Ok(())
 }
 
+// 状态检查和查询均在后台完成，失败只报告类别，避免展示数据库错误和本机路径。
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Resource {
+    Missing,
+    Invalid,
+    Ready {
+        version: Option<u64>,
+        entries: i64,
+        bytes: u64,
+    },
+}
+
+pub(super) fn inspect() -> [Resource; 2] {
+    match directory() {
+        Ok(dir) => inspect_in(&dir),
+        Err(_) => [Resource::Invalid, Resource::Invalid],
+    }
+}
+
+fn inspect_in(dir: &Path) -> [Resource; 2] {
+    let ecdict = || -> Result<Resource> {
+        let Some(managed) = active_database(dir)? else {
+            return Ok(Resource::Missing);
+        };
+        let entries = managed.open()?.entry_count()?;
+        ensure!(entries > 0, "词库为空");
+        Ok(Resource::Ready {
+            version: Some(managed.release.version()),
+            entries,
+            bytes: managed.stamp.0,
+        })
+    };
+    let ipa = || -> Result<Resource> {
+        let path = dir.join(IPA_FILE);
+        let bytes = match fs::metadata(&path) {
+            Ok(m) => m.len(),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Resource::Missing),
+            Err(e) => return Err(e.into()),
+        };
+        let db = glosel_engine::ipa::IpaDictionary::open(&path)?;
+        let entries = db.entry_count()?;
+        ensure!(entries > 0, "音标库为空");
+        Ok(Resource::Ready {
+            version: None,
+            entries,
+            bytes,
+        })
+    };
+    [
+        ecdict().unwrap_or(Resource::Invalid),
+        ipa().unwrap_or(Resource::Invalid),
+    ]
+}
+
+pub(super) fn sample() -> Result<String> {
+    let db = installed()?.context("尚未安装")?.open()?;
+    let entry = db.lookup("bilingual")?.context("样例未命中")?;
+    Ok(entry
+        .senses
+        .first()
+        .context("无释义")?
+        .meaning
+        .chars()
+        .take(80)
+        .collect())
+}
+
+#[cfg(test)]
+mod status_tests {
+    use super::{ACTIVE, IPA_FILE, Resource, inspect_in};
+    #[test]
+    fn missing_and_invalid_resources_are_distinct_and_independent() {
+        let dir = crate::sandbox::Sandbox::new();
+        assert_eq!(
+            inspect_in(dir.path()),
+            [Resource::Missing, Resource::Missing]
+        );
+        std::fs::write(dir.path().join(ACTIVE), "{}").unwrap();
+        assert_eq!(
+            inspect_in(dir.path()),
+            [Resource::Invalid, Resource::Missing]
+        );
+        std::fs::write(dir.path().join(IPA_FILE), "invalid").unwrap();
+        assert_eq!(
+            inspect_in(dir.path()),
+            [Resource::Invalid, Resource::Invalid]
+        );
+    }
+}
+
 #[cfg(test)]
 pub(super) mod tests;

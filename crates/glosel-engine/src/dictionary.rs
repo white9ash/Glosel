@@ -14,6 +14,12 @@ pub struct Dictionary {
 }
 
 impl Dictionary {
+    /// 统计词头数量，供后台资源检查使用。
+    pub fn entry_count(&self) -> rusqlite::Result<i64> {
+        self.db
+            .query_row("SELECT count(*) FROM entries", [], |row| row.get(0))
+    }
+
     /// 只读打开精简库。旧库缺少可选列时使用 NULL，必需表和字段仍须在首次查询前验证。
     pub fn open(path: &Path) -> rusqlite::Result<Self> {
         Self::from_connection(Connection::open_with_flags(

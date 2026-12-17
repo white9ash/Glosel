@@ -2,6 +2,7 @@
 mod editor;
 mod form;
 mod presets;
+mod resources;
 mod selection;
 mod shortcuts;
 mod translation;
@@ -105,6 +106,7 @@ fn open_window(
                     reveal: None,
                     anchor: None,
                     confirm_copy: false,
+                    resources: Default::default(),
                     rule_editor: None,
                     picker: None,
                     draft: Preferences::fields(&saved, &builtin, cx),
@@ -239,6 +241,7 @@ pub(super) struct Preferences {
     reveal: Option<EntityId>,
     anchor: Option<(EntityId, ScrollAnchor)>,
     confirm_copy: bool,
+    resources: resources::Resources,
     rule_editor: Option<selection::RuleEditor>,
     picker: Option<selection::Picker>,
     notify: Option<async_channel::Sender<glosel_platform::Command>>,
@@ -557,6 +560,8 @@ impl Preferences {
         if self.busy || self.preview.is_some() {
             return;
         }
+        self.resources.installing = Some(format);
+        self.resources.retry = None;
         let dialog = cx.prompt_for_paths(format.prompt());
         self.busy = true;
         self.message = Some(Info("等待选择本机词库…".into()));
@@ -585,46 +590,19 @@ impl Preferences {
             };
             let _ = this.update(cx, |this, cx| {
                 this.busy = false;
+                this.resources.installing = None;
+                if matches!(msg, Error(_)) {
+                    this.resources.retry = Some(format);
+                }
+                if matches!(msg, Success(_) | Error(_)) {
+                    this.refresh_resources(cx);
+                }
                 this.message = Some(msg);
                 cx.notify();
             });
         })
         .detach();
         cx.notify();
-    }
-
-    fn dictionary(&self, p: crate::theme::Palette, cx: &mut Context<Self>) -> Div {
-        let csv = primary(p, "csv", "选择 ecdict.csv 并建库")
-            .on_click(cx.listener(|this, _, _, cx| this.install(Format::Csv, cx)));
-        let upstream = button(p, "upstream", "打开 ECDICT 页面 ↗", false).on_click(cx.listener(
-            |this, _, _, cx| {
-                if !this.busy {
-                    cx.open_url(dictionary_update::ECDICT_PAGE);
-                }
-            },
-        ));
-        let package = button(p, "install", "选择词库包目录", false)
-            .on_click(cx.listener(|this, _, _, cx| this.install(Format::Package, cx)));
-        let ipa_source = button(p, "ipa-source", "打开 IPA Dictionary ↗", false).on_click(
-            cx.listener(|this, _, _, cx| {
-                if !this.busy {
-                    cx.open_url(glosel_engine::ipa::SOURCE);
-                }
-            }),
-        );
-        let ipa = button(p, "ipa", "选择音标文件目录", false)
-            .on_click(cx.listener(|this, _, _, cx| this.install(Format::Ipa, cx)));
-        section(p)
-            .child(inset(p).p_4().child(title(p,"首次安装 ECDICT"))
-                .child(dictionary_update::CSV_HELP)
-                .child(row().child(upstream).child(csv)))
-            .child(inset(p).p_4().child(title(p,"安装或更新词库包"))
-                .child("选择含 manifest.json 和 ecdict-p03.sqlite 的可信目录。已有托管词库时，请用更高版本的词库包更新。")
-                .child(row().child(package))
-                .child("安装不会改写收藏。安装后请重新选词查询。"))
-            .child(inset(p).p_4().child(title(p,"离线英美音标（可选）"))
-                .child("下载 en_UK.txt 和 en_US.txt 原文件，放在同一目录。安装后重启生效，仅补充 ECDICT 的单词音标。")
-                .child(row().child(ipa_source).child(ipa)))
     }
 
     fn summary(&self, p: crate::theme::Palette, config: &Config, cx: &mut Context<Self>) -> Div {

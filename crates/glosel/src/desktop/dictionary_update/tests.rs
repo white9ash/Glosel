@@ -346,3 +346,36 @@ async fn b04_loopback_check_download_and_interruption() {
         assert!(RunMode::parse(&[flag.into(), "--google".into()]).is_err());
     }
 }
+
+#[test]
+fn status_reads_actual_database_and_rejects_tampered_file() {
+    let source = Sandbox::new();
+    let target = Sandbox::new();
+    let dir = target.path();
+    let release = package(source.path(), 7);
+    let path = dir.join(release.filename());
+    let bytes = fs::copy(source.path().join("ecdict-p03.sqlite"), &path).unwrap();
+    fs::write(dir.join(ACTIVE), release.encode()).unwrap();
+    let ipa = Connection::open(dir.join(IPA_FILE)).unwrap();
+    ipa.execute_batch("CREATE TABLE ipa(word TEXT PRIMARY KEY,uk TEXT,us TEXT);INSERT INTO ipa VALUES('word','sample','sample')").unwrap();
+    drop(ipa);
+    let [words, sounds] = inspect_in(dir);
+    assert_eq!(
+        words,
+        Resource::Ready {
+            version: Some(7),
+            entries: 2,
+            bytes
+        }
+    );
+    assert!(matches!(
+        sounds,
+        Resource::Ready {
+            version: None,
+            entries: 1,
+            ..
+        }
+    ));
+    fs::write(path, "invalid").unwrap();
+    assert_eq!(inspect_in(dir)[0], Resource::Invalid);
+}

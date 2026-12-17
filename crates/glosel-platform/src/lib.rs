@@ -24,7 +24,7 @@ mod startup;
 #[cfg(windows)]
 pub use startup::{
     DataProfile, Instance, autostart_enabled, config_dir, enable_autostart, open_config_dir,
-    publish_config, set_autostart,
+    open_dictionary_dir, publish_config, set_autostart,
 };
 #[cfg(windows)]
 mod timing;
