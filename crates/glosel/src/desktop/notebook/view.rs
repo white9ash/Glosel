@@ -177,6 +177,7 @@ impl Notebook {
             .aria_label("收藏列表")
             .flex_1()
             .min_h_0()
+            .ml(px(8.))
             .mr(px(12.))
             .overflow_y_scroll()
             .track_scroll(&self.list)
@@ -199,17 +200,31 @@ impl Notebook {
                         let group =
                             index == 0 || date != date_label(&self.results.page.items[index - 1]);
                         // 分组标题归入首行，滚动句柄的下标始终等于词条下标。
+                        let next = self.results.page.items.get(index + 1);
+                        let divider = !selected
+                            && next.is_some_and(|next| {
+                                date_label(next) == date
+                                    && Some(next.saved.id) != self.results.selected
+                            });
                         div()
                             .when(group, |item| {
                                 item.child(
                                     div()
-                                        .px_4()
-                                        .pt_2()
+                                        .flex()
+                                        .items_center()
+                                        .justify_between()
+                                        .px(px(12.))
+                                        .pt(px(if index == 0 { 10. } else { 16. }))
                                         .pb_1()
-                                        .text_color(p.muted)
-                                        .text_size(rems(0.8125))
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .child(date.to_owned()),
+                                        .text_color(p.secondary)
+                                        .text_xs()
+                                        .line_height(rems(1.125))
+                                        .child(
+                                            div()
+                                                .font_weight(FontWeight::MEDIUM)
+                                                .child(date.to_owned()),
+                                        )
+                                        .child(row.day_count.to_string()),
                                 )
                             })
                             .child(
@@ -218,13 +233,26 @@ impl Notebook {
                                     .role(Role::ListBoxOption)
                                     .aria_label(label.clone())
                                     .aria_selected(selected)
-                                    .px_3()
+                                    .relative()
+                                    .rounded(px(6.))
+                                    .px(px(12.))
                                     .py_2()
-                                    .border_l(px(3.))
-                                    .border_color(if selected { p.accent } else { p.surface })
                                     .cursor_pointer()
-                                    .when(selected, |row| row.bg(p.tint).text_color(p.accent))
-                                    .when(!selected, |row| row.hover(move |s| s.bg(p.hover)))
+                                    .when(selected, |row| {
+                                        row.bg(p.tint).text_color(p.accent).child(
+                                            div()
+                                                .absolute()
+                                                .left_0()
+                                                .top(relative(0.25))
+                                                .w(px(3.))
+                                                .h(relative(0.5))
+                                                .rounded_full()
+                                                .bg(p.accent),
+                                        )
+                                    })
+                                    .when(!selected, |row| {
+                                        row.hover(move |s| s.bg(p.hover.opacity(0.65)))
+                                    })
                                     .active(move |s| s.bg(p.pressed))
                                     .child(
                                         div()
@@ -235,9 +263,10 @@ impl Notebook {
                                     )
                                     .child(
                                         div()
-                                            .text_xs()
+                                            .mt(px(2.))
+                                            .text_size(rems(0.8125))
                                             .line_height(rems(1.25))
-                                            .text_color(p.muted)
+                                            .text_color(p.secondary)
                                             .truncate()
                                             .child(
                                                 preview(&record.definition, &self.results.query)
@@ -253,7 +282,13 @@ impl Notebook {
                                         }
                                     })),
                             )
-                            .child(div().ml_3().h(px(1.)).bg(p.divider))
+                            .child(
+                                div()
+                                    .mx(px(12.))
+                                    .my(px(1.))
+                                    .h(px(1.))
+                                    .when(divider, |line| line.bg(p.divider.opacity(0.55))),
+                            )
                     }),
             );
 
@@ -359,26 +394,28 @@ impl Notebook {
         let record = &item.saved.record;
         let id = item.saved.id;
         // 超长原文独立滚动，仍给释义和操作留出空间。
+        let word = record.kind == EntryKind::Word;
         let title = div()
             .id(("title", id as u64))
             .flex_1()
             .min_w_0()
             .max_h(rems(5.))
             .overflow_y_scroll()
-            .child(ui::entry_title(
-                p,
-                record.kind == EntryKind::Word,
-                &record.original,
-            ));
+            .child(
+                ui::entry_title(p, word, &record.original)
+                    .text_size(rems(if word { 1.75 } else { 1.375 }))
+                    .line_height(rems(if word { 2.25 } else { 1.875 })),
+            );
         let header = div()
             .flex()
             .flex_none()
             .items_start()
-            .px_4()
-            .pt_4()
+            .pl(px(24.))
+            .pr(px(16.))
+            .pt(px(20.))
             .gap_2()
             .child(title)
-            .child(self.controls(id, p, cx));
+            .child(self.controls(id, p, cx).mt(px(3.)));
         body.child(
             div()
                 .flex_1()
@@ -395,19 +432,24 @@ impl Notebook {
         let title = div()
             .flex()
             .items_center()
-            .gap_2()
-            .text_base()
-            .font_weight(FontWeight::SEMIBOLD);
-        let title = ui::brand(title, p, Some("生词本".into())).when(
+            .gap_3()
+            .text_sm()
+            .text_color(p.secondary);
+        let count = if self.results.query.is_empty() && self.results.kind.is_none() {
+            format!("{} 个词条", self.results.page.count)
+        } else {
+            format!("匹配 {} 个词条", self.results.page.count)
+        };
+        let title = ui::brand(title, p, None).when(
             !self.results.loading
                 && (self.results.error.is_none() || self.results.current().is_some()),
             |title| {
                 title.child(
                     div()
-                        .text_sm()
-                        .font_weight(FontWeight::NORMAL)
-                        .text_color(p.muted)
-                        .child(format!("{} 个词条", self.results.page.count)),
+                        .border_l_1()
+                        .border_color(p.divider)
+                        .pl_3()
+                        .child(count),
                 )
             },
         );
@@ -458,6 +500,9 @@ impl Notebook {
                     .on_click(cx.listener(|this, _, _, cx| this.load(this.results.page.index, cx))),
             );
         ui::header(p)
+            .pl(px(20.))
+            .pr(px(12.))
+            .py(px(6.))
             .bg(p.toolbar)
             .justify_between()
             .child(title)
@@ -481,7 +526,7 @@ impl Notebook {
             .flex()
             .justify_center()
             .items_center()
-            .gap_3()
+            .gap_2()
             .when(pages > 0, |bar| {
                 bar.child(arrow(
                     "previous",
@@ -489,7 +534,11 @@ impl Notebook {
                     "上一页",
                     index.checked_sub(1),
                 ))
-                .child(format!("{} / {}", index + 1, pages))
+                .child(div().min_w(rems(3.)).text_center().child(format!(
+                    "{} / {}",
+                    index + 1,
+                    pages
+                )))
                 .child(arrow(
                     "next",
                     "\u{e76c}",
@@ -499,14 +548,16 @@ impl Notebook {
             });
         ui::window_footer(p)
             .pl_0()
-            .pr_4()
+            .pr(px(24.))
+            .text_color(p.secondary)
+            .text_xs()
             .min_h(rems(2.25))
             .child(navigation)
             .when(self.results.current().is_some(), |bar| {
                 bar.child(if self.deleting {
                     "正在删除…"
                 } else {
-                    "↑ ↓  切换词条"
+                    "↑ ↓  切换"
                 })
             })
     }

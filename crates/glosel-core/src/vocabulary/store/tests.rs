@@ -69,6 +69,36 @@ fn b15_literal_search_order_and_refresh_follow_the_same_snapshot() {
 }
 
 #[test]
+fn b15_day_counts_follow_the_filter_and_ignore_sort_direction() {
+    let mut db = Connection::open_in_memory().unwrap();
+    migrate(&mut db, MIGRATIONS).unwrap();
+    // 同日用相同时间，异日隔开三天，避免测试依赖机器时区。
+    for (text, time) in [
+        ("book", 0),
+        ("bookmark", 0),
+        ("page", 0),
+        ("notebook", 259_200_000),
+    ] {
+        add(
+            &db,
+            &Record {
+                created_at_ms: time,
+                ..word(text)
+            },
+        )
+        .unwrap();
+    }
+    for (order, expected) in [(Order::Oldest, [2, 2, 1]), (Order::Newest, [1, 2, 2])] {
+        let page = search(&mut db, "BOOK", None, order, 0).unwrap();
+        assert_eq!(page.count, 3);
+        assert_eq!(
+            page.items.iter().map(|i| i.day_count).collect::<Vec<_>>(),
+            expected
+        );
+    }
+}
+
+#[test]
 fn b15_deleting_last_page_returns_to_the_previous_page() {
     let mut db = Connection::open_in_memory().unwrap();
     migrate(&mut db, MIGRATIONS).unwrap();
@@ -89,14 +119,17 @@ fn b15_deleting_last_page_returns_to_the_previous_page() {
         (1, 0, 1)
     );
     assert_eq!(phrases.items[0].saved.record.original, "take into account");
+    assert_eq!(phrases.items[0].day_count, 1);
     let last = search(&mut db, "", Some(EntryKind::Word), Order::Newest, u64::MAX).unwrap();
     assert_eq!(last.index, 1);
     assert_eq!(last.items.len(), 1);
     assert_eq!(last.items[0].saved.id, 1);
+    assert_eq!(last.items[0].day_count, PAGE_SIZE + 1);
     assert!(remove(&db, 1).unwrap());
     let page = search(&mut db, "", Some(EntryKind::Word), Order::Newest, 1).unwrap();
     assert_eq!(page.index, 0);
     assert_eq!(page.items.len() as u64, PAGE_SIZE);
+    assert_eq!(page.items[0].day_count, PAGE_SIZE);
 }
 
 fn word(text: &str) -> Record {

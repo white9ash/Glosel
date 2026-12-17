@@ -72,7 +72,9 @@ impl Popup {
             .flex()
             .flex_col()
             .gap_2()
-            .when(self.saved.is_some(), |body| body.gap_3());
+            .when(self.saved.is_some(), |body| {
+                body.gap(px(14.)).line_height(rems(1.625))
+            });
         let cell = |range: Range<usize>| {
             let highlights = local_selection(&range, &self.selection).map(|selected| {
                 (

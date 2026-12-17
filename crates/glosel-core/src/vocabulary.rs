@@ -125,6 +125,8 @@ pub enum Order {
 pub struct Item {
     /// 已保存的完整内容和编号。
     pub saved: SavedRecord,
+    /// 当前筛选中同一收藏日期的匹配总数，包含其他页。
+    pub day_count: u64,
     /// 供界面显示的 UTC 日期和时间。
     pub utc: String,
     /// 本机时区的日期时间和距查询当天的自然日数。超出日期范围时为空。

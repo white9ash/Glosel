@@ -100,6 +100,7 @@ mod tests {
 
     fn item(kind: EntryKind, original: &str, definition: &str) -> Item {
         Item {
+            day_count: 1,
             saved: SavedRecord {
                 id: 1,
                 record: Record {

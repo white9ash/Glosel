@@ -10,7 +10,7 @@ use super::{
 use rusqlite::{
     Connection, ErrorCode, MAIN_DB, OpenFlags, OptionalExtension, TransactionBehavior, params,
 };
-use std::{fs, io, path::Path, time::Duration};
+use std::{collections::HashMap, fs, io, path::Path, time::Duration};
 
 const APPLICATION_ID: i32 = 0x474C5642; // GLVB
 const MIGRATIONS: &[&str] = &["
@@ -276,12 +276,18 @@ pub(super) fn search(
     let filter = "FROM favorites WHERE (?3 IS NULL OR kind=?3)
         AND (?1='' OR instr(normalized,?1)>0 OR instr(lower(definition),?2)>0)";
     let meaning = query.trim().to_ascii_lowercase();
-    let count: i64 = snapshot.query_row(
-        &format!("SELECT count(*) {filter}"),
-        params![term, meaning, kind],
-        |row| row.get(0),
-    )?;
-    let count = count as u64;
+    // 只聚合日期和条数，避免将跨页的原文、释义加载进内存。
+    let days = snapshot
+        .prepare(&format!(
+            "SELECT coalesce(date(created_at_ms / 1000, 'unixepoch', 'localtime'),
+                             date(created_at_ms / 1000, 'unixepoch')), count(*)
+             {filter} GROUP BY 1"
+        ))?
+        .query_map(params![term, meaning, kind], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)? as u64))
+        })?
+        .collect::<rusqlite::Result<HashMap<_, _>>>()?;
+    let count: u64 = days.values().sum();
     let index = index.min(count.saturating_sub(1) / PAGE_SIZE);
     let sql = format!(
         "SELECT id,original,definition,source,created_at_ms,kind,
@@ -302,10 +308,18 @@ pub(super) fn search(
                 (index * PAGE_SIZE) as i64
             ],
             |row| {
+                let utc: String = row.get(6)?;
+                let local = row.get::<_, Option<String>>(7)?.zip(row.get(8)?);
+                let timestamp = local.as_ref().map_or(&utc, |(date, _)| date);
+                let day_count = days
+                    .get(timestamp.get(..10).unwrap_or(timestamp))
+                    .copied()
+                    .unwrap_or(1);
                 Ok(Item {
                     saved: saved_record(row)?,
-                    utc: row.get(6)?,
-                    local: row.get::<_, Option<String>>(7)?.zip(row.get(8)?),
+                    day_count,
+                    utc,
+                    local,
                 })
             },
         )?

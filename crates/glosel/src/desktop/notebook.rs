@@ -10,6 +10,7 @@ mod tests {
 
     fn item(id: i64) -> Item {
         Item {
+            day_count: 1,
             saved: SavedRecord {
                 id,
                 record: Record::from_entry(

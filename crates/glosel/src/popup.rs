@@ -629,7 +629,7 @@ impl Render for Popup {
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
             .mx_4()
-            .when(embedded, |body| body.mt_1().mb_3())
+            .when(embedded, |body| body.mx(px(24.)).mt(px(6.)).mb_3())
             .when(self.entry.is_some(), |body| body.my_3())
             .when(!embedded && self.entry.is_none(), |body| body.my_4())
             .child(content);
@@ -666,11 +666,11 @@ impl Render for Popup {
                         .flex_wrap()
                         .items_center()
                         .justify_between()
-                        .pl_4()
-                        .pr_2()
-                        .py_2()
-                        .text_size(rems(0.8125))
-                        .text_color(p.muted)
+                        .pl(px(24.))
+                        .pr(px(16.))
+                        .py(px(10.))
+                        .text_xs()
+                        .text_color(p.secondary)
                         .child(saved.caption.clone())
                         .child(self.copy_button(p, cx)),
                 )
@@ -783,7 +783,11 @@ impl Popup {
                 heading.child(ui::entry_title(p, word, &entry.original))
             })
             .when(self.saved.is_some(), |heading| {
-                heading.pb_3().mb_4().border_b_1().border_color(p.divider)
+                heading
+                    .pb(px(14.))
+                    .mb(px(18.))
+                    .border_b_1()
+                    .border_color(p.divider)
             });
         if !word {
             // 嵌入详情已有生词本底栏，短语朗读紧跟词头，避免两个工具栏叠放。

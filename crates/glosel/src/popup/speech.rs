@@ -295,6 +295,7 @@ impl Popup {
             .flex_wrap()
             .flex_none()
             .gap_x_2()
+            .when(self.saved.is_some(), |bar| bar.gap_x(px(20.)))
             .gap_y_1()
             .text_sm();
         let Some(offer) = self.speech.as_ref() else {
@@ -325,14 +326,16 @@ impl Popup {
                 let (accent, ipa) = accent_label(action, sounds);
                 button = button
                     .when(self.saved.is_none(), |b| b.bg(p.tint))
-                    .when(self.saved.is_some(), |b| b.px_0().text_color(p.muted))
+                    .when(self.saved.is_some(), |b| {
+                        b.px_0().text_size(rems(0.9375)).text_color(p.muted)
+                    })
                     .rounded(px(6.))
                     .flex_row_reverse()
                     .gap(px(6.))
                     .when_some(ipa, |button, ipa| {
                         button.child(
                             phonetic_label(p, "", ipa, self.revision)
-                                .text_size(rems(0.875))
+                                .text_size(rems(if self.saved.is_some() { 0.9375 } else { 0.875 }))
                                 .text_color(if self.saved.is_some() {
                                     p.muted
                                 } else {
@@ -342,7 +345,7 @@ impl Popup {
                     })
                     .child(div().flex_none().child(accent));
             } else {
-                button = button.child(label);
+                button = button.when(self.saved.is_some(), |b| b.px_0()).child(label);
             }
             bar = bar.child(
                 button
