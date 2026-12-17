@@ -58,7 +58,7 @@ pub enum Failure {
     DictionaryMiss,
     /// 当前只能在本机查询，尚未找到已安装的词库。
     #[error(
-        "尚未安装离线词库。请在「设置 → 词库」选择 ecdict.csv 或词库包，安装后重新查词。未发送选区。"
+        "尚未安装离线词库。请在「设置 → 离线词库」选择 ecdict.csv 或词库包，安装后重新查词。未发送选区。"
     )]
     DictionaryMissing,
     /// 无法打开或查询词库。

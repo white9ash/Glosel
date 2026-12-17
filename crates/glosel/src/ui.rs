@@ -3,6 +3,7 @@ pub(crate) mod icons;
 mod logo;
 mod scrollbar;
 pub(crate) mod search;
+pub(crate) mod titlebar;
 pub(crate) use scrollbar::Scrollbar;
 
 use crate::theme::Palette;
@@ -34,21 +35,6 @@ pub(crate) fn brand(title: Div, p: Palette, label: Option<String>) -> Div {
                     .child(label),
             )
         })
-}
-
-pub(crate) fn window_header(p: Palette, label: &'static str) -> Div {
-    let title = div()
-        .flex()
-        .flex_none()
-        .items_center()
-        .gap_2()
-        .min_h(px(30.))
-        .text_sm()
-        .line_height(rems(1.25))
-        .text_color(p.muted);
-    header(p)
-        .justify_between()
-        .child(brand(title, p, Some(label.into())))
 }
 
 pub(crate) fn footer(p: Palette) -> Div {

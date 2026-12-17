@@ -1,4 +1,4 @@
-//! 生词本标题栏。Windows 由 GPUI 标记非客户区，其他平台保留系统标题栏。
+//! 共享标题栏。Windows 由 GPUI 标记非客户区，其他平台保留系统标题栏。
 use crate::{theme::Palette, ui};
 use gpui::{prelude::*, *};
 
@@ -36,7 +36,13 @@ fn caption_button(p: Palette, area: WindowControlArea, maximized: bool) -> State
         .tooltip(move |_, cx| cx.new(|_| ui::ActionHint(p, label.into())).into())
 }
 
-pub(super) fn bar(window: &Window, p: Palette, count: Option<String>, actions: Div) -> Div {
+pub(crate) fn bar(
+    window: &Window,
+    p: Palette,
+    label: &'static str,
+    count: Option<String>,
+    actions: Div,
+) -> Div {
     // 窄窗先让出字标位置，保留标题、匹配数和完整的窗口按钮。
     let title = div()
         .flex()
@@ -56,7 +62,7 @@ pub(super) fn bar(window: &Window, p: Palette, count: Option<String>, actions: D
                 .flex_none()
                 .text_base()
                 .font_weight(FontWeight::SEMIBOLD)
-                .child("生词本"),
+                .child(label),
         )
         .when_some(count, |title, count| {
             title.child(

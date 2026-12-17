@@ -1,5 +1,5 @@
 //! 按键录制只监听设置窗口内专门取得焦点的控件，不监听其他程序的输入。
-use super::{Preferences, button, row, section, setting, subtitle, title};
+use super::{Preferences, button, row, section, setting, title};
 use glosel_core::config::{Hotkeys, Shortcut};
 use gpui::{prelude::*, *};
 
@@ -103,7 +103,7 @@ impl Preferences {
                 self.draft.hotkeys.vocabulary,
             ),
         ];
-        let panel = section(p)
+        section(p)
             .child(title(p, "全局快捷键"))
             .child("使用 Ctrl 或 Alt，可加 Shift，再按字母或数字。Esc 取消录制。若组合已被其他程序占用，请换一组。")
             .children(bindings.into_iter().map(|(id, name, binding, key)| {
@@ -149,8 +149,11 @@ impl Preferences {
                     }
                 }
                 setting(p, name, "", controls)
-            }));
-        let panel = panel.child(subtitle(p, "登录时启动 Glosel"));
+            }))
+    }
+
+    pub(super) fn general(&self, p: crate::theme::Palette, cx: &mut Context<Self>) -> Div {
+        let panel = section(p).child(title(p, "登录时启动 Glosel"));
         if self.settings.portable() {
             return panel
                 .child("便携版不管理登录启动项。移动时请同时保留 glosel.portable 和 GloselData。");

@@ -591,7 +591,7 @@ impl Notebook {
                     .toolbar(p, "refresh", "刷新")
                     .on_click(cx.listener(|this, _, _, cx| this.load(this.results.page.index, cx))),
             );
-        titlebar::bar(window, p, count, actions)
+        ui::titlebar::bar(window, p, "生词本", count, actions)
     }
 
     fn footer(&self, width: Pixels, p: Palette, cx: &mut Context<Self>) -> Div {

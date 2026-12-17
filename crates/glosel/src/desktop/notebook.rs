@@ -1,6 +1,5 @@
 //! 可独立打开的生词本。检索和删除都经同一个 SQLite 工作线程执行。
 mod split;
-mod titlebar;
 mod view;
 use super::field::{Field, Submitted};
 use crate::{popup::Popup, ui};

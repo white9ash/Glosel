@@ -1,6 +1,9 @@
 //! 设置草稿与正在运行的服务隔离。预览后冻结表单，保存和连接测试使用同一配置快照。
 mod form;
+mod selection;
 mod shortcuts;
+mod translation;
+mod view;
 use super::{
     dictionary_update::{self, Format},
     field::Field,
@@ -51,6 +54,9 @@ pub(super) fn run() -> Result<()> {
 
 #[derive(Copy, Clone, PartialEq, Eq)]
 enum Tab {
+    General,
+    Speech,
+    About,
     Selection,
     Translation,
     Dictionary,
@@ -66,10 +72,15 @@ fn open_window(
     notify: Option<async_channel::Sender<glosel_platform::Command>>,
     cx: &mut App,
 ) -> Task<Result<WindowHandle<Preferences>>> {
-    let bounds = Bounds::centered(None, size(px(810.), px(640.)), cx);
+    let bounds = Bounds::centered(None, size(px(900.), px(690.)), cx);
     cx.open_window(
         WindowOptions {
             focus: false,
+            titlebar: Some(TitlebarOptions {
+                title: Some("设置 · Glosel".into()),
+                appears_transparent: cfg!(windows),
+                ..Default::default()
+            }),
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             window_min_size: Some(size(px(630.), px(410.))),
             ..Default::default()
@@ -79,38 +90,60 @@ fn open_window(
             crate::theme::preview(cx, id, config.appearance());
             window.set_window_title("设置 · Glosel");
             window.activate_window();
-            window.on_window_should_close(cx, |window, cx| {
-                !window
-                    .root::<Preferences>()
-                    .flatten()
-                    .is_some_and(|entity| entity.read(cx).busy)
+            let entity = cx.new(|cx| {
+                let saved = config.draft();
+                let font = Preferences::font_input(&saved, cx);
+                let builtin =
+                    ["google-web", "google-cloud"].map(|id| Field::new(id.into(), "", cx));
+                Preferences {
+                    font,
+                    closing: false,
+                    exclusions: false,
+                    reveal: None,
+                    anchor: None,
+                    confirm_copy: false,
+                    expanded: HashSet::new(),
+                    draft: Preferences::fields(&saved, &builtin, cx),
+                    saved,
+                    window: id,
+                    notify,
+                    settings: Arc::new(settings),
+                    baseline,
+
+                    advanced: HashSet::new(),
+                    builtin,
+                    statuses: Default::default(),
+                    sliding: None,
+                    scrolls: Default::default(),
+                    scrollbar: ui::Scrollbar::default(),
+                    autostart,
+                    recorder: cx.focus_handle(),
+                    recording: None,
+                    tab: Tab::Selection,
+                    preview: None,
+                    busy: false,
+                    message: None,
+                }
             });
-            cx.new(|cx| Preferences {
-                window: id,
-                notify,
-                settings: Arc::new(settings),
-                baseline,
-                saved: config.draft(),
-                advanced: HashSet::new(),
-                sliding: None,
-                scrolls: Default::default(),
-                scrollbar: ui::Scrollbar::default(),
-                draft: config
-                    .draft()
-                    .map(|s| Preferences::input(s.clone(), "请输入", cx)),
-                font: Preferences::input(
-                    config.appearance().font_family.clone(),
-                    "留空使用系统字体",
-                    cx,
-                ),
-                autostart,
-                recorder: cx.focus_handle(),
-                recording: None,
-                tab: Tab::Selection,
-                preview: None,
-                busy: false,
-                message: None,
-            })
+            let focus = entity.read(cx).recorder.clone();
+            window.focus(&focus, cx);
+            window.on_window_should_close(cx, |window, cx| {
+                window.root::<Preferences>().flatten().is_none_or(|entity| {
+                    entity.update(cx, |this, cx| {
+                        if this.busy {
+                            return false;
+                        }
+                        if this.dirty(cx) {
+                            this.closing = true;
+                            this.recording = None;
+                            cx.notify();
+                            return false;
+                        }
+                        true
+                    })
+                })
+            });
+            entity
         },
     )
 }
@@ -122,7 +155,7 @@ pub(super) async fn show(
     cx: &mut AsyncApp,
 ) -> Result<()> {
     let activate = |view: &mut Preferences, window: &mut Window, cx: &mut Context<Preferences>| {
-        if dictionary && !view.busy {
+        if dictionary && !view.busy && !view.closing {
             // 返回编辑态仍保留未保存的草稿。
             view.preview = None;
             view.recording = None;
@@ -184,11 +217,19 @@ pub(super) async fn toggle(
 
 pub(super) struct Preferences {
     window: WindowId,
+    closing: bool,
+    exclusions: bool,
+    reveal: Option<EntityId>,
+    anchor: Option<(EntityId, ScrollAnchor)>,
+    confirm_copy: bool,
+    expanded: HashSet<EntityId>,
     notify: Option<async_channel::Sender<glosel_platform::Command>>,
     settings: Arc<Settings>,
     baseline: Option<String>,
     saved: Draft<String>,
     advanced: HashSet<EntityId>,
+    builtin: [Entity<Field>; 2],
+    statuses: std::collections::HashMap<String, translation::Status>,
     sliding: Option<Bounds<Pixels>>,
     scrolls: std::collections::HashMap<&'static str, ScrollHandle>,
     scrollbar: ui::Scrollbar,
@@ -204,9 +245,54 @@ pub(super) struct Preferences {
 }
 
 impl Preferences {
+    fn anchor_for(&self, key: EntityId) -> Option<ScrollAnchor> {
+        self.anchor
+            .as_ref()
+            .filter(|(id, _)| *id == key)
+            .map(|(_, anchor)| anchor.clone())
+    }
+
+    fn font_input(saved: &Draft<String>, cx: &mut Context<Self>) -> Entity<Field> {
+        let font = Preferences::input(saved.appearance.font_family.clone(), "留空使用系统字体", cx);
+        cx.observe(&font, |this: &mut Preferences, field, cx| {
+            if let Some(value) = field.read(cx).value()
+                && value != this.draft.appearance.font_family
+                && !this.busy
+                && this.preview.is_none()
+            {
+                this.draft.appearance.font_family = value.to_owned();
+                crate::theme::preview(cx, this.window, &this.draft.appearance);
+                cx.notify();
+            }
+        })
+        .detach();
+        font
+    }
+    fn fields(
+        saved: &Draft<String>,
+        builtin: &[Entity<Field>; 2],
+        cx: &mut Context<Self>,
+    ) -> Draft<Entity<Field>> {
+        let mut draft = saved.map(|v| Self::input(v.clone(), "请输入", cx));
+        // 共用同一个 ID 输入框，重命名服务时同步更新调用顺序。
+        for (id, field) in saved.order.iter().zip(&mut draft.order) {
+            if let Some(i) = saved.engines.iter().position(|e| e.id == *id) {
+                *field = draft.engines[i].id.clone();
+            } else if let Some(built) = builtin.iter().find(|b| b.read(cx).value() == Some(id)) {
+                *field = built.clone();
+            }
+        }
+        draft
+    }
+
     fn input(value: String, placeholder: &'static str, cx: &mut Context<Self>) -> Entity<Field> {
         let field = Field::new(value, placeholder, cx);
-        cx.observe(&field, |this, _, cx| {
+        cx.observe(&field, |this, field, cx| {
+            if this.draft.engines.iter().any(|e| {
+                e.id == field || e.model == field || e.base_url == field || e.prompt == field
+            }) {
+                this.statuses.clear();
+            }
             if !this.busy && this.preview.is_none() {
                 this.message = None;
                 cx.notify();
@@ -256,18 +342,35 @@ impl Preferences {
         Ok(draft)
     }
 
-    fn review(&mut self, cx: &mut Context<Self>) {
+    fn review(&mut self, explicit: bool, cx: &mut Context<Self>) {
         if self.busy {
             return;
         }
         self.recording = None;
-        match self.read_draft(cx).and_then(|d| Ok(d.validate()?)) {
+        let Ok(draft) = self.read_draft(cx) else {
+            self.message = Some(Warning("请先完成输入法选字".into()));
+            cx.notify();
+            return;
+        };
+        let changes = view::changes(&self.saved, &draft);
+        if changes.count == 0 && !explicit {
+            return;
+        }
+        match draft.validate() {
             Ok(config) => {
                 self.message = None;
                 crate::theme::preview(cx, self.window, config.appearance());
                 self.preview = Some(Arc::new(config));
+                self.scrolls.remove("review-body");
+                // 手写 TOML 的注释可能在编码时丢失，沿用原先的保存前提示。
+                let comments = self.baseline.as_deref().is_some_and(|s| s.contains('#'));
+                if !changes.review && !explicit && !comments {
+                    self.save(cx);
+                }
             }
-            Err(error) => self.message = Some(Error(error.to_string())),
+            Err(error) => {
+                self.locate(&error);
+            }
         }
         cx.notify();
     }
@@ -310,7 +413,14 @@ impl Preferences {
                             this.saved = saved;
                         }
                         this.preview = None;
-                        Success("已保存。请退出并重新启动 Glosel，使配置生效。".to_owned())
+                        Success(
+                            if this.notify.is_some() {
+                                "已保存。划词图标开关已同步，其他配置重启后生效。"
+                            } else {
+                                "已保存。请重启常驻进程使配置生效。"
+                            }
+                            .to_owned(),
+                        )
                     }
                     Err(error) => Error(error.to_string()),
                 });
@@ -327,6 +437,7 @@ impl Preferences {
         };
         self.busy = true;
         self.message = Some(Info(format!("正在测试 {id}…")));
+        let tested = id.clone();
         cx.spawn(async move |this, cx| {
             let msg = cx
                 .background_spawn(async move {
@@ -351,6 +462,14 @@ impl Preferences {
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.busy = false;
+                this.statuses.insert(
+                    tested,
+                    if matches!(msg, Success(_)) {
+                        translation::Status::Passed
+                    } else {
+                        translation::Status::Failed
+                    },
+                );
                 this.message = Some(msg);
                 cx.notify();
             });
@@ -421,51 +540,73 @@ impl Preferences {
         let ipa = button(p, "ipa", "选择音标文件目录", false)
             .on_click(cx.listener(|this, _, _, cx| this.install(Format::Ipa, cx)));
         section(p)
-            .child(title(p, "首次安装 ECDICT"))
-            .child(dictionary_update::CSV_HELP)
-            .child(row().child(upstream).child(csv))
-            .child(subtitle(p, "安装或更新词库包"))
-            .child("选择含 manifest.json 和 ecdict-p03.sqlite 的可信目录。已有托管词库时，请用更高版本的词库包更新。")
-            .child(row().child(package))
-            .child("安装不会改写收藏。安装后请重新选词查询。")
-            .child(subtitle(p, "离线英美音标（可选）"))
-            .child("下载 en_UK.txt 和 en_US.txt 原文件，放在同一目录。安装后重启生效，仅补充 ECDICT 的单词音标。")
-            .child(row().child(ipa_source).child(ipa))
+            .child(inset(p).p_4().child(title(p,"首次安装 ECDICT"))
+                .child(dictionary_update::CSV_HELP)
+                .child(row().child(upstream).child(csv)))
+            .child(inset(p).p_4().child(title(p,"安装或更新词库包"))
+                .child("选择含 manifest.json 和 ecdict-p03.sqlite 的可信目录。已有托管词库时，请用更高版本的词库包更新。")
+                .child(row().child(package))
+                .child("安装不会改写收藏。安装后请重新选词查询。"))
+            .child(inset(p).p_4().child(title(p,"离线英美音标（可选）"))
+                .child("下载 en_UK.txt 和 en_US.txt 原文件，放在同一目录。安装后重启生效，仅补充 ECDICT 的单词音标。")
+                .child(row().child(ipa_source).child(ipa)))
     }
 
     fn summary(&self, p: crate::theme::Palette, config: &Config, cx: &mut Context<Self>) -> Div {
         let (route, probe) = service_notice(config);
         let draft = config.draft();
-        section(p)
-            .child(title(p, "核对设置"))
-            .child(shortcuts::describe(config.hotkeys()))
+        let permissions = inset(p)
+            .child(title(p, "取词与权限"))
             .child(format!(
-                "外观　{}　{}　{} px",
-                theme_name(draft.appearance.theme),
-                if draft.appearance.font_family.is_empty() {
-                    "系统字体"
-                } else {
-                    &draft.appearance.font_family
-                },
-                draft.appearance.font_size
-            ))
-            .child(format!(
-                "自动图标{}　排除 {} 个程序　应用规则 {} 条　模拟复制{}　允许复制外发 {} 条",
+                "划词图标{}　模拟复制{}　允许复制外发 {} 条",
                 yes(draft.icon),
-                draft.excluded.len(),
-                draft.apps.len(),
                 yes(draft.copy),
                 config.upload_rule_count()
             ))
+            .when(!draft.excluded.is_empty(), |panel| {
+                panel.child(format!("隐藏图标　{}", draft.excluded.join("、")))
+            })
             .children(draft.apps.iter().map(|app| {
-                div().text_xs().child(format!(
-                    "{}　{}　复制 {:?}　外发{}",
+                let adapter = match app.copy {
+                    glosel_core::config::Adapter::Off => "",
+                    glosel_core::config::Adapter::Vscode => " · VS Code",
+                    glosel_core::config::Adapter::EdgePdf => " · Edge PDF",
+                    glosel_core::config::Adapter::Edit => " · 原生 Edit",
+                };
+                div().text_color(p.muted).child(format!(
+                    "{}　{}{adapter}",
                     app.path,
-                    if app.deny { "禁止取词" } else { "UIA" },
-                    app.copy,
-                    yes(app.upload)
+                    selection::summary(app)
                 ))
             }))
+            .children(
+                self.saved
+                    .apps
+                    .iter()
+                    .filter(|app| {
+                        !draft
+                            .apps
+                            .iter()
+                            .any(|new| new.path.eq_ignore_ascii_case(&app.path))
+                    })
+                    .map(|app| {
+                        div()
+                            .text_color(p.warn)
+                            .child(format!("移除规则并恢复默认取词　{}", app.path))
+                    }),
+            );
+        section(p)
+            .when(
+                self.baseline.as_deref().is_some_and(|s| s.contains('#')),
+                |b| {
+                    b.child(
+                        div()
+                            .text_color(p.warn)
+                            .child("配置将按统一格式保存，原文件注释可能丢失。"),
+                    )
+                },
+            )
+            .child(title(p, "翻译服务与外发范围"))
             .child(div().text_color(p.warn).child(route))
             .when_some(probe, |summary, note| summary.child(note))
             .children(config.services().enumerate().map(|(index, service)| {
@@ -502,7 +643,28 @@ impl Preferences {
                         )
                     })
             }))
-            .child("保存仅写配置，不写入凭据。配置将按统一格式保存，原文件注释可能丢失。")
+            .child(permissions)
+            .child(
+                inset(p)
+                    .child(title(p, "其他设置"))
+                    .child(shortcuts::describe(config.hotkeys()))
+                    .child(format!(
+                        "外观　{}　{}　{} px",
+                        theme_name(draft.appearance.theme),
+                        if draft.appearance.font_family.is_empty() {
+                            "系统字体"
+                        } else {
+                            &draft.appearance.font_family
+                        },
+                        draft.appearance.font_size
+                    ))
+                    .child(if draft.speech.free_dictionary {
+                        "已开启联网词典录音，点击发音时可能请求在线服务。"
+                    } else {
+                        "词典录音已关闭。"
+                    }),
+            )
+            .child("保存仅写配置，不写入凭据。")
     }
 }
 
@@ -541,7 +703,7 @@ fn row() -> Div {
     div().flex().items_center().gap_2().flex_wrap()
 }
 fn section(p: crate::theme::Palette) -> Div {
-    div().flex().flex_col().gap_3().p_4().text_color(p.muted)
+    div().flex().flex_col().gap_3().text_color(p.muted)
 }
 
 fn title(p: crate::theme::Palette, label: &'static str) -> Div {
@@ -560,8 +722,49 @@ fn subtitle(p: crate::theme::Palette, label: &'static str) -> Div {
         .border_color(p.divider)
 }
 
+fn chevron(expanded: bool) -> Div {
+    ui::symbol(if expanded { "\u{e70d}" } else { "\u{e76c}" }).text_size(px(12.))
+}
 fn inset(p: crate::theme::Palette) -> Div {
-    section(p).p_3().gap_2().bg(p.toolbar).rounded(px(4.))
+    card(p).p_3().gap_2()
+}
+
+fn card(p: crate::theme::Palette) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .flex_none()
+        .rounded(px(8.))
+        .bg(p.surface)
+        .border_1()
+        .border_color(p.divider)
+        .text_color(p.text)
+}
+
+fn item(p: crate::theme::Palette) -> Div {
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap_3()
+        .px_4()
+        .py_3()
+        .border_t_1()
+        .border_color(p.divider)
+}
+
+fn add_button(p: crate::theme::Palette, id: &'static str, label: &'static str) -> Stateful<Div> {
+    ui::action(p, id, label)
+        .focusable()
+        .tab_stop(true)
+        .border_1()
+        .border_color(p.border)
+        .bg(p.surface)
+        .hover(move |s| s.bg(p.hover))
+        .focus_visible(move |s| s.bg(p.highlight))
+        .min_h(px(30.))
+        .child(ui::symbol("\u{e710}").text_size(px(13.)))
+        .child(label)
 }
 
 fn setting(
@@ -570,8 +773,24 @@ fn setting(
     help: &'static str,
     control: impl IntoElement,
 ) -> Div {
+    setting_row(p, name, help, control)
+        .bg(p.surface)
+        .border_1()
+        .border_color(p.divider)
+        .rounded(px(8.))
+}
+fn setting_row(
+    p: crate::theme::Palette,
+    name: &'static str,
+    help: &'static str,
+    control: impl IntoElement,
+) -> Div {
     div()
         .flex()
+        .flex_none()
+        .text_color(p.text)
+        .px_4()
+        .py_3()
         .items_center()
         .gap_4()
         .child(
@@ -590,189 +809,12 @@ fn setting(
                             .mt_1()
                             .text_size(rems(0.8125))
                             .line_height(rems(1.25))
+                            .text_color(p.muted)
                             .child(help),
                     )
                 }),
         )
         .child(control)
-}
-
-impl Render for Preferences {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let (p, font) = crate::theme::resolve(window, cx);
-        let editing = self.preview.is_none();
-        let content = match &self.preview {
-            Some(config) => self.summary(p, config, cx),
-            None => match self.tab {
-                Tab::Shortcuts => self.shortcuts(p, cx),
-                Tab::Appearance => self.appearance(p, window.appearance(), cx),
-                Tab::Selection => self.selection(p, cx),
-                Tab::Translation => self.translation(p, cx),
-                Tab::Dictionary => self.dictionary(p, cx),
-            },
-        };
-        let tabs = row()
-            .gap_1()
-            .id("settings-tabs")
-            .role(Role::TabList)
-            .aria_label("设置分类")
-            .children(
-                [
-                    (Tab::Selection, "selection", "取词与权限"),
-                    (Tab::Translation, "translation", "翻译服务"),
-                    (Tab::Dictionary, "dictionary", "词库"),
-                    (Tab::Appearance, "appearance", "外观"),
-                    (Tab::Shortcuts, "shortcuts", "快捷键与启动"),
-                ]
-                .into_iter()
-                .map(|(tab, id, label)| {
-                    let selected = self.tab == tab;
-                    ui::action(p, id, label)
-                        .role(Role::Tab)
-                        .focusable()
-                        .tab_stop(true)
-                        .focus_visible(move |s| s.bg(p.highlight))
-                        .aria_selected(selected)
-                        .border_b_2()
-                        .border_color(if selected { p.accent } else { p.surface })
-                        .text_color(if selected { p.accent } else { p.muted })
-                        .hover(move |s| s.bg(p.hover))
-                        .child(label)
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            if !this.busy {
-                                this.recording = None;
-                                this.tab = tab;
-                                this.message = None;
-                                cx.notify();
-                            }
-                        }))
-                }),
-            );
-        let body_id = if editing {
-            match self.tab {
-                Tab::Selection => "selection-body",
-                Tab::Translation => "translation-body",
-                Tab::Dictionary => "package-body",
-                Tab::Appearance => "appearance-body",
-                Tab::Shortcuts => "shortcuts-body",
-            }
-        } else {
-            "review-body"
-        };
-        let scroll = self.scrolls.entry(body_id).or_default();
-        div()
-            .id("settings")
-            .role(Role::Group)
-            .aria_label(match self.recording {
-                Some(shortcuts::Binding::Book) => "正在录制生词本快捷键",
-                Some(shortcuts::Binding::Translate) => "正在录制翻译快捷键",
-                None => "Glosel 设置",
-            })
-            .track_focus(&self.recorder)
-            .on_key_down(cx.listener(Self::record))
-            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
-                if event.pressed_button != Some(MouseButton::Left) {
-                    this.sliding = None;
-                } else if let Some(track) = this.sliding {
-                    this.slide(track, event.position.x, cx);
-                }
-            }))
-            .on_mouse_up(
-                MouseButton::Left,
-                cx.listener(|this, _, _, _| this.sliding = None),
-            )
-            .on_mouse_up_out(
-                MouseButton::Left,
-                cx.listener(|this, _, _, _| this.sliding = None),
-            )
-            .size_full()
-            .flex()
-            .flex_col()
-            .font_family(font)
-            .bg(p.surface)
-            .text_color(p.text)
-            .text_sm()
-            .line_height(rems(1.375))
-            .child(ui::window_header(p, "设置").when(editing, |bar| bar.child(tabs)))
-            .child(
-                self.scrollbar.attach(
-                    div().relative().flex_1().min_h_0().child(
-                        div()
-                            .id(body_id)
-                            .h_full()
-                            .mr(px(12.))
-                            .overflow_y_scroll()
-                            .track_scroll(scroll)
-                            .child(content.pr_1()),
-                    ),
-                    p,
-                    scroll,
-                    cx,
-                ),
-            )
-            .when_some(self.message.clone(), |body, msg| {
-                let (ink, background, msg) = match msg {
-                    Success(msg) => (p.success, p.tint, msg),
-                    Error(msg) => (p.danger, p.danger_bg, msg),
-                    Info(msg) => (p.accent, p.tint, msg),
-                    Warning(msg) => (p.warn, p.toolbar, msg),
-                };
-                body.child(
-                    div()
-                        .id("settings-message")
-                        .max_h(rems(4.5))
-                        .overflow_y_scroll()
-                        .bg(background)
-                        .text_color(ink)
-                        .px_4()
-                        .py_1()
-                        .child(msg),
-                )
-            })
-            .child(
-                ui::window_footer(p)
-                    .child(
-                        row()
-                            .when(!self.read_draft(cx).is_ok_and(|d| d == self.saved), |r| {
-                                r.child(
-                                    div()
-                                        .text_color(p.warn)
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .child("未保存"),
-                                )
-                            })
-                            .child(if editing && self.tab == Tab::Dictionary {
-                                "词库安装后立即生效，音标库需重启"
-                            } else {
-                                "配置保存后重启生效"
-                            }),
-                    )
-                    .child(
-                        row()
-                            .when(editing, |bar| {
-                                bar.child(
-                                    primary(p, "review", "校验并预览")
-                                        .on_click(cx.listener(|this, _, _, cx| this.review(cx))),
-                                )
-                            })
-                            .when(!editing, |bar| {
-                                bar.child(button(p, "return", "返回编辑", false).on_click(
-                                    cx.listener(|this, _, _, cx| {
-                                        if !this.busy {
-                                            this.preview = None;
-                                            this.message = None;
-                                            cx.notify();
-                                        }
-                                    }),
-                                ))
-                                .child(
-                                    primary(p, "save", "确认保存")
-                                        .on_click(cx.listener(|this, _, _, cx| this.save(cx))),
-                                )
-                            }),
-                    ),
-            )
-    }
 }
 
 #[cfg(test)]

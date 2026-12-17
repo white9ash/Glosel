@@ -93,7 +93,7 @@ impl Availability {
             Self::Ready => "已检测到可用词库。跳过安装即可使用现有词库。",
             Self::Broken => "现有词库未通过检查。请修复或更新词库，避免查询失败。",
             Self::Missing if provider == Provider::Offline => {
-                "跳过后暂时无法查词。可右击托盘图标，在「设置 → 词库」补装。"
+                "跳过后暂时无法查词。可右击托盘图标，在「设置 → 离线词库」补装。"
             }
             Self::Missing => "跳过后无法离线查词，查询时可能向所选服务发送原文。",
         }
