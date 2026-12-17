@@ -9,7 +9,8 @@ section { display: flex; flex-wrap: wrap; gap: 32px; }
 table { border-collapse: collapse; font: 24px/1.5 Consolas, monospace; }
 caption { color: #106c60; text-align: left; font: 16px/2 system-ui; }
 td { padding: 4px 16px; border: 1px solid #759790; }
-tr:focus { outline: 3px solid #148975; }
+tr:focus, li:focus { outline: 3px solid #148975; }
+ul { margin: 32px 0 0; font: 24px/1.9 Consolas, monospace; }
 label { display: block; margin: 18px 0; font: 16px/1.6 system-ui; }
 input, textarea { display: block; width: min(90%, 480px); padding: 6px 12px; font: 24px/1.4 Consolas, monospace; }
 </style>
@@ -27,6 +28,10 @@ GloselBravo</pre>
     <tr tabindex="-1"><td>GloselAlpha</td></tr>
     <tr tabindex="-1"><td>GloselBravo</td></tr>
   </table>
+  <ul>
+    <li tabindex="-1">GloselAlpha</li>
+    <li tabindex="-1">GloselBravo</li>
+  </ul>
 </section>
 <label>Text
   <input type="text" value="GloselAlpha" autocomplete="off" spellcheck="false">

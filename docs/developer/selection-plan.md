@@ -20,7 +20,7 @@
 
 ### 最值得复现的两个案例
 
-- **网页焦点落在容器。** [selection-hook #18](https://github.com/0xfullex/selection-hook/issues/18)报告给表格行添加 `tabindex="-1"` 后偶发取词失败。Glosel 原先只对 Group 尝试直接父级 Document。本机已复现并增加[网页焦点行适配](../../crates/glosel-platform/src/selection/web_row.rs)，仅沿实测的两级结构查找。
+- **网页焦点落在容器。** [selection-hook #18](https://github.com/0xfullex/selection-hook/issues/18)报告给表格行添加 `tabindex="-1"` 后偶发取词失败。Glosel 原先只对 Group 尝试直接父级 Document。本机已复现并增加[网页焦点项适配](../../crates/glosel-platform/src/selection/web_item.rs)，仅沿实测的两级结构查找。
 - **没有选区时扩大读取范围。** [selection-hook 2.1.2 发布说明](https://github.com/0xfullex/selection-hook/releases/tag/v2.1.2)记录了探测整个文档导致 Chrome 和 Edge 卡顿，随后删除该路径。微软也明确[插入点可以返回空范围](https://learn.microsoft.com/windows/win32/api/uiautomationcore/nf-uiautomationcore-itextprovider-getselection)。只查选区，不用整篇正文、控件值或窗口标题猜词。
 
 ## 第一轮实验

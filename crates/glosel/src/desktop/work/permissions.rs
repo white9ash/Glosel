@@ -277,10 +277,13 @@ fn c02_web_row_must_match_before_a_single_lookup() {
     let plan = plan();
     let path = Some("C:/msedge.exe");
     let point = Anchor { x: 12, y: 20 };
-    for (source, top, accept) in [
-        (Focused, 1., false),
-        (WebTableRow, 2., false),
-        (WebTableRow, 1., true),
+    for (preview, source, top, accept) in [
+        (WebTableRow, Focused, 1., false),
+        (WebTableRow, WebTableRow, 2., false),
+        (WebTableRow, WebTableRow, 1., true),
+        (WebListItem, WebTableRow, 1., false),
+        (WebListItem, WebListItem, 2., false),
+        (WebListItem, WebListItem, 1., true),
     ] {
         let (tx, rx) = async_channel::bounded(1);
         let mut flow = Coordinator::new(tx);
@@ -304,7 +307,7 @@ fn c02_web_row_must_match_before_a_single_lookup() {
             );
             (job, result)
         };
-        assert!(flow.deliver(read(WebTableRow, 1.), |_| true).is_none());
+        assert!(flow.deliver(read(preview, 1.), |_| true).is_none());
         let when = flow.icon_deadline().unwrap().1;
         assert_eq!(flow.icon_target(id, when), Some((1, point)));
         flow.apply(Input::Click(id, Instant::now()));

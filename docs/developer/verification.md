@@ -87,6 +87,14 @@ cargo test --locked --offline -p glosel --bin glosel c07_local_csv_first_word_an
 
 无参模式的图标可见，Computer Use 两次拒绝跨窗口点击，且没有可定位的托盘入口。收起浮窗后按进程号与绝对路径核对并结束两份测试进程。点击验证沿用[基线的交互验收模式](../archive/phase-3/phase-3-baseline.md#构建和隔离)，只在测试配置中另启用生词本快捷键。无参物理点击、托盘退出和用户手测均未计入通过范围。
 
+## 网页列表取词
+
+2026-12-17，Computer Use 与只读探针，沿用下方的[本地网页](../../fixtures/Glosel-P02.html)。在表格右侧增加两个带 `tabindex="-1"` 的列表项。修复前 Chrome 双击第一项有高亮，探针返回 unsupported。结构检查确认焦点是 listitem，直接上级是 list，根文档提供选区，选区文本节点直接属于该焦点项。
+
+修复后，Chrome 双击首项、反向拖选次项，Edge 双击首项，均逐字匹配并通过两次预览复核，来源 WebListItem。Edge 正向拖选次项也匹配，来源 Focused。Chrome 跨项拖选返回 changed，单击列表返回 empty，模拟密码框返回 protected，表格焦点行仍为 WebTableRow。上述探针调用均未改变焦点和剪贴板序号。
+
+Edge 常驻版双击次项出现图标，Alt + Q 成功从 WebListItem 取词，离线测试词未收录，只查一次，Esc 后仍高亮。此结果不覆盖跨项、嵌套列表或 PDF。
+
 ## 网页表格取词
 
 2026-12-17，Windows 11 x64（26300），Chrome 158.0.8127.108 和 Edge 159.0.4402.55。获授权用 Computer Use 操作[本地网页](../../fixtures/Glosel-P02.html)。只读探针关闭复制和联网，仅比对公开样例，核对焦点和剪贴板序号。桌面探针在交互用户环境运行。沙箱内普通行首次也返回不支持，换到交互用户环境对同一高亮重新核对才成功，分开记录。

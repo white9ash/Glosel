@@ -276,7 +276,8 @@ impl LaunchPlan {
         let adapter = match source {
             SelectionSource::Focused
             | SelectionSource::ParentDocument
-            | SelectionSource::WebTableRow => return false,
+            | SelectionSource::WebTableRow
+            | SelectionSource::WebListItem => return false,
             SelectionSource::VsCodeCopy => Adapter::Vscode,
             SelectionSource::EditCopy => Adapter::Edit,
             SelectionSource::EdgePdfCopy => Adapter::EdgePdf,

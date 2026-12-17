@@ -19,6 +19,7 @@
 | --- | --- |
 | Windows 11 记事本、Chrome 网页 | [普通文本样例](../archive/phase-3/phase-3-baseline.md)可取词。网页正文可用不代表所有自绘控件都能读到选区 |
 | Chrome、Edge 网页表格 | [可聚焦表格行样例](../developer/verification.md#网页表格取词)已验证单元格内双击和拖选。若跨行选择后没有结果，请仅选一个单元格内的文字。此项不涉及内置 PDF 阅读器 |
+| Chrome、Edge 网页列表 | [可聚焦列表项](../developer/verification.md#网页列表取词)支持选择单项内的直接文本。跨项或嵌套内容无法确认归属时，请缩小选区重试 |
 | Windows 10 记事本 | 若按 Alt + Q 提示「该控件不支持 UIA 取词」，请按下方步骤做[同词对照](#windows-10-记事本取词)。此时尚未查词 |
 | Word | [双击复测](../archive/phase-3/phase-3-word.md)可查词，预览有时较慢。等待图标出现，或试翻译快捷键。连续改选会取消旧查询 |
 | VS Code | 有高亮却读不到时，保存文件并完全退出编辑器，从 Glosel 托盘选「启动 VS Code（读屏优化）」。默认位置以外的安装可试 `editor.accessibilitySupport = on`。[使用说明](usage.md#vs-code-与-edge-pdf)列出了影响和恢复方法，无需更改工作区信任 |

@@ -9,15 +9,14 @@ use windows::Win32::{
     UI::{
         Accessibility::{
             CUIAutomation, IUIAutomation, IUIAutomationElement, IUIAutomationTextPattern,
-            IUIAutomationTextRange, IUIAutomationTextRangeArray, UIA_DataItemControlTypeId,
-            UIA_DocumentControlTypeId, UIA_GroupControlTypeId, UIA_PaneControlTypeId,
-            UIA_TextPatternId,
+            IUIAutomationTextRange, IUIAutomationTextRangeArray, UIA_DocumentControlTypeId,
+            UIA_GroupControlTypeId, UIA_PaneControlTypeId, UIA_TextPatternId,
         },
         WindowsAndMessaging::{GUITHREADINFO, GetGUIThreadInfo},
     },
 };
 
-mod web_row;
+mod web_item;
 
 /// 不携带原文或系统控件信息的取词错误。
 #[derive(Debug, Error)]
@@ -62,6 +61,8 @@ pub enum SelectionSource {
     ParentDocument,
     /// Chromium 网页文档提供，已核实选区位于当前焦点表格行内。
     WebTableRow,
+    /// Chromium 网页文档提供，已核实文本直属当前焦点列表项。
+    WebListItem,
     /// VS Code 仅在有选区时生效的编辑器快捷键。
     VsCodeCopy,
     /// 经典 Edit 控件的 WM_COPY。
@@ -149,13 +150,9 @@ fn text_provider(
             return Err(SelectionError::Changed);
         }
         let kind = focused.CurrentControlType()?;
-        if kind == UIA_DataItemControlTypeId {
-            check()?;
-            let provider = web_row::provider(target, uia, focused, check)?;
-            return Ok((provider, SelectionSource::WebTableRow));
-        }
         if kind != UIA_GroupControlTypeId {
-            return Err(SelectionError::Unsupported);
+            check()?;
+            return web_item::provider(target, uia, focused, kind, check);
         }
         let parent = uia.ControlViewWalker()?.GetParentElement(focused)?;
         if parent.CurrentControlType()? != UIA_DocumentControlTypeId {
@@ -684,22 +681,26 @@ impl Foreground {
             check()?;
             let count = profile.time(Stage::Uia, || ranges.Length())?;
             profile.range_count(count);
-            if source == SelectionSource::WebTableRow {
-                web_row::check_count(count)?;
+            let web_item = matches!(
+                source,
+                SelectionSource::WebTableRow | SelectionSource::WebListItem
+            );
+            if web_item {
+                web_item::check_count(count)?;
             }
             let mut parts = vec![];
             for index in 0..count {
                 let range = profile.time(Stage::Uia, || ranges.GetElement(index))?;
-                if source == SelectionSource::WebTableRow {
+                if web_item {
                     check()?;
                     profile.time(Stage::Recheck, || {
-                        web_row::validate(self, uia, focused, &range, profile)
+                        web_item::validate(self, uia, focused, &range, profile, source)
                     })?;
                     check()?;
                 }
                 let part = profile.time(Stage::Uia, || range.GetText(-1))?;
                 check()?;
-                if part.is_empty() && source != SelectionSource::WebTableRow {
+                if part.is_empty() && !web_item {
                     // 仅在诊断空返回时额外查端点，正常取词不增加跨进程调用。
                     profile.check_caret(|| {
                         use windows::Win32::UI::Accessibility::{
@@ -834,7 +835,14 @@ mod tests {
         use SelectionSource::*;
         assert_eq!(EdgePdfCopy.with_pdf_range(false), EdgePdfNoRangeCopy);
         assert_eq!(EdgePdfCopy.with_pdf_range(true), EdgePdfCopy);
-        for source in [Focused, ParentDocument, WebTableRow, EditCopy, VsCodeCopy] {
+        for source in [
+            Focused,
+            ParentDocument,
+            WebTableRow,
+            WebListItem,
+            EditCopy,
+            VsCodeCopy,
+        ] {
             assert_eq!(source.with_pdf_range(false), source);
         }
     }
@@ -853,6 +861,7 @@ mod tests {
                 SelectionSource::Focused,
                 SelectionSource::ParentDocument,
                 SelectionSource::WebTableRow,
+                SelectionSource::WebListItem,
             ] {
                 assert!(mode.allows_source(source));
                 let text = "  甲\r\nβ🙂  ";

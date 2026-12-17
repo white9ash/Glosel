@@ -31,7 +31,8 @@ impl CopyMode {
         match source {
             SelectionSource::Focused
             | SelectionSource::ParentDocument
-            | SelectionSource::WebTableRow => true,
+            | SelectionSource::WebTableRow
+            | SelectionSource::WebListItem => true,
             SelectionSource::VsCodeCopy => matches!(self, Self::VsCode),
             SelectionSource::EditCopy => matches!(self, Self::Edit(_)),
             SelectionSource::EdgePdfCopy | SelectionSource::EdgePdfNoRangeCopy => {
