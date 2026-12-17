@@ -17,6 +17,7 @@ use windows::Win32::{
 };
 
 mod web_item;
+mod zotero;
 
 /// 不携带原文或系统控件信息的取词错误。
 #[derive(Debug, Error)]
@@ -63,6 +64,8 @@ pub enum SelectionSource {
     WebTableRow,
     /// Chromium 网页文档提供，已核实文本直属当前焦点列表项。
     WebListItem,
+    /// Zotero 内置 PDF 阅读器，已核对选区属于当前焦点所在的阅读区域。
+    ZoteroPdf,
     /// VS Code 仅在有选区时生效的编辑器快捷键。
     VsCodeCopy,
     /// 经典 Edit 控件的 WM_COPY。
@@ -132,6 +135,14 @@ fn pattern(element: &IUIAutomationElement) -> Result<IUIAutomationTextPattern, S
     })
 }
 
+fn check_count(count: i32) -> Result<(), SelectionError> {
+    match count {
+        0 => Err(SelectionError::Empty),
+        1 => Ok(()),
+        _ => Err(SelectionError::Changed),
+    }
+}
+
 fn text_provider(
     target: Foreground,
     uia: &IUIAutomation,
@@ -156,7 +167,9 @@ fn text_provider(
         }
         let parent = uia.ControlViewWalker()?.GetParentElement(focused)?;
         if parent.CurrentControlType()? != UIA_DocumentControlTypeId {
-            return Err(SelectionError::Unsupported);
+            check()?;
+            let provider = zotero::provider(target, uia, focused, &parent, check)?;
+            return Ok((provider, SelectionSource::ZoteroPdf));
         }
         Ok((pattern(&parent)?, SelectionSource::ParentDocument))
     }
@@ -681,26 +694,45 @@ impl Foreground {
             check()?;
             let count = profile.time(Stage::Uia, || ranges.Length())?;
             profile.range_count(count);
-            let web_item = matches!(
+            let needs_owner = matches!(
                 source,
-                SelectionSource::WebTableRow | SelectionSource::WebListItem
+                SelectionSource::WebTableRow
+                    | SelectionSource::WebListItem
+                    | SelectionSource::ZoteroPdf
             );
-            if web_item {
-                web_item::check_count(count)?;
+            if needs_owner {
+                check_count(count)?;
             }
             let mut parts = vec![];
             for index in 0..count {
                 let range = profile.time(Stage::Uia, || ranges.GetElement(index))?;
-                if web_item {
+                if needs_owner {
                     check()?;
                     profile.time(Stage::Recheck, || {
-                        web_item::validate(self, uia, focused, &range, profile, source)
+                        use windows::Win32::UI::Accessibility::{
+                            TextPatternRangeEndpoint_End as END,
+                            TextPatternRangeEndpoint_Start as START,
+                        };
+                        let span = range.CompareEndpoints(START, &range, END)?;
+                        if span == 0 {
+                            profile.check_caret(|| true);
+                            return Err(SelectionError::Empty);
+                        }
+                        if span > 0 {
+                            return Err(SelectionError::Changed);
+                        }
+                        let text = range.GetEnclosingElement()?;
+                        if source == SelectionSource::ZoteroPdf {
+                            zotero::validate(self, uia, focused, &text)
+                        } else {
+                            web_item::validate(self, uia, focused, &text, source)
+                        }
                     })?;
                     check()?;
                 }
                 let part = profile.time(Stage::Uia, || range.GetText(-1))?;
                 check()?;
-                if part.is_empty() && !web_item {
+                if part.is_empty() && !needs_owner {
                     // 仅在诊断空返回时额外查端点，正常取词不增加跨进程调用。
                     profile.check_caret(|| {
                         use windows::Win32::UI::Accessibility::{
@@ -717,9 +749,16 @@ impl Foreground {
                 if let Some(bounds) = &mut bounds {
                     bounds.push(profile.time(Stage::Bounds, || range_bounds(&range)));
                 }
-                let part = pdf_breaks(part.to_string(), || {
-                    source == SelectionSource::Focused && chrome_pdf(uia, focused).unwrap_or(false)
-                });
+                let part = if source == SelectionSource::ZoteroPdf {
+                    profile.time(Stage::Bounds, || {
+                        zotero::lines(&range, part.to_string(), &check)
+                    })?
+                } else {
+                    pdf_breaks(part.to_string(), || {
+                        source == SelectionSource::Focused
+                            && chrome_pdf(uia, focused).unwrap_or(false)
+                    })
+                };
                 if !part.is_empty() {
                     parts.push(part);
                 }
@@ -840,6 +879,7 @@ mod tests {
             ParentDocument,
             WebTableRow,
             WebListItem,
+            ZoteroPdf,
             EditCopy,
             VsCodeCopy,
         ] {
@@ -862,6 +902,7 @@ mod tests {
                 SelectionSource::ParentDocument,
                 SelectionSource::WebTableRow,
                 SelectionSource::WebListItem,
+                SelectionSource::ZoteroPdf,
             ] {
                 assert!(mode.allows_source(source));
                 let text = "  甲\r\nβ🙂  ";

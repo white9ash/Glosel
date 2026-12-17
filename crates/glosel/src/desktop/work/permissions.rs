@@ -273,7 +273,7 @@ fn resident_keeps_source_and_confines_only_copied_text_to_dictionary() {
 }
 
 #[test]
-fn c02_web_row_must_match_before_a_single_lookup() {
+fn c02_document_owner_must_match_before_a_single_lookup() {
     let plan = plan();
     let path = Some("C:/msedge.exe");
     let point = Anchor { x: 12, y: 20 };
@@ -284,7 +284,15 @@ fn c02_web_row_must_match_before_a_single_lookup() {
         (WebListItem, WebTableRow, 1., false),
         (WebListItem, WebListItem, 2., false),
         (WebListItem, WebListItem, 1., true),
+        (ZoteroPdf, Focused, 1., false),
+        (ZoteroPdf, ZoteroPdf, 2., false),
+        (ZoteroPdf, ZoteroPdf, 1., true),
     ] {
+        let path = if preview == ZoteroPdf {
+            Some("C:/Zotero.exe")
+        } else {
+            path
+        };
         let (tx, rx) = async_channel::bounded(1);
         let mut flow = Coordinator::new(tx);
         let Action::Preview(id, ..) = flow.apply(Input::Release(1, point, Instant::now())) else {

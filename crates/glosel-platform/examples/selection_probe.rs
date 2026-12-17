@@ -21,11 +21,20 @@ fn main() -> std::process::ExitCode {
     });
     if !matches!(
         case.as_str(),
-        "a" | "b" | "lines" | "d" | "right" | "empty" | "protected" | "token" | "changed"
+        "a" | "b"
+            | "bravo"
+            | "lines"
+            | "c"
+            | "d"
+            | "right"
+            | "empty"
+            | "protected"
+            | "token"
+            | "changed"
     ) || !flags_ok
     {
         eprintln!(
-            "用法 selection_probe <a|b|lines|d|right|empty|protected|token|changed> [--wait] [--series] [--compare]"
+            "用法 selection_probe <a|b|bravo|lines|c|d|right|empty|protected|token|changed> [--wait] [--series] [--compare]"
         );
         return ExitCode::FAILURE;
     }
@@ -128,7 +137,7 @@ fn main() -> std::process::ExitCode {
 fn repeat_mismatch(case: &str, status: &str) -> bool {
     matches!(
         (case, status),
-        ("a" | "b" | "d" | "lines" | "right", "empty")
+        ("a" | "b" | "bravo" | "c" | "d" | "lines" | "right", "empty")
             | ("lines", "extra_breaks")
             | ("right", "right_extra_breaks")
     )
@@ -137,6 +146,10 @@ fn repeat_mismatch(case: &str, status: &str) -> bool {
 // 阅读器和 Word 可能为文末段落添加换行，不忽略其他字符或空格。
 #[cfg(any(windows, test))]
 fn classify(value: &str) -> &'static str {
+    // 半词选区的端点都在行内，不能像整行样例一样容忍末尾段落符。
+    if value == "Bravo" {
+        return "bravo";
+    }
     match value
         .trim_end_matches(['\r', '\n'])
         .replace("\r\n", "\n")
@@ -145,6 +158,7 @@ fn classify(value: &str) -> &'static str {
     {
         "GloselAlpha" => "a",
         "GloselBravo" => "b",
+        "GloselCharlie" => "c",
         "GloselDelta" => "d",
         "GLOSEL-P02-TEST-42" => "token",
         "GloselAlpha\nGloselBravo" => "lines",
@@ -192,6 +206,14 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::{classify, repeat_mismatch};
+    #[test]
+    fn partial_word_requires_exact_endpoints() {
+        assert_eq!(classify("Bravo"), "bravo");
+        for shifted in ["lBrav", "ravo", "Bravo\r", "Bravo ", "GloselBravo"] {
+            assert_ne!(classify(shifted), "bravo");
+        }
+        assert!(!repeat_mismatch("bravo", "mismatch"));
+    }
     #[test]
     fn repeats_only_known_non_sensitive_mismatches() {
         assert!(repeat_mismatch("a", "empty"));

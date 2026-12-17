@@ -32,7 +32,8 @@ impl CopyMode {
             SelectionSource::Focused
             | SelectionSource::ParentDocument
             | SelectionSource::WebTableRow
-            | SelectionSource::WebListItem => true,
+            | SelectionSource::WebListItem
+            | SelectionSource::ZoteroPdf => true,
             SelectionSource::VsCodeCopy => matches!(self, Self::VsCode),
             SelectionSource::EditCopy => matches!(self, Self::Edit(_)),
             SelectionSource::EdgePdfCopy | SelectionSource::EdgePdfNoRangeCopy => {

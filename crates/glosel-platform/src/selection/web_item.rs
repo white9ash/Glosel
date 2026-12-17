@@ -1,12 +1,10 @@
 //! Chromium 的可聚焦表格行和列表项可由网页根文档提供选区。
 //! 只允许实测的两层结构，并在读取正文前从选区反向确认归属。
-use super::{Foreground, Profile, SelectionError, SelectionSource, check_access, pattern};
+use super::{Foreground, SelectionError, SelectionSource, check_access, pattern};
 use windows::Win32::UI::Accessibility::{
-    IUIAutomation, IUIAutomationElement, IUIAutomationTextPattern, IUIAutomationTextRange,
-    TextPatternRangeEndpoint_End as END, TextPatternRangeEndpoint_Start as START,
-    UIA_CONTROLTYPE_ID, UIA_DataItemControlTypeId, UIA_DocumentControlTypeId,
-    UIA_ListControlTypeId, UIA_ListItemControlTypeId, UIA_TableControlTypeId,
-    UIA_TextControlTypeId,
+    IUIAutomation, IUIAutomationElement, IUIAutomationTextPattern, UIA_CONTROLTYPE_ID,
+    UIA_DataItemControlTypeId, UIA_DocumentControlTypeId, UIA_ListControlTypeId,
+    UIA_ListItemControlTypeId, UIA_TableControlTypeId, UIA_TextControlTypeId,
 };
 
 fn browser(path: &str) -> bool {
@@ -92,40 +90,21 @@ pub(super) fn provider(
     }
 }
 
-pub(super) fn check_count(count: i32) -> Result<(), SelectionError> {
-    match count {
-        0 => Err(SelectionError::Empty),
-        1 => Ok(()),
-        _ => Err(SelectionError::Changed),
-    }
-}
-
 pub(super) fn validate(
     target: Foreground,
     uia: &IUIAutomation,
     focused: &IUIAutomationElement,
-    range: &IUIAutomationTextRange,
-    profile: Profile<'_>,
+    text: &IUIAutomationElement,
     source: SelectionSource,
 ) -> Result<(), SelectionError> {
-    // SAFETY: 数组仅有一个范围，所有接口都在当前 MTA 内。只读结构和端点，
-    // 不通过 RangeFromChild 扩展正文。整词末端可能与行范围的末端不一致。
+    // SAFETY: 只在当前 MTA 内检查文本节点及其直接上级，不扩展选区。
     unsafe {
-        let span = range.CompareEndpoints(START, range, END)?;
-        if span == 0 {
-            profile.check_caret(|| true);
-            return Err(SelectionError::Empty);
-        }
-        if span > 0 {
-            return Err(SelectionError::Changed);
-        }
-        let text = range.GetEnclosingElement()?;
-        check_node(target, &text)?;
+        check_node(target, text)?;
         if text.CurrentControlType()? != UIA_TextControlTypeId {
             return Err(SelectionError::Changed);
         }
         let walker = uia.ControlViewWalker()?;
-        let parent = walker.GetParentElement(&text)?;
+        let parent = walker.GetParentElement(text)?;
         let owner = match source {
             SelectionSource::WebListItem => parent,
             SelectionSource::WebTableRow => {
@@ -148,6 +127,7 @@ pub(super) fn validate(
 
 #[cfg(test)]
 mod tests {
+    use super::super::check_count;
     use super::*;
 
     #[test]

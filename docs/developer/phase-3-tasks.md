@@ -6,6 +6,8 @@
 
 ## 近期复测
 
+**通用取词（C01–C04、C12）**　已验证[记事本键盘改选](verification.md#c01c12记事本键盘改选与常驻快捷键)、[网页列表](verification.md#网页列表取词)、[Word 预览时机](verification.md#c03word-预览时机)及[双栏 PDF 与 Zotero](verification.md#c02双栏-pdf-对照与-zotero)。默认 VS Code、Edge PDF 仍受限。常驻版热键有成功样例，物理点击与完整次数验收待测。
+
 **网页表格（C01、C02、C04）**　按[划词兼容性计划](selection-plan.md)完成[Chrome 和 Edge 只读对照](verification.md#网页表格取词)。修复焦点落在表格行时的单元格取词。跨行仍受限，默认常驻进程的图标物理点击和热键验收待测。
 
 **首次查词（C07、C09）**　[本机隔离测试和桌面复测](verification.md#首次查词)通过。已验证首次建库、跳过后补装、重启和记事本查词。非激活浮窗点击使用交互验收模式，无参模式的浮窗物理点击仍待复核。[托盘菜单退出](verification.md#c08托盘菜单与退出)已另测。下方 P3-2.2 的记录对应原版引导。

@@ -122,7 +122,8 @@ C02,按进程启动 VS Code 读屏优化,vscode::tests::c02_vscode_uses_installe
 C02,PDF 全部矩形,selection::tests::c02_pdf_checks_all_rows_in_either_direction
 C02,网页焦点项的浏览器和范围限制,selection::web_item::tests::c02_web_row_requires_known_browser_and_one_range
 C02,只允许已验证的焦点项与上级结构,selection::web_item::tests::c02_web_item_allows_only_known_focus_and_parent_pairs
-C02 C04,网页表格行与列表项只读复核与单次提交,desktop::work::permissions::c02_web_row_must_match_before_a_single_lookup
+C02,Zotero 阅读器身份与跨行文本校验,selection::zotero::tests::c02_zotero_requires_known_reader_and_exact_line_contents
+C02 C04,网页与 Zotero 文档选区只读复核与单次提交,desktop::work::permissions::c02_document_owner_must_match_before_a_single_lookup
 C02,PDF 单行错位与无效词边界,selection::tests::c02_pdf_rejects_shifted_single_rows_and_invalid_word_bounds
 C03,预览取消不启动读取,selection::tests::c03_cancelled_preview_never_starts_com_even_when_measured
 C03,预建隐藏图标不能显示或恢复过期选区,desktop::work::tests::c03_preparing_hidden_icon_cannot_display_or_revive_a_preview

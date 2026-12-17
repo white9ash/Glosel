@@ -277,7 +277,8 @@ impl LaunchPlan {
             SelectionSource::Focused
             | SelectionSource::ParentDocument
             | SelectionSource::WebTableRow
-            | SelectionSource::WebListItem => return false,
+            | SelectionSource::WebListItem
+            | SelectionSource::ZoteroPdf => return false,
             SelectionSource::VsCodeCopy => Adapter::Vscode,
             SelectionSource::EditCopy => Adapter::Edit,
             SelectionSource::EdgePdfCopy => Adapter::EdgePdf,
