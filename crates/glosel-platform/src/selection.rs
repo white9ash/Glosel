@@ -48,6 +48,9 @@ pub enum SelectionError {
     /// 阅读器没有提供范围或跨行边界不可靠。
     #[error("无法确认 PDF 选区，未提交。请双击完整单词，或用 Chrome 打开 PDF 后重试。")]
     PdfUnavailable,
+    /// 已识别 Edge PDF，但没有选区范围。只携带焦点区域的 UIA 运行时标识。
+    #[error("Edge 未提供 PDF 选区范围，未提交。")]
+    PdfNoRange(Vec<i32>),
     /// COM 初始化或读取失败。
     #[error("无法读取 UIA 选区")]
     Automation(#[from] windows::core::Error),
@@ -250,6 +253,45 @@ fn edge_pdf(uia: &IUIAutomation, focused: &IUIAutomationElement) -> Result<bool,
     }
 }
 
+// 仅在没有范围时标识原阅读区域，防止换页签后误用旧弹窗。标识不代表选区内容。
+fn pdf_region(element: &IUIAutomationElement) -> Option<Vec<i32>> {
+    use windows_sys::Win32::System::Ole::{
+        SafeArrayDestroy, SafeArrayGetElement, SafeArrayGetLBound,
+    };
+    // SAFETY: 当前 MTA 中调用 UIA，返回数组由调用方销毁。仅按实际下界读取有界的一维整数数组。
+    unsafe {
+        let array = element.GetRuntimeId().ok()?;
+        if array.is_null() {
+            return None;
+        }
+        let count = (*array).rgsabound[0].cElements;
+        let mut base = 0i32;
+        let result = (|| {
+            if (*array).cDims != 1
+                || (*array).cbElements as usize != size_of::<i32>()
+                || !(2..=64).contains(&count)
+                || SafeArrayGetLBound(array.cast(), 1, &mut base) < 0
+            {
+                return None;
+            }
+            (0..count)
+                .map(|offset| {
+                    let index = base.checked_add_unsigned(offset)?;
+                    let mut value = 0i32;
+                    (SafeArrayGetElement(
+                        array.cast(),
+                        &index,
+                        std::ptr::from_mut(&mut value).cast(),
+                    ) >= 0)
+                        .then_some(value)
+                })
+                .collect()
+        })();
+        SafeArrayDestroy(array.cast());
+        result
+    }
+}
+
 fn same_ranges(
     original: &IUIAutomationTextRangeArray,
     pattern: &IUIAutomationTextPattern,
@@ -304,6 +346,12 @@ fn resolve_uia(
     match result {
         Ok((text, _)) if text.trim().is_empty() => Err(SelectionError::Empty),
         Err(error) if mode.can_retry(&error) => fallback(error),
+        // 单次确认后若出现可读选区、不同区域或其他歧义，原先的零范围授权随即失效。
+        Ok(_) | Err(SelectionError::PdfNoRange(_) | SelectionError::PdfUnavailable)
+            if matches!(mode, CopyMode::EdgePdfOnce(_)) =>
+        {
+            Err(SelectionError::Changed)
+        }
         other => other,
     }
 }
@@ -667,7 +715,7 @@ impl Foreground {
                         && native_matches
                         && accessible
                         && live
-                        && (!matches!(mode, CopyMode::EdgePdf { .. })
+                        && (!matches!(mode, CopyMode::EdgePdf { .. } | CopyMode::EdgePdfOnce(_))
                             || pdf_ranges.as_ref().is_some_and(|(provider, ranges, _)| {
                                 edge_pdf(&uia, &now).unwrap_or(false)
                                     && same_ranges(ranges, provider).unwrap_or(false)
@@ -836,6 +884,11 @@ impl Foreground {
             }
             if ambiguous {
                 *pdf_ranges = Some((pattern, ranges, count));
+                if count == 0
+                    && let Some(region) = pdf_region(focused)
+                {
+                    return Err(SelectionError::PdfNoRange(region));
+                }
                 return Err(SelectionError::PdfUnavailable);
             }
             if parts.is_empty() {
@@ -964,6 +1017,21 @@ mod tests {
                 let error = resolve_uia(&mode, Err(failure), |_| panic!("禁止复制")).unwrap_err();
                 assert_eq!(std::mem::discriminant(&error), reason);
             }
+        }
+    }
+
+    #[test]
+    fn c05_new_range_invalidates_the_one_time_copy_request() {
+        let once = CopyMode::EdgePdfOnce(vec![1, 2]);
+        for result in [
+            Ok(("other".into(), SelectionSource::ParentDocument)),
+            Err(SelectionError::PdfNoRange(vec![1, 3])),
+            Err(SelectionError::PdfUnavailable),
+        ] {
+            assert!(matches!(
+                resolve_uia(&once, result, |_| panic!("选区改变不可复制")),
+                Err(SelectionError::Changed)
+            ));
         }
     }
 

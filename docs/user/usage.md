@@ -128,7 +128,7 @@ cargo run --locked --release -p glosel
 
 有配置且无参数启动时，`[icon]` 下的 `enabled` 默认开启。自动预览仅走 UIA，候选暂存在内存，不查词典、不模拟复制、不请求翻译。设为 `false` 或把程序文件名加入 `excluded_apps` 可禁用全部或指定程序的预览，重启后生效。显式指定 `--dictionary`、`--google-web`、`--google` 时也只按快捷键取词。上述常驻模式都支持外部点击、滚动或切窗收起弹窗。
 
-`[[apps]]` 中填入真实的完整程序路径和 `selection = "deny"` 可同时禁止该应用的预览和快捷键取词。已配置时，无法核实应用身份也会停止取词。无参数常驻时，Alt + Q 优先读取 UIA。仅当 `selection.copy_enabled = true` 且完整路径对应的 `copy` 为 `vscode`、`edit` 或 `edge-pdf`，才可按[专用条件](../safe-copy.md)尝试一次回退。
+`[[apps]]` 中填入真实的完整程序路径和 `selection = "deny"` 可同时禁止该应用的预览和快捷键取词。已配置时，无法核实应用身份也会停止取词。无参数常驻时，Alt + Q 优先读取 UIA。仅当 `selection.copy_enabled = true` 且完整路径对应的 `copy` 为 `vscode`、`edit` 或 `edge-pdf`，才可按[专用条件](../safe-copy.md)自动回退。Edge PDF 没有对应规则时，另有[单次确认](../safe-copy.md#edge-pdf-单次授权)。
 
 **复制结果外发**　已有的 `allow_copy_upload = true` 在重启后会生效。选择在线服务时，符合[外发条件](../safe-copy.md#复制结果联网)的复制结果在词典未命中或未安装时可能发往所选服务。开启按序翻译后，多个服务都可能收到原文。网页服务的 URL 含原文，Cloud 与兼容服务可能计费。可先用 `--check-config` 查看符合条件的规则数。只允许复制、本地查词时保留 `false`，该字段不影响 UIA。详见[配置字段](../archive/phase-1/phase-1.md#toml-配置)。
 
@@ -335,7 +335,7 @@ VS Code 默认设置下，当前窗口可能只向 Glosel 提供插入点。有�
 
 [读屏优化](https://code.visualstudio.com/docs/configure/accessibility/accessibility)可能影响代码折叠和缩略图等功能。如需每次启动都启用，或使用其他安装路径，可自行把 `editor.accessibilitySupport` 设为 `on`，之后可恢复原值。[本机实测](../developer/verification.md#c02默认编辑器与-pdf)无需解除受限模式或启用模拟复制。
 
-Edge 内置 PDF 的选区有时会漏掉首字、读入末尾未选中的字，或整词高亮却没有可读范围。默认模式下，首尾与词边界不符、末词无范围或跨行无法核对时，Glosel 不提交查询。正确的半词也可能被拒绝。可以双击完整单词，仍读不到时用 Chrome 打开同一文件。
+Edge 内置 PDF 中，若末词已高亮但没有图标，可按 Alt+Q。在没有为 Edge 设置应用规则时，若阅读器返回零范围，确认高亮正确后可点「仅本次复制查词」。这会临时使用剪贴板，仅查询本地 ECDICT。按 Esc 取消，不会自动复制。若是首尾错位或跨行无法核对，仍会停止查询，可尝试双击整词或用 Chrome 打开同一文件。
 
 ## 开发者实验
 

@@ -38,6 +38,7 @@ pub(super) struct Job<T> {
     id: RequestId,
     target: T,
     identity: Option<String>,
+    pdf_once: Option<Vec<i32>>,
     triggered: Instant,
     ticket: Weak<()>,
 }
@@ -55,7 +56,9 @@ impl<T> Job<T> {
         result: Result<R, SelectionError>,
         focused: impl FnOnce() -> bool,
     ) -> Result<R, SelectionError> {
-        if result.is_ok() && (!self.live() || !focused()) {
+        if (result.is_ok() || matches!(result, Err(SelectionError::PdfNoRange(_))))
+            && (!self.live() || !focused())
+        {
             return Err(SelectionError::Changed);
         }
         result
@@ -98,7 +101,9 @@ fn execute<T>(
     query: impl FnOnce(String, bool) -> Lookup,
 ) -> Result<Output, SelectionError> {
     // 复核、查库时重新解析的进程路径必须与取词时一致，即使两个路径都获准。
-    if matches!(job.work, Work::Verify | Work::Lookup { .. }) && job.identity.as_deref() != path {
+    if (job.pdf_once.is_some() || matches!(job.work, Work::Verify | Work::Lookup { .. }))
+        && job.identity.as_deref() != path
+    {
         return Err(SelectionError::Changed);
     }
     let from_icon = matches!(
@@ -110,7 +115,15 @@ fn execute<T>(
                 ..
             }
     );
-    let mode = if from_icon {
+    let mode = if let Some(region) = &job.pdf_once {
+        if from_icon
+            || !path.is_some_and(|p| plan.can_offer_pdf_copy(p))
+            || !matches!(plan.copy_for(path)?, CopyMode::Off)
+        {
+            return Err(SelectionError::Denied);
+        }
+        CopyMode::EdgePdfOnce(region.clone())
+    } else if from_icon {
         if !plan.allow_preview(path) {
             return Err(SelectionError::Denied);
         }
@@ -123,7 +136,7 @@ fn execute<T>(
             return Err(SelectionError::Denied);
         }
         // 图标和热键的 UIA 结果共用所选服务。复制结果仍需独立授权。
-        let restricted = plan.copy_local_only(path, selection.source);
+        let restricted = job.pdf_once.is_some() || plan.copy_local_only(path, selection.source);
         let local = restricted
             || (plan.service == Some(Provider::Offline) && plan.ordered_config().is_none());
         let result = query(std::mem::take(&mut selection.text), local);
@@ -145,6 +158,17 @@ fn execute<T>(
     }
     // 只调整只读热键失败时的提示。进程名不能用来授权复制，也不能覆盖保护或焦点错误。
     let selection = match read(&mode) {
+        Err(SelectionError::PdfNoRange(region)) => {
+            if matches!(job.work, Work::Hotkey)
+                && matches!(mode, CopyMode::Off)
+                && !region.is_empty()
+                && path.is_some_and(|p| plan.can_offer_pdf_copy(p))
+            {
+                job.identity = path.map(str::to_owned);
+                return Err(SelectionError::PdfNoRange(region));
+            }
+            return Err(SelectionError::PdfUnavailable);
+        }
         Err(SelectionError::Empty | SelectionError::Unsupported)
             if matches!(job.work, Work::Hotkey)
                 && matches!(mode, CopyMode::Off)
@@ -357,6 +381,13 @@ struct Candidate<T> {
     original: SelectionSnapshot,
 }
 
+struct PdfOffer<T> {
+    id: RequestId,
+    target: T,
+    path: String,
+    region: Vec<i32>,
+}
+
 pub(super) enum Delivery {
     // 图标复核后才打开窗口，快捷键沿用取词中的窗口。
     Querying(RequestId, Option<Anchor>),
@@ -368,6 +399,7 @@ pub(super) struct Coordinator<T> {
     input: Interaction,
     ticket: Option<Arc<()>>,
     candidate: Option<Candidate<T>>,
+    pdf_offer: Option<PdfOffer<T>>,
     pending_verify: Option<Job<T>>,
     previews: Sender<Job<T>>,
     jobs: Sender<Job<T>>,
@@ -385,6 +417,7 @@ impl<T: Copy + PartialEq> Coordinator<T> {
             input: Interaction::default(),
             ticket: None,
             candidate: None,
+            pdf_offer: None,
             pending_verify: None,
             previews,
             jobs,
@@ -400,11 +433,38 @@ impl<T: Copy + PartialEq> Coordinator<T> {
         event: Input<T>,
         hide_icon: impl FnOnce() -> bool,
     ) -> Action<T> {
+        self.apply_command(event, None, hide_icon)
+    }
+
+    // 只有弹窗上的明确点击才能签发一次新取词请求。重复热键、图标和迟到按钮均不继承授权。
+    pub fn apply_command(
+        &mut self,
+        event: Input<T>,
+        confirm: Option<RequestId>,
+        hide_icon: impl FnOnce() -> bool,
+    ) -> Action<T> {
+        let consent = if let Some(id) = confirm {
+            if self.popup_id() != Some(id) {
+                return Action::Ignore;
+            }
+            let Some(offer) = self.pdf_offer.take() else {
+                return Action::Ignore;
+            };
+            if offer.id != id
+                || !matches!(event, Input::Hotkey(target, _) if target == offer.target)
+            {
+                return self.apply(Input::Close);
+            }
+            Some(offer)
+        } else {
+            None
+        };
         let action = self.input.apply(&mut self.session, event);
         if matches!(action, Action::Ignore) {
             return action;
         }
         self.pending_verify = None;
+        self.pdf_offer = None;
         self.ticket = None;
         if !matches!(action, Action::Verify(..)) {
             self.candidate = None;
@@ -424,7 +484,11 @@ impl<T: Copy + PartialEq> Coordinator<T> {
         let job = Job {
             id,
             target,
-            identity: self.candidate.as_ref().and_then(|c| c.identity.clone()),
+            identity: consent
+                .as_ref()
+                .map(|o| o.path.clone())
+                .or_else(|| self.candidate.as_ref().and_then(|c| c.identity.clone())),
+            pdf_once: consent.map(|o| o.region),
             triggered,
             work,
             ticket: Arc::downgrade(&guard),
@@ -567,6 +631,23 @@ impl<T: Copy + PartialEq> Coordinator<T> {
                     hit=matches!(value, Lookup::Local(_)), elapsed_us=submitted.elapsed().as_micros());
                 self.ticket = None;
                 return Some(Delivery::Finished(id, at, access, Ok(value)));
+            }
+            (Work::Hotkey, Err(SelectionError::PdfNoRange(region))) if job.pdf_once.is_none() => {
+                let Some(path) = job.identity else {
+                    return Some(Delivery::Finished(
+                        id,
+                        at,
+                        Access::LocalOnly,
+                        Err(SelectionError::Denied),
+                    ));
+                };
+                self.pdf_offer = Some(PdfOffer {
+                    id,
+                    target: job.target,
+                    path,
+                    region: region.clone(),
+                });
+                Err(SelectionError::PdfNoRange(region))
             }
             (_, Err(error)) => Err(error),
             _ => Err(SelectionError::Changed),
@@ -1007,6 +1088,7 @@ mod tests {
                 id: session.begin(),
                 target,
                 identity: None,
+                pdf_once: None,
                 triggered: Instant::now(),
                 ticket: Arc::downgrade(&guard),
             },

@@ -127,6 +127,10 @@ impl Memory {
         }
         let (failure, source) = match mode {
             CopyMode::VsCode => (SelectionError::Empty, VsCodeCopy),
+            CopyMode::EdgePdfOnce(region) => (
+                SelectionError::PdfNoRange(region.clone()),
+                EdgePdfNoRangeCopy,
+            ),
             CopyMode::EdgePdf { .. } => (
                 SelectionError::PdfUnavailable,
                 if self.case == Case::NoRange {
@@ -272,6 +276,199 @@ impl Endpoints {
         self.assert_idle().await;
         (memory.copies, memory.restores, requests)
     }
+}
+
+fn offer_pdf(
+    flow: &mut Coordinator<u32>,
+    rx: &Receiver<Job<u32>>,
+    plan: &LaunchPlan,
+) -> (RequestId, SelectionError) {
+    flow.apply(Input::Hotkey(1, Instant::now()));
+    let mut job = rx.try_recv().unwrap();
+    let result = execute(
+        &mut job,
+        plan,
+        Some(EDGE),
+        |mode| {
+            assert!(matches!(mode, CopyMode::Off));
+            Err(SelectionError::PdfNoRange(vec![4, 2]))
+        },
+        |_, _| panic!("授权前不能查库"),
+    );
+    let Some(Delivery::Finished(id, _, Access::LocalOnly, Err(reason))) =
+        flow.deliver((job, result), |_| true)
+    else {
+        panic!("应只显示本地提示")
+    };
+    assert!(rx.is_empty());
+    (id, reason)
+}
+
+#[tokio::test]
+async fn c05_pdf_once_requires_a_click_and_never_falls_through_to_translation() {
+    let servers = Endpoints::bind().await;
+    let plan = RunMode::Resident
+        .plan(Some(
+            Config::parse("version=1\ntranslation.provider='google-web'").unwrap(),
+        ))
+        .unwrap();
+    let service = servers.assemble(&plan, || Ok("fixture".into())).unwrap();
+    let (events, mut updates) = unbounded_channel();
+    let (tx, rx) = async_channel::bounded(1);
+    let mut flow = Coordinator::new(tx);
+    for case in [
+        Case::Hit,
+        Case::Miss,
+        Case::Race,
+        Case::Unsafe,
+        Case::RestoreFailed,
+    ] {
+        let (id, reason) = offer_pdf(&mut flow, &rx, &plan);
+        assert!(!finish_lookup(
+            &mut flow.session,
+            id,
+            Err(reason),
+            &service,
+            &Handle::current(),
+            &events
+        ));
+        assert_eq!(
+            flow.session.take_update(updates.try_recv().unwrap()),
+            Some(Update::OfferPdfCopy)
+        );
+        let click = Input::Hotkey(1, Instant::now());
+        assert!(matches!(
+            flow.apply_command(click, Some(id), || false),
+            Action::Query(..)
+        ));
+        assert!(matches!(
+            flow.apply_command(click, Some(id), || false),
+            Action::Ignore
+        ));
+        let mut job = rx.try_recv().unwrap();
+        let mut memory = Memory {
+            case,
+            copies: 0,
+            restores: 0,
+        };
+        let result = execute(
+            &mut job,
+            &plan,
+            Some(EDGE),
+            |mode| {
+                assert!(matches!(mode, CopyMode::EdgePdfOnce(region) if region == &[4,2]));
+                memory.read(mode)
+            },
+            |_, _| panic!(),
+        );
+        let mut delivery = flow.deliver((job, result), |_| true);
+        if matches!(case, Case::Miss | Case::Hit) {
+            assert!(matches!(delivery, Some(Delivery::Querying(..))));
+            let mut lookup = rx.try_recv().unwrap();
+            let result = execute(
+                &mut lookup,
+                &plan,
+                Some(EDGE),
+                |_| panic!(),
+                |text, local| {
+                    assert!(local);
+                    assert_eq!(text, TEXT);
+                    if case == Case::Hit {
+                        Lookup::Local(crate::popup::sample_entry("词条"))
+                    } else {
+                        Lookup::Text(text)
+                    }
+                },
+            );
+            delivery = flow.deliver((lookup, result), |_| true);
+        }
+        assert!(rx.is_empty());
+        let Some(Delivery::Finished(next, _, Access::LocalOnly, result)) = delivery else {
+            panic!()
+        };
+        assert_ne!(id, next);
+        assert_eq!(
+            (memory.copies, memory.restores),
+            if case == Case::Unsafe { (0, 0) } else { (1, 1) }
+        );
+        assert!(!finish_lookup(
+            &mut flow.session,
+            next,
+            result,
+            &service,
+            &Handle::current(),
+            &events
+        ));
+        let update = flow
+            .session
+            .take_update(updates.try_recv().unwrap())
+            .unwrap();
+        match case {
+            Case::Hit => {
+                assert!(matches!(update, Update::Dictionary(_)));
+                assert_eq!(
+                    flow.session.take_update(updates.try_recv().unwrap()),
+                    Some(Update::End(Ok(())))
+                );
+            }
+            Case::Miss => assert_eq!(update, Update::End(Err(Failure::CopyLocalOnly))),
+            Case::RestoreFailed => assert_eq!(update, Update::End(Err(Failure::ClipboardRestore))),
+            _ => assert!(matches!(update, Update::SelectionFailed(_))),
+        }
+        assert!(updates.is_empty());
+    }
+    servers.assert_idle().await;
+}
+
+#[test]
+fn c05_pdf_offer_cannot_override_a_rule_or_follow_a_different_target() {
+    let config = |extra: &str| {
+        RunMode::Resident
+            .plan(Some(
+                Config::parse(&format!(
+                    "version=1\ntranslation.provider='offline'\n{extra}"
+                ))
+                .unwrap(),
+            ))
+            .unwrap()
+    };
+    let (tx, rx) = async_channel::bounded(1);
+    let mut flow = Coordinator::new(tx);
+    for rule in ["selection='deny'", "copy='off'"] {
+        let plan = config(&format!("[[apps]]\npath='C:/MSEDGE.EXE'\n{rule}"));
+        let (id, error) = offer_pdf(&mut flow, &rx, &plan);
+        assert!(matches!(
+            error,
+            SelectionError::PdfUnavailable | SelectionError::Denied
+        ));
+        assert!(matches!(
+            flow.apply_command(Input::Hotkey(1, Instant::now()), Some(id), || false),
+            Action::Ignore
+        ));
+    }
+    let plan = config("");
+    let (id, _) = offer_pdf(&mut flow, &rx, &plan);
+    assert!(matches!(
+        flow.apply_command(Input::Hotkey(2, Instant::now()), Some(id), || false),
+        Action::Clear
+    ));
+    let (id, _) = offer_pdf(&mut flow, &rx, &plan);
+    flow.apply(Input::Close);
+    assert!(matches!(
+        flow.apply_command(Input::Hotkey(1, Instant::now()), Some(id), || false),
+        Action::Ignore
+    ));
+    let (id, _) = offer_pdf(&mut flow, &rx, &plan);
+    flow.apply_command(Input::Hotkey(1, Instant::now()), Some(id), || false);
+    let mut job = rx.try_recv().unwrap();
+    let result = execute(
+        &mut job,
+        &plan,
+        Some("D:/msedge.exe"),
+        |_| panic!(),
+        |_, _| panic!(),
+    );
+    assert!(matches!(result, Err(SelectionError::Changed)));
 }
 
 pub(super) async fn check_restricted_copy(servers: &Endpoints, plan: &LaunchPlan) {

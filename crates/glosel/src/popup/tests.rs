@@ -508,6 +508,25 @@ fn local_errors_replace_the_body_and_show_the_relevant_source() {
 }
 
 #[test]
+fn c05_pdf_copy_button_requires_the_visible_offer() {
+    let mut session = Session::default();
+    let mut popup = Popup::default();
+    let id = Some(session.begin());
+    popup.reset(id, WEB);
+    popup.apply(Update::OfferPdfCopy);
+    let revision = popup.revision;
+    assert_blocked(&popup);
+    assert!(matches!(popup.pdf_copy_command(id, revision),
+        Some(glosel_platform::Command::CopyPdfOnce(current, _)) if Some(current) == id));
+    assert!(popup.pdf_copy_command(id, revision - 1).is_none());
+    popup.reset(Some(session.begin()), WEB);
+    popup.apply(Update::OfferPdfCopy);
+    assert!(popup.pdf_copy_command(id, popup.revision).is_none());
+    popup.apply(Update::SelectionFailed("普通失败".into()));
+    assert!(popup.pdf_copy_command(popup.id, popup.revision).is_none());
+}
+
+#[test]
 fn c02_editor_action_is_local_and_bound_to_the_current_failure() {
     let mut session = Session::default();
     let mut popup = Popup::default();

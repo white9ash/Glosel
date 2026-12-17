@@ -267,6 +267,12 @@ Computer Use 确认首个窗口显示 Screen Reader Optimized，首次双击次�
 
 ### C05　受限复制
 
+#### Edge PDF 零范围的单次确认
+
+2026-12-17 在 Edge 159.0.4402.55 用 Computer Use 验证[单栏样例](../../fixtures/Glosel-P02.pdf)，离线常驻版关闭按规则复制，无 Edge 应用规则。双击末词，预览没有复制。按 Alt+Q 后显示「仅本次复制查词」，焦点保留，未查库。`selection_probe no_range --compare` 以两次独立只读调用确认零范围及相同的区域标识，焦点和剪贴板序号稳定。按 Esc 取消，再双击首词显示图标，热键正常查询本地词典一次。反向拖选末词时也曾得到一个不可信范围，此情形仍拒绝单次授权。
+
+离线 `cargo test --workspace c05_` 覆盖点击后的一次性授权、重复或过期点击、换窗、路径或区域变化、显式禁止规则、剪贴板竞争、恢复失败和查库命中或未命中。内存剪贴板联测中，本地命中和未命中各复制并恢复一次，回环翻译请求为零。**本轮没有点击真实复制按钮**，按钮到系统复制及恢复的完整桌面路径仍待专项授权验证。
+
 离线回归 `c05_cancel_during_edit_bounds_prevents_dispatch` 模拟经典 Edit 返回相同的选区边界，但在等待期间取消请求。发送前取消时未执行复制，序号与原数据不变。恢复后的复核期间取消时已恢复一次，不再交付选区。此测试使用内存剪贴板，不验证实际 Windows 消息或格式恢复。
 
 本机尝试 `cargo test --locked --offline -p glosel-platform --lib copy::snapshot::station::isolated_clipboard -- --ignored --exact --nocapture`。沙箱内和沙箱外均在新建非交互窗口站时收到系统错误 5，未访问剪贴板。该结果只说明未能建立隔离环境。交互桌面专项需按[受限复制约定](../safe-copy.md)另行授权，不能作为自动回退。

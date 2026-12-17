@@ -31,10 +31,11 @@ fn main() -> std::process::ExitCode {
             | "protected"
             | "token"
             | "changed"
+            | "no_range"
     ) || !flags_ok
     {
         eprintln!(
-            "用法 selection_probe <a|b|bravo|lines|c|d|right|empty|protected|token|changed> [--wait] [--series] [--compare]"
+            "用法 selection_probe <a|b|bravo|lines|c|d|right|empty|protected|token|changed|no_range> [--wait] [--series] [--compare]"
         );
         return ExitCode::FAILURE;
     }
@@ -94,6 +95,16 @@ fn main() -> std::process::ExitCode {
             print!("preview_match={same} ");
             matched &= same;
         }
+        // 不启用复制，只验证两次独立 UIA 调用能否定位同一零范围阅读区域。
+        if compare
+            && case == "no_range"
+            && let Err(SelectionError::PdfNoRange(region)) = &result
+        {
+            let same = matches!(target.read_for_hotkey(&CopyMode::Off, live),
+                Err(SelectionError::PdfNoRange(next)) if next == *region);
+            print!("region_match={same} ");
+            matched &= same;
+        }
         let after = sequence();
         let focus = target.is_current() && is_sample();
         let clipboard = before != 0 && before == after;
@@ -107,7 +118,10 @@ fn main() -> std::process::ExitCode {
                 }
                 Err(SelectionError::Empty) => "empty",
                 Err(SelectionError::EditorUnavailable { .. }) => "editor_unavailable",
-                Err(SelectionError::PdfUnavailable) => "pdf_unavailable",
+                Err(SelectionError::PdfNoRange(_)) if case == "no_range" => "no_range",
+                Err(SelectionError::PdfUnavailable | SelectionError::PdfNoRange(_)) => {
+                    "pdf_unavailable"
+                }
                 Err(SelectionError::Protected) => "protected",
                 Err(SelectionError::Unsupported) => "unsupported",
                 Err(SelectionError::Changed) => "changed",

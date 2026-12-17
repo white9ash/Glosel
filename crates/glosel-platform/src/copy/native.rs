@@ -42,11 +42,11 @@ fn choose(mode: &CopyMode, failure: &SelectionError, exe: &str, class: &str) -> 
         return None;
     }
     match mode {
-        CopyMode::EdgePdf { check_sample }
+        CopyMode::EdgePdf { .. } | CopyMode::EdgePdfOnce(_)
             if exe.eq_ignore_ascii_case("msedge.exe") && class == "Chrome_WidgetWin_1" =>
         {
             Some(Action::PdfMessage {
-                check_sample: *check_sample,
+                check_sample: matches!(mode, CopyMode::EdgePdf { check_sample: true }),
             })
         }
         CopyMode::VsCode if is_editor(exe, class) => Some(Action::EditorKey),
@@ -481,7 +481,10 @@ pub(crate) fn copy_from(
     let Some(exe) = executable(process) else {
         return Err(failure);
     };
-    let hwnd = if matches!(mode, CopyMode::VsCode | CopyMode::EdgePdf { .. }) {
+    let hwnd = if matches!(
+        mode,
+        CopyMode::VsCode | CopyMode::EdgePdf { .. } | CopyMode::EdgePdfOnce(_)
+    ) {
         active
     } else {
         target.focus as HWND
@@ -563,6 +566,39 @@ mod tests {
             .app_path()
             .is_none()
         );
+    }
+
+    #[test]
+    fn c05_one_time_pdf_copy_requires_the_same_region_and_zero_ranges() {
+        let once = CopyMode::EdgePdfOnce(vec![4, 2]);
+        let missing = SelectionError::PdfNoRange(vec![4, 2]);
+        let allowed = |mode: &CopyMode, reason: &SelectionError| {
+            choose(mode, reason, "msedge.exe", "Chrome_WidgetWin_1")
+        };
+        assert_eq!(
+            allowed(&once, &missing),
+            Some(Action::PdfMessage {
+                check_sample: false
+            })
+        );
+        for other in [
+            SelectionError::PdfNoRange(vec![4, 3]),
+            SelectionError::PdfUnavailable,
+            SelectionError::Empty,
+            SelectionError::Changed,
+            SelectionError::Protected,
+        ] {
+            assert_eq!(allowed(&once, &other), None);
+        }
+        assert_eq!(allowed(&CopyMode::Off, &missing), None);
+        assert_eq!(
+            choose(&once, &missing, "chrome.exe", "Chrome_WidgetWin_1"),
+            None
+        );
+        assert_eq!(choose(&once, &missing, "msedge.exe", "Edit"), None);
+        assert!(!once.allows_source(SelectionSource::Focused));
+        assert!(!once.allows_source(SelectionSource::EdgePdfCopy));
+        assert!(once.allows_source(SelectionSource::EdgePdfNoRangeCopy));
     }
 
     #[test]

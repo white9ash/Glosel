@@ -490,7 +490,12 @@ fn start_session(
                     biased;
                     command = commands.recv() => {
                         let mut anchor = None;
+                        let mut pdf_confirmation = None;
                         let input = match command {
+                            Ok(Command::CopyPdfOnce(id, at)) => {
+                                pdf_confirmation = Some(id);
+                                Input::Hotkey(Foreground::capture(), at)
+                            }
                             Ok(Command::Hotkey(target, at, point)) => {
                                 if web_idle { continue; }
                                 anchor = Some(point);
@@ -584,7 +589,7 @@ fn start_session(
                         };
                         let visible = flow.popup_id().is_some();
                         let icon_visible = icon.visible();
-                        let action = flow.apply_with_hide(input, || icon.hide(cx));
+                        let action = flow.apply_command(input, pdf_confirmation, || icon.hide(cx));
                         if matches!(action, Action::Ignore) { continue; }
                         if profiling {
                             timeline.start(&action);

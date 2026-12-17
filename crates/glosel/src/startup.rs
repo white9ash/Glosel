@@ -178,7 +178,7 @@ fn adapter(mode: &CopyMode) -> Option<(Adapter, Option<&str>)> {
         CopyMode::VsCode => Some((Adapter::Vscode, None)),
         CopyMode::EdgePdf { .. } => Some((Adapter::EdgePdf, None)),
         CopyMode::Edit(name) => Some((Adapter::Edit, Some(name))),
-        CopyMode::Off => None,
+        CopyMode::Off | CopyMode::EdgePdfOnce(_) => None,
     }
 }
 
@@ -225,6 +225,16 @@ impl Service {
 }
 
 impl LaunchPlan {
+    // 仅通过常驻版热键提示获得一次性授权。命令行专项和已有应用规则不参与。
+    pub(crate) fn can_offer_pdf_copy(&self, path: &str) -> bool {
+        matches!(self.copy, CopyScope::ByApplication)
+            && self.service.is_some()
+            && self
+                .config
+                .as_ref()
+                .is_some_and(|config| config.can_offer_pdf_copy(path))
+    }
+
     pub fn allow_preview(&self, path: Option<&str>) -> bool {
         self.icon.as_ref().is_some_and(|switch| {
             self.config.as_ref().is_some_and(|c| {

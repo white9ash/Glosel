@@ -139,6 +139,8 @@ pub enum Update {
     SelectionFailed(String),
     /// 当前编辑器未提供选区，可由用户主动新开窗口。只携带本地提示。
     OfferEditorWindow(String),
+    /// Edge PDF 零范围时仅显示单次授权入口，等待用户操作，不含选区。
+    OfferPdfCopy,
     /// 词条或译文完整交付，或发生查询错误。
     End(Result<(), Failure>),
 }
@@ -150,6 +152,7 @@ impl Update {
             Self::EmptySelection
                 | Self::SelectionFailed(_)
                 | Self::OfferEditorWindow(_)
+                | Self::OfferPdfCopy
                 | Self::End(_)
         )
     }

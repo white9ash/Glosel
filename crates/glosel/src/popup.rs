@@ -160,6 +160,7 @@ pub struct Popup {
     copy_feedback: Option<Task<()>>,
     missing_dictionary: bool,
     offer_editor_window: bool,
+    offer_pdf_copy: bool,
     mode: DisplayMode,
     source: Source,
 }
@@ -329,6 +330,13 @@ impl Popup {
                 self.mode = DisplayMode::Failure(message);
                 self.offer_editor_window = true;
             }
+            Update::OfferPdfCopy => {
+                self.begin(Source::Selection);
+                self.mode = DisplayMode::Failure(
+                    "Edge 未提供 PDF 选区范围。请确认高亮仍正确。点击后仅复制当前选区一次，尝试恢复剪贴板，只查本地词典。剪贴板历史可能保留内容。".into()
+                );
+                self.offer_pdf_copy = true;
+            }
             Update::End(Err(error)) => self.fail(error),
             Update::End(Ok(())) => {
                 if let DisplayMode::Querying(kind) = self.mode
@@ -472,6 +480,16 @@ impl Popup {
         }
     }
 
+    fn pdf_copy_command(
+        &self,
+        id: Option<RequestId>,
+        revision: u64,
+    ) -> Option<glosel_platform::Command> {
+        let id = id?;
+        (self.id == Some(id) && self.revision == revision && self.offer_pdf_copy)
+            .then(|| glosel_platform::Command::CopyPdfOnce(id, std::time::Instant::now()))
+    }
+
     fn header(&self, p: Palette, cx: &mut Context<Self>) -> Div {
         let id = self.id;
         let revision = self.revision;
@@ -514,6 +532,20 @@ impl Popup {
             .justify_end()
             .gap_1()
             .children(self.favorite_button(p, cx))
+            .when(
+                self.offer_pdf_copy && cx.has_global::<SettingsLink>(),
+                |header| {
+                    header.child(
+                        action_button(p, "pdf-copy-once", "\u{e8c8}", "仅本次复制查词")
+                            .text_color(p.accent)
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                if let Some(command) = this.pdf_copy_command(id, revision) {
+                                    let _ = cx.global::<SettingsLink>().0.try_send(command);
+                                }
+                            })),
+                    )
+                },
+            )
             .when(
                 self.offer_editor_window && cx.has_global::<SettingsLink>(),
                 |header| {

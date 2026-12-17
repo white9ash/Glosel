@@ -389,6 +389,12 @@ impl Config {
         self.access_with_icon(trigger, path, self.icon_enabled())
     }
 
+    /// 仅允许未配置专用规则的 Edge 在只读热键失败后询问一次。已有规则优先，包括禁止复制。
+    pub fn can_offer_pdf_copy(&self, path: &str) -> bool {
+        Adapter::EdgePdf.supports(path)
+            && normalized(path).is_some_and(|key| !self.paths.contains_key(&key))
+    }
+
     /// 托盘修改后的图标开关只替代启动时的开关，不改变应用排除或拒绝规则。
     pub fn preview_allowed(&self, path: Option<&str>, enabled: bool) -> bool {
         self.access_with_icon(Trigger::Preview, path, enabled)

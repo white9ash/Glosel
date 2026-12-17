@@ -93,6 +93,7 @@ pub(super) fn finish_lookup(
         Err(reason @ SelectionError::EditorUnavailable { can_launch: true }) => {
             Update::OfferEditorWindow(reason.to_string())
         }
+        Err(SelectionError::PdfNoRange(_)) => Update::OfferPdfCopy,
         Err(reason) => {
             tracing::info!(%reason, "未提交翻译");
             Update::SelectionFailed(reason.to_string())

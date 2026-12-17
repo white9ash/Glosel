@@ -212,6 +212,8 @@ pub enum Command {
     Preferences,
     /// 主动新开 VS Code 窗口。托盘不带编号，弹窗操作必须与当前请求匹配。
     LaunchVsCode(Option<RequestId>),
+    /// 用户在当前 Edge PDF 提示中点击了单次本地复制按钮。
+    CopyPdfOnce(RequestId, std::time::Instant),
     /// 从当前缺库提示进入设置，不附带选区。
     DictionarySettings(RequestId),
     /// 显示版本信息。
