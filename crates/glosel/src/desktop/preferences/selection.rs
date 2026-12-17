@@ -23,7 +23,7 @@ fn revoke<T>(rules: &mut [Application<T>]) {
 }
 
 pub(super) struct Picker {
-    filter: Entity<Field>,
+    pub(super) filter: Entity<Field>,
     paths: Option<Vec<String>>,
     scroll: ScrollHandle,
 }
@@ -217,7 +217,6 @@ impl Preferences {
             );
         }
         let body = section(p)
-            .child(row().child(picker.filter.clone()))
             .child(if picker.paths.is_none() {
                 "正在查找可见窗口…".to_owned()
             } else if count == 0 {

@@ -606,6 +606,11 @@ impl Preferences {
         cx: &Context<Self>,
     ) -> Div {
         let (p, _) = crate::theme::resolve(window, cx);
+        let search = self
+            .fonts
+            .as_ref()
+            .map(|f| &f.query)
+            .or_else(|| self.picker.as_ref().map(|a| &a.filter));
         let panel = card(p)
             .p_5()
             .gap_3()
@@ -614,6 +619,7 @@ impl Preferences {
             })
             .w(px(558.))
             .max_h(window.viewport_size().height - px(74.))
+            .when(search.is_some(), |panel| panel.h(px(560.)))
             .shadow_md()
             .child(
                 div()
@@ -621,9 +627,14 @@ impl Preferences {
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(heading),
             )
+            // 搜索框在列表滚动期间保持可见，便于随时修改过滤条件。
+            .when_some(search, |panel, input| {
+                panel.child(row().flex_none().child(input.clone()))
+            })
             .child(
                 div()
                     .id("editor-fields")
+                    .when(search.is_some(), |body| body.flex_1())
                     .min_h_0()
                     .overflow_y_scroll()
                     .track_scroll(scroll)

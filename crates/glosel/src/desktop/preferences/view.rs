@@ -57,6 +57,7 @@ impl Preferences {
     fn undo(&mut self, cx: &mut Context<Self>) {
         self.draft = Self::fields(&self.saved, &self.builtin, cx);
         self.font = Self::font_input(&self.saved, cx);
+        self.size_input = Self::size_input(self.saved.appearance.font_size, cx);
         self.preview = None;
         self.recording = None;
         self.statuses.clear();
@@ -280,6 +281,14 @@ impl Preferences {
             return self.record(event, window, cx);
         }
         let k = &event.keystroke;
+        if !self.closing && self.fonts.is_some() {
+            if k.key == "escape" {
+                self.close_fonts(window, cx);
+                window.prevent_default();
+                cx.stop_propagation();
+            }
+            return;
+        }
         if !self.closing && (self.picker.is_some() || self.rule_editor.is_some()) {
             if k.key == "escape" {
                 self.close_app_dialog(window, cx);
@@ -381,6 +390,9 @@ impl Render for Preferences {
             if let Some(rule) = &self.rule_editor {
                 return root.child(self.edit_rule(rule, p, window, cx));
             }
+        }
+        if let Some(fonts) = &self.fonts {
+            return root.child(self.font_dialog(fonts, p, window, cx));
         }
         if self.choosing_provider {
             return root.child(self.providers(p, window, cx));

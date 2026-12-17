@@ -1,5 +1,6 @@
 //! 只有草稿可编辑。切换到更严格的取词方式时清掉不再适用的授权。
-use super::{Field, Preferences, button, row, section, setting, subtitle, title};
+use super::{Field, Preferences, button, row, section, setting, title};
+use super::{card, setting_row};
 use crate::ui;
 
 use gpui::{prelude::*, *};
@@ -23,6 +24,7 @@ impl Preferences {
         if size != self.draft.appearance.font_size {
             self.edit(cx, |this, cx| {
                 this.draft.appearance.font_size = size;
+                this.size_input = Self::size_input(size, cx);
                 crate::theme::preview(cx, this.window, &this.draft.appearance);
             });
         }
@@ -107,7 +109,7 @@ impl Preferences {
                         .child(
                             div()
                                 .w(px(90.))
-                                .h(px(48.))
+                                .h(px(36.))
                                 .rounded(px(4.))
                                 .overflow_hidden()
                                 .border_1()
@@ -118,7 +120,8 @@ impl Preferences {
                                 ))
                                 .child(
                                     div()
-                                        .m_2()
+                                        .mx_2()
+                                        .my_1()
                                         .w(px(44.))
                                         .h(px(4.))
                                         .bg(sample.text)
@@ -153,57 +156,72 @@ impl Preferences {
                     this.edit(cx, |this, cx| {
                         let a = &mut this.draft.appearance;
                         a.font_size = a.font_size.saturating_add_signed(delta).clamp(12, 20);
+                        this.size_input = Self::size_input(a.font_size, cx);
                         crate::theme::preview(cx, this.window, a);
                     })
                 }))
             });
         section(p)
-            .child(title(p, "主题与字体"))
-            .child(setting(
-                p,
-                "主题",
-                "切换后可在本窗口查看效果。",
-                row().children(themes),
+            .child(row().justify_between().child(title(p, "主题与字体")).child(
+                button(p, "reset-appearance", "恢复默认", false).on_click(cx.listener(
+                    |this, _, _, cx| {
+                        this.edit(cx, |this, cx| {
+                            this.draft.appearance = Default::default();
+                            this.font = Self::font_input(&this.draft, cx);
+                            this.size_input = Self::size_input(this.draft.appearance.font_size, cx);
+                            crate::theme::preview(cx, this.window, &this.draft.appearance);
+                        })
+                    },
+                )),
             ))
-            .child(setting(
-                p,
-                "字体名称",
-                "留空或缺少字体时使用系统字体。输入完成后在此窗口预览。",
-                div().flex().w(relative(0.46)).child(self.font.clone()),
-            ))
-            .child(setting(
-                p,
-                "基础字号",
-                "可在 12 至 20 px 之间调整。",
-                row()
-                    .child(
-                        div()
-                            .w(px(54.))
-                            .text_color(p.accent)
-                            .child(format!("{} px", a.font_size)),
-                    )
-                    .children(sizes.by_ref().take(1))
-                    .child(self.slider(p, cx))
-                    .children(sizes),
-            ))
-            .child(subtitle(p, "词条预览"))
             .child(
-                div()
-                    .bg(p.surface)
-                    .border_1()
-                    .border_color(p.divider)
-                    .rounded(px(8.))
-                    .p_4()
-                    .child(ui::entry_title(p, true, "bilingual"))
+                card(p)
+                    .child(setting_row(p, "主题", "", row().children(themes)).py_2())
                     .child(
-                        row()
-                            .mt_2()
-                            .text_base()
-                            .line_height(rems(1.5625))
-                            .child(div().italic().child("adj."))
-                            .child(div().text_color(p.text).child("双语的，使用两种语言的")),
-                    ),
+                        setting_row(
+                            p,
+                            "字体",
+                            "",
+                            div()
+                                .flex()
+                                .gap_2()
+                                .items_center()
+                                .w(relative(0.64))
+                                .child(self.font.clone())
+                                .child(button(p, "fonts", "选择字体", false).on_click(
+                                    cx.listener(|this, _, w, cx| this.show_fonts(w, cx)),
+                                )),
+                        )
+                        .py_2()
+                        .border_t_1()
+                        .border_color(p.divider),
+                    )
+                    .child(
+                        setting_row(
+                            p,
+                            "基础字号 (px)",
+                            "",
+                            row()
+                                .child(div().flex().w(px(59.)).child(self.size_input.clone()))
+                                .children(sizes.by_ref().take(1))
+                                .child(self.slider(p, cx))
+                                .children(sizes),
+                        )
+                        .py_2()
+                        .border_t_1()
+                        .border_color(p.divider),
+                    )
+                    .when(self.size_value(cx).is_none(), |b| {
+                        b.child(
+                            div()
+                                .text_color(p.danger)
+                                .px_4()
+                                .pb_2()
+                                .child("请输入 12 至 20 之间的整数字号"),
+                        )
+                    }),
             )
+            .child(self.popup_preview(p, cx))
     }
 
     pub(super) fn edit(

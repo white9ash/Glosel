@@ -6,6 +6,7 @@ mod resources;
 mod selection;
 mod shortcuts;
 mod translation;
+mod typography;
 mod view;
 use super::{
     dictionary_update::{self, Format},
@@ -100,6 +101,10 @@ fn open_window(
                     ["google-web", "google-cloud"].map(|id| Field::new(id.into(), "", cx));
                 Preferences {
                     font,
+                    fonts: None,
+                    size_input: Preferences::size_input(saved.appearance.font_size, cx),
+                    sample: typography::Sample::Word,
+                    popup: cx.new(|_| typography::Sample::Word.popup()),
                     closing: false,
                     app_icons: Default::default(),
                     exclusions: false,
@@ -169,6 +174,7 @@ pub(super) async fn show(
             && !view.busy
             && !view.closing
             && view.rule_editor.is_none()
+            && view.fonts.is_none()
             && view.picker.is_none()
             && !view.choosing_provider
             && view.editor.is_none()
@@ -260,6 +266,10 @@ pub(super) struct Preferences {
     scrollbar: ui::Scrollbar,
     draft: Draft<Entity<Field>>,
     font: Entity<Field>,
+    fonts: Option<typography::Fonts>,
+    size_input: Entity<Field>,
+    sample: typography::Sample,
+    popup: Entity<crate::popup::Popup>,
     recorder: FocusHandle,
     recording: Option<shortcuts::Binding>,
     autostart: Option<bool>,
@@ -277,7 +287,7 @@ impl Preferences {
             .map(|(_, anchor)| anchor.clone())
     }
 
-    fn font_input(saved: &Draft<String>, cx: &mut Context<Self>) -> Entity<Field> {
+    fn font_input<T>(saved: &Draft<T>, cx: &mut Context<Self>) -> Entity<Field> {
         let font = Preferences::input(saved.appearance.font_family.clone(), "留空使用系统字体", cx);
         cx.observe(&font, |this: &mut Preferences, field, cx| {
             if let Some(value) = field.read(cx).value()
@@ -358,6 +368,7 @@ impl Preferences {
         if composing {
             bail!("请先完成输入法选字");
         }
+        draft.appearance.font_size = self.size_value(cx).unwrap_or_default();
         draft.appearance.font_family = self
             .font
             .read(cx)
@@ -787,14 +798,6 @@ fn title(p: crate::theme::Palette, label: &'static str) -> Div {
         .text_color(p.text)
         .font_weight(FontWeight::SEMIBOLD)
         .child(label)
-}
-
-fn subtitle(p: crate::theme::Palette, label: &'static str) -> Div {
-    title(p, label)
-        .mt_1()
-        .pt_4()
-        .border_t_1()
-        .border_color(p.divider)
 }
 
 fn chevron(expanded: bool, p: crate::theme::Palette) -> Svg {
