@@ -1,12 +1,11 @@
 //! 手动快捷键专用的 Win32 复制后端。禁止将全局 Ctrl+C 作为通用回退。
 use super::{
     Clipboard, CopyError, CopyMode, CopyPolicy, CopyResult,
-    snapshot::{Snapshot, Window, sequence},
+    snapshot::{Locked, Snapshot, Window, sequence},
 };
 use crate::timing::{Profile, Stage};
 use crate::{Foreground, SelectionError, SelectionSource};
 use std::{
-    ptr::null_mut,
     thread,
     time::{Duration, Instant},
 };
@@ -229,14 +228,15 @@ fn wait_for_update(
 
 struct Native<'a> {
     profile: Profile<'a>,
-    window: Window,
+    window: &'a Window,
     target: Foreground,
     process: u32,
     action: Action,
     current: &'a dyn Fn() -> bool,
     valid: &'a dyn Fn() -> bool,
     bounds: Option<usize>,
-    owner: HWND,
+    // 选区已归属后保持同一把锁，直到写回前完成最后一次序号和所有者检查。
+    pending: Option<(Locked<'a>, HWND)>,
 }
 
 impl Native<'_> {
@@ -278,12 +278,13 @@ impl Native<'_> {
             dispatched,
             || {
                 // 同一窗口发布多种格式期间序号仍可能变化，等发布结束再加锁核验。
+                let observed = sequence();
                 // SAFETY: 查询借用的系统窗口标识，不解引用或释放。
                 let publishing = unsafe {
                     let open = GetOpenClipboardWindow();
                     !open.is_null() && open == GetClipboardOwner() && pid(open) == self.process
                 };
-                (start.elapsed(), sequence(), publishing)
+                (start.elapsed(), observed, publishing)
             },
             || thread::sleep(Duration::from_millis(8)),
         )?;
@@ -299,9 +300,10 @@ impl Native<'_> {
         {
             return Err(CopyError::Changed);
         }
-        self.owner = owner;
         let text = lock.text();
         super::snapshot::verify_update(copied, owner, sequence(), lock.owner())?;
+        // 不在这里解锁。即使解码失败，事务仍须先尝试恢复。
+        self.pending = Some((lock, owner));
         Ok(CopyResult {
             sequence: copied,
             text,
@@ -383,10 +385,8 @@ impl Clipboard for Native<'_> {
 
     fn restore_if_current(&mut self, copied: u32, saved: Snapshot) -> Result<(), CopyError> {
         self.profile.time(Stage::Restore, || {
-            self.window
-                .lock()
-                .map_err(|_| CopyError::RestoreFailed)?
-                .restore(copied, self.owner, saved)
+            let (lock, owner) = self.pending.take().ok_or(CopyError::RestoreFailed)?;
+            lock.restore(copied, owner, saved)
         })
     }
 }
@@ -435,16 +435,17 @@ pub(crate) fn copy_from(
         empty = matches!(failure, SelectionError::Empty),
         "开始受限复制"
     );
+    let window = Window::new()?;
     let mut backend = Native {
         profile,
-        window: Window::new()?,
+        window: &window,
         target,
         process,
         action,
         current,
         valid: &valid,
         bounds: None,
-        owner: null_mut(),
+        pending: None,
     };
     let policy = CopyPolicy {
         enabled: !matches!(mode, CopyMode::Off),

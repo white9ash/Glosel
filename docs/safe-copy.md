@@ -70,8 +70,9 @@ cargo test --locked --offline -p glosel-platform --lib clipboard_warning_on_desk
 ```
 
 - 复制前在持锁状态下预先备份全部支持的格式。允许 Unicode、ANSI、OEM 文本、区域设置和部分已知的 HTML、RTF、浏览器数据及剪贴板标记。合计上限 16 MiB，最多 32 项。图片、文件、未知格式或备份失败会阻止操作。完整列表见[快照代码](../crates/glosel-platform/src/copy/snapshot.rs)。
+- Chromium 网页复制可能同时携带[来源标识和网址](https://chromium.googlesource.com/chromium/src.git/+/refs/heads/main/content/public/browser/clipboard_types.cc)、[链接和网页自定义格式](https://github.com/chromium/chromium/blob/main/ui/base/clipboard/clipboard_format_type_win.cc)。Glosel 只接受白名单中的注册格式名，按原顺序和字节在内存中备份，不解析来源或发送这些数据。`Web Custom Format` 仅支持映射表和编号 0 至 31 的规范名称。空句柄、无法读取的块和混入的未知格式都会阻止复制。见[多格式恢复实测](developer/verification.md#edge-pdf-多格式剪贴板恢复)。
 - 对记事本的 Unicode 纯文本，只恢复标准文本和区域设置，不重放 `DataObject` 和 `Ole Private Data` 中的[原所有者对象引用](https://learn.microsoft.com/en-us/windows/win32/api/ole2/nf-ole2-oleflushclipboard)。遇到 `EnterpriseDataProtectionId` 时，仅在记事本纯文本、[Windows 报告未启用 WIP](https://learn.microsoft.com/en-us/uwp/api/windows.security.enterprisedata.protectionpolicymanager.isprotectionenabled)、系统返回空句柄且无错误时允许省略这条声明。有实际载荷、其他来源、策略未知或包含额外格式时均拒绝。该检查不代表已识别所有数据保护策略。
 - 触发前复核请求、前台、焦点、密码属性和剪贴板序号。UIA 明确读到纯空白时直接结束。
-- 触发后最多轮询约 650 ms。只处理新序号且[所有者](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getclipboardowner)符合目标的内容。读取失败、纯空白、用户关闭或请求被替代时，仍对已确认的写入尝试恢复。恢复前在同一次锁定中复核所有者和序号，发现变化就保留新内容。
+- 触发后最多轮询约 650 ms。只处理新序号且[所有者](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getclipboardowner)符合目标的内容。读取失败、纯空白、用户关闭或请求被替代时，仍对已确认的写入尝试恢复。从读取新文本到恢复完成保持[同一次锁定](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-openclipboard)，写回前复核所有者和序号，发现变化就保留新内容。
 - 恢复的是已备份的格式和数据，无法恢复原所有者、序号、历史或延迟渲染行为。发出按键和目标写入之间无法一直持锁。同进程在首次观察前的其他复制、迟到写入、失去所有者、进程异常退出和[写回失败](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setclipboarddata)仍可能导致误判或恢复不完整。遇到异常先检查剪贴板，停止在重要数据上使用。
 - 目标仍在发布数据时继续等待。采集到候选序号后，拿到锁时若序号又变化，即使还是同一进程也拒绝本次读取和恢复。详见[剪贴板安全性实测与复测命令](archive/phase-0/clipboard-safety.md)。常规测试不接触当前剪贴板。

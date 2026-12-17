@@ -31,6 +31,7 @@ $manual = @(
     'desktop::tests::hotkeys_released_on_desktop'
     'desktop::tests::c08_tray_drop_releases_both_hotkeys_before_restart'
     'copy::snapshot::probe::guarded_desktop'
+    'copy::snapshot::probe::compare_desktop_snapshot'
     'copy::snapshot::probe::notepad_rewrite'
     'copy::snapshot::station::isolated_clipboard'
     'classic_edit_copy'

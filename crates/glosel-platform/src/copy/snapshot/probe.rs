@@ -1,4 +1,4 @@
-//! 显式运行的 Win32 剪贴板验证。仅写入公开样例，随时发现其他写入就停止。
+//! Win32 快照验证。访问桌面的测试必须显式运行，写入测试仅用公开样例。
 use super::*;
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
 use windows_sys::Win32::System::Ole::{CF_DIB, CF_HDROP};
@@ -101,16 +101,36 @@ impl Session {
         let rtf = registered("Rich Text Format")?;
         let html_data = html_sample();
         let rtf_data = b"{\\rtf1\\ansi\\b Glosel}\0";
+        let url = wide("https://example.invalid/Glosel");
+        let web = [
+            (html, html_data.as_bytes()),
+            (rtf, rtf_data.as_slice()),
+            (registered("UniformResourceLocatorW")?, url.as_slice()),
+            (
+                registered("Chromium internal source RFH token")?,
+                b"\0Glosel\xff\0sample",
+            ),
+            (
+                registered("Chromium internal source URL")?,
+                b"https://example.invalid/\0",
+            ),
+            (
+                registered("Web Custom Format Map")?,
+                br#"{"text/example":"Web Custom Format0"}"#,
+            ),
+            (registered("Web Custom Format0")?, b"Glosel\0sample"),
+        ];
         let mut rich = text("Glosel")?;
-        rich.0.push((html, Block::duplicate(html_data.as_bytes())?));
-        rich.0.push((rtf, Block::duplicate(rtf_data)?));
+        for (id, data) in web {
+            rich.0.push((id, Block::duplicate(data)?));
+        }
         self.replace(rich, false, "Glosel")?;
         let (_, saved) = self.checked()?.save()?;
         self.replace(text("选区🦀\r\nB")?, true, "选区🦀\r\nB")?;
         self.verify_text("选区🦀\r\nB")?;
         self.replace(saved, false, "Glosel")?;
         self.verify_text("Glosel")?;
-        for (id, expected) in [(html, html_data.as_bytes()), (rtf, rtf_data.as_slice())] {
+        for (id, expected) in web {
             self.checked()?.read(id, LIMIT, |data| {
                 if !data.starts_with(expected) {
                     return Err(CopyError::RestoreFailed);
@@ -119,7 +139,7 @@ impl Session {
             })?;
         }
         println!(
-            "PASS Unicode + HTML + RTF, elapsed_us={}",
+            "PASS Unicode + HTML + RTF + browser formats, elapsed_us={}",
             start.elapsed().as_micros()
         );
 
@@ -325,4 +345,88 @@ fn notepad_rewrite() -> TestResult {
         println!("PASS external Notepad write preserved, sequence and owner unchanged");
         Ok(())
     })
+}
+
+fn compare_block(block: &Block, bytes: &[u8]) -> TestResult {
+    // SAFETY: 快照由本线程独占，检查实际分配长度后短暂锁定，只读比较。
+    unsafe {
+        if GlobalSize(block.0) != bytes.len() {
+            return Err(CopyError::Changed);
+        }
+        let ptr = GlobalLock(block.0);
+        if ptr.is_null() {
+            return Err(CopyError::Unavailable);
+        }
+        let equal = std::slice::from_raw_parts(ptr.cast::<u8>(), bytes.len()) == bytes;
+        GlobalUnlock(block.0);
+        equal.then_some(()).ok_or(CopyError::Changed)
+    }
+}
+
+// 只使用私有内存，不打开系统剪贴板。来源标识和自定义数据可能包含零字节和非 UTF-8 内容。
+#[test]
+fn binary_snapshot_preserves_bytes_beyond_nul() -> TestResult {
+    let mut bytes = [0, 0xff, 0x93, 0, 4, 0, 5, 0, 6, 7, 8, 9, 0, 1, 2, 3];
+    let block = Block::duplicate(&bytes)?;
+    compare_block(&block, &bytes)?;
+    bytes[15] ^= 1;
+    assert!(matches!(
+        compare_block(&block, &bytes),
+        Err(CopyError::Changed)
+    ));
+    Ok(())
+}
+
+// 只读核对系统当前暴露的格式与 HGLOBAL 字节。既不记录数据，也不写回快照。
+fn compare_blocks(lock: &Locked<'_>, saved: &Snapshot) -> TestResult {
+    let ids = lock.formats()?;
+    if !ids.iter().copied().eq(saved.0.iter().map(|(id, _)| *id)) {
+        return Err(CopyError::Changed);
+    }
+    for (id, block) in &saved.0 {
+        lock.read(*id, LIMIT, |bytes| compare_block(block, bytes))?;
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "需明确授权后只读备份当前桌面剪贴板，可选等待一次外部取词后比对"]
+fn compare_desktop_snapshot() -> TestResult {
+    let window = Window::new()?;
+    let (original, saved) = {
+        let lock = window.lock()?;
+        let (original, saved) = lock.save()?;
+        compare_blocks(&lock, &saved)?;
+        if original != sequence() {
+            return Err(CopyError::Changed);
+        }
+        (original, saved)
+    };
+    println!("READY formats={} byte_match=true", saved.0.len());
+    if std::env::var_os("GLOSEL_VERIFY_RESTORE").as_deref() != Some("1".as_ref()) {
+        return Ok(());
+    }
+    let start = Instant::now();
+    while sequence() == original {
+        if start.elapsed() > Duration::from_secs(60) {
+            return Err(CopyError::Unavailable);
+        }
+        thread::sleep(Duration::from_millis(15));
+    }
+    // 只观测下一次变化。先给受限复制事务时间完成，不持锁阻塞读取或恢复。
+    thread::sleep(Duration::from_millis(1500));
+    let lock = window.lock()?;
+    let after = sequence();
+    if after == 0 || after == original {
+        return Err(CopyError::Changed);
+    }
+    compare_blocks(&lock, &saved)?;
+    if sequence() != after {
+        return Err(CopyError::Changed);
+    }
+    println!(
+        "PASS formats={} order_match=true byte_match=true",
+        saved.0.len()
+    );
+    Ok(())
 }

@@ -147,6 +147,24 @@ fn late_write_at_1300_ms_warns_without_delivering_or_replaying_snapshot() {
 }
 
 #[test]
+fn multi_format_copy_waits_for_publication_and_rejects_a_later_write() {
+    let mut samples = [(10, false), (11, true), (12, true), (13, false)].into_iter();
+    let observed = wait_for_update(
+        10,
+        true,
+        || {
+            let (seq, publishing) = samples.next().unwrap();
+            (Duration::from_millis(8), seq, publishing)
+        },
+        || {},
+    )
+    .unwrap();
+    assert_eq!(observed, 13);
+    assert!(stable_update(10, observed, 13));
+    assert!(!stable_update(10, observed, 14));
+}
+
+#[test]
 fn finished_dispatch_without_a_write_differs_from_an_incomplete_publication() {
     for (observed, publishing) in [(10, false), (10, true), (0, false), (11, true), (11, false)] {
         let result = wait_for_update(

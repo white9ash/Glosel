@@ -123,25 +123,48 @@ pub(super) fn sequence() -> u32 {
     unsafe { GetClipboardSequenceNumber() }
 }
 
+const MAX_FORMATS: usize = 32;
+
+// Chromium 把网页自定义格式映射为有界的十进制编号。按确切名称识别，不能只看前缀。
+fn web_custom_format(name: &str) -> bool {
+    name.strip_prefix("Web Custom Format").is_some_and(|index| {
+        !index.is_empty()
+            && index.len() <= 2
+            && (index.len() == 1 || !index.starts_with('0'))
+            && index.bytes().all(|c| c.is_ascii_digit())
+            && index.parse::<usize>().is_ok_and(|n| n < MAX_FORMATS)
+    })
+}
+
 fn supported(format: u32, name: &str) -> bool {
     [CF_UNICODETEXT, CF_TEXT, CF_OEMTEXT, CF_LOCALE]
         .map(u32::from)
         .contains(&format)
-        || (format >= 0xc000
-            && matches!(
-                name,
-                "HTML Format"
-                    | "Rich Text Format"
-                    | "UTF8_STRING"
-                    | "text/html"
-                    | "Chromium Web Custom MIME Data Format"
-                    | "Chromium Web Custom MIME Data Format Map"
-                    | "Chromium Web Custom MIME Data Format 0"
-                    | "Chromium Web Custom MIME Data Format 1"
-                    | "ExcludeClipboardContentFromMonitorProcessing"
-                    | "CanIncludeInClipboardHistory"
-                    | "CanUploadToCloudClipboard"
-            ))
+        || ((0xc000..=0xffff).contains(&format)
+            && (web_custom_format(name)
+                || matches!(
+                    name,
+                    "HTML Format"
+                        // Chromium 在同一批中写入页面标识和来源网址。两个数据块都按原字节备份，
+                        // 不解析、不输出，也不从其他格式推断或重新构造来源。
+                        | "Chromium internal source RFH token"
+                        | "Chromium internal source URL"
+                        | "UniformResourceLocatorW"
+                        | "UniformResourceLocator"
+                        | "text/x-moz-url"
+                        | "Bookmark List"
+                        | "Web Custom Format Map"
+                        | "Rich Text Format"
+                        | "UTF8_STRING"
+                        | "text/html"
+                        | "Chromium Web Custom MIME Data Format"
+                        | "Chromium Web Custom MIME Data Format Map"
+                        | "Chromium Web Custom MIME Data Format 0"
+                        | "Chromium Web Custom MIME Data Format 1"
+                        | "ExcludeClipboardContentFromMonitorProcessing"
+                        | "CanIncludeInClipboardHistory"
+                        | "CanUploadToCloudClipboard"
+                )))
 }
 
 fn notepad_metadata(format: u32, name: &str) -> bool {
@@ -235,7 +258,7 @@ impl Locked<'_> {
                     notepad_text = true;
                     continue;
                 }
-                if !supported(id, &name) || result.len() >= 32 {
+                if !supported(id, &name) || result.len() >= MAX_FORMATS {
                     tracing::info!(stage = "format", id, "不支持的备份格式");
                     return Err(CopyError::UnsafeSnapshot);
                 }
@@ -373,6 +396,45 @@ mod tests {
         assert!(!plain_text_formats(&[1, 7]));
         assert!(!plain_text_formats(&[UNICODE, 2]));
         assert!(!plain_text_formats(&[UNICODE, 0xc001]));
+    }
+
+    #[test]
+    fn c05_web_formats_require_known_names_and_registered_ids() {
+        for name in [
+            "Chromium internal source RFH token",
+            "Chromium internal source URL",
+            "UniformResourceLocatorW",
+            "UniformResourceLocator",
+            "text/x-moz-url",
+            "Bookmark List",
+            "Web Custom Format Map",
+            "Web Custom Format0",
+            "Web Custom Format12",
+            "Web Custom Format31",
+        ] {
+            assert!(supported(0xc010, name), "{name}");
+            assert!(!supported(2, name));
+            assert!(!supported(0x10000, name));
+        }
+        for name in [
+            "Web Custom Format",
+            "Web Custom Format 2",
+            "Web Custom Format00",
+            "Web Custom Format32",
+            "Web Custom Format+1",
+            "Web Custom Format-1",
+            "Web Custom Format1x",
+            "Web Custom Format MapX",
+            "Chromium internal source URL extra",
+            "Chromium internal source RFH token extra",
+            "WebKit Smart Paste Format",
+            "FileContents",
+            "FileGroupDescriptorW",
+            "Object Descriptor",
+            "Ole Private Data",
+        ] {
+            assert!(!supported(0xc010, name), "{name}");
+        }
     }
 
     #[test]
