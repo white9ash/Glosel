@@ -221,7 +221,13 @@ Word 16.0.20326.20468 以 UTF-8 打开[双入口样例](../../fixtures/Glosel-P1
 当前实现默认忽略 Code.exe 和 Code - Insiders.exe。以下是 0.2.0 版扩展的验收方法。下方旧版读屏和 F24 记录只保留为历史对照，旧命令与绑定不再适用。
 
 - **离线**　运行 `node --test integrations/vscode/extension.test.js`、`python -I -X utf8 scripts/build_vscode.py` 和 `./scripts/check.ps1`。覆盖预览不传正文、复核版本、等长改选、空白与多选、失焦、凭据不符、管道收发、默认关闭、开关保存和旧规则撤销。Windows 管道单测只用测试进程和合成数据。
-- **桌面待验**　使用独立配置的离线常驻版与独立 VS Code 用户、扩展目录，打开[纯文本样例](../../fixtures/Glosel-P02.txt)。关闭开关时，双击和 Alt+Q 都应无弹窗。开启并保存，未安装时检查连接应显示未连接。将 `target/glosel-selection.vsix` 安装到独立扩展目录，常规启动，保持默认读屏设置。选中 GloselAlpha 后点图标，再选中 GloselBravo 按 Alt+Q，分别核对本地词条、焦点和剪贴板。取消选区、多选、改选后点旧图标、停用扩展、关闭开关时均不得查询旧文本。
+- **桌面复验步骤**　使用独立配置的离线常驻版与独立 VS Code 用户、扩展目录，打开[纯文本样例](../../fixtures/Glosel-P02.txt)。关闭开关时，双击和 Alt+Q 都应无弹窗。开启并保存，未安装时检查连接应显示未连接。将 `target/glosel-selection.vsix` 安装到独立扩展目录，常规启动，保持默认读屏设置。选中 GloselAlpha 后点图标，再选中 GloselBravo 按 Alt+Q，分别核对本地词条、焦点和剪贴板。取消选区、多选、改选后点旧图标、停用扩展、关闭开关时均不得查询旧文本。
+
+**2026-12-17 桌面验证**　VS Code 1.150.0 独立用户目录、独立扩展目录、受限模式，未修改读屏设置。通过 VS Code CLI 在隔离目录安装 0.2.0 VSIX。Glosel 使用便携离线配置和两条公开测试词条，关闭模拟复制，未调用在线翻译。
+
+- `7d7a937` 默认关闭，即使扩展已运行，双击和 Alt+Q 均无弹窗。独立设置窗口只改 VS Code 开关，显示一项待保存、扩展已连接。保存后重启常驻进程，首次双击生成图标，快捷键命中本地词典。按右箭头取消后 Alt+Q 提示「未选中文字」，未查旧词。
+- `7552f08` 使用 `--measure-phase2` 观察窗口。重新启动编辑器，扩展就绪后首次双击 GloselBravo 出现图标。改选 GloselAlpha 和 GloselBravo 分别按 Alt+Q，核对到「第一行完整选词匹配」和「第二行完整选词匹配」，两次焦点检查均通过。日志只显示 `source=VsCode`，不含选区版本。
+- Computer Use 单独点击图标时会激活其窗口，本次复核未查库。真实鼠标点击仍待确认。未通过设置安装到个人目录，未实测 Insiders。
 
 ### C02　默认编辑器与 PDF
 
