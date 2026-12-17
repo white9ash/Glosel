@@ -273,6 +273,65 @@ fn resident_keeps_source_and_confines_only_copied_text_to_dictionary() {
 }
 
 #[test]
+fn c02_web_row_must_match_before_a_single_lookup() {
+    let plan = plan();
+    let path = Some("C:/msedge.exe");
+    let point = Anchor { x: 12, y: 20 };
+    for (source, top, accept) in [
+        (Focused, 1., false),
+        (WebTableRow, 2., false),
+        (WebTableRow, 1., true),
+    ] {
+        let (tx, rx) = async_channel::bounded(1);
+        let mut flow = Coordinator::new(tx);
+        let Action::Preview(id, ..) = flow.apply(Input::Release(1, point, Instant::now())) else {
+            panic!()
+        };
+        let read = |source, top| {
+            let mut job = rx.try_recv().unwrap();
+            let result = execute(
+                &mut job,
+                &plan,
+                path,
+                |mode| {
+                    // 即使 Edge PDF 的复制已获准，网页预览和复核也只能只读。
+                    assert!(matches!(mode, CopyMode::Off));
+                    let mut snapshot = selected(source);
+                    snapshot.bounds = vec![Some([top; 8])];
+                    Ok(snapshot)
+                },
+                |_, _| panic!("复核前不能查库"),
+            );
+            (job, result)
+        };
+        assert!(flow.deliver(read(WebTableRow, 1.), |_| true).is_none());
+        let when = flow.icon_deadline().unwrap().1;
+        assert_eq!(flow.icon_target(id, when), Some((1, point)));
+        flow.apply(Input::Click(id, Instant::now()));
+        let next = flow.deliver(read(source, top), |_| true);
+        if accept {
+            assert!(matches!(next, Some(Delivery::Querying(current, Some(_))) if current == id));
+            let mut query = rx.try_recv().unwrap();
+            let result = execute(
+                &mut query,
+                &plan,
+                path,
+                |_| panic!(),
+                |text, local| {
+                    assert!(!local);
+                    Lookup::Text(text)
+                },
+            );
+            assert!(matches!(flow.deliver((query, result), |_| true),
+                Some(Delivery::Finished(_, _, Access::AllowConfigured, Ok(Lookup::Text(text)))) if text == " bilingual\r\n"));
+        } else {
+            assert!(next.is_none());
+        }
+        assert!(rx.is_empty());
+    }
+}
+
+#[test]
 fn deny_before_read_and_reject_mismatched_source_or_changed_identity() {
     let plan = plan();
     let (tx, rx) = async_channel::bounded(1);

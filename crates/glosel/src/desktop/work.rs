@@ -163,10 +163,11 @@ fn execute<T>(
     if !mode.allows_source(selection.source) {
         return Err(SelectionError::Denied);
     }
-    if selection.text.trim().is_empty()
-        || (matches!(job.work, Work::Preview(_))
-            && !glosel_core::filter::icon_allowed(&selection.text))
-    {
+    if selection.text.trim().is_empty() {
+        return Err(SelectionError::Empty);
+    }
+    if matches!(job.work, Work::Preview(_)) && !glosel_core::filter::icon_allowed(&selection.text) {
+        tracing::debug!(target:"glosel_perf",stage="icon_filtered",id=?job.id);
         return Err(SelectionError::Empty);
     }
     job.identity = path.map(str::to_owned);
@@ -823,6 +824,7 @@ mod tests {
             "text",
             "bounds",
             "source",
+            "web_row_source",
             "focus",
             "denied",
             "excluded",
@@ -850,6 +852,7 @@ mod tests {
                         "text" => current.text = "GloselBravo".into(),
                         "bounds" => current.bounds = vec![Some([2.; 8])],
                         "source" => current.source = SelectionSource::ParentDocument,
+                        "web_row_source" => current.source = SelectionSource::WebTableRow,
                         "empty" => current.text.clear(),
                         "denied" | "excluded" => panic!("无权限时不应读取"),
                         "protected" => return Err(SelectionError::Protected),

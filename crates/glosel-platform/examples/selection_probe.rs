@@ -12,18 +12,20 @@ fn main() -> std::process::ExitCode {
     let case = args.next().unwrap_or_default();
     let mut wait = false;
     let mut series = false;
+    let mut compare = false;
     let flags_ok = args.all(|arg| match arg.as_str() {
         "--wait" => !std::mem::replace(&mut wait, true),
         "--series" => !std::mem::replace(&mut series, true),
+        "--compare" => !std::mem::replace(&mut compare, true),
         _ => false,
     });
     if !matches!(
         case.as_str(),
-        "a" | "b" | "lines" | "d" | "right" | "empty" | "protected" | "token"
+        "a" | "b" | "lines" | "d" | "right" | "empty" | "protected" | "token" | "changed"
     ) || !flags_ok
     {
         eprintln!(
-            "用法 selection_probe <a|b|lines|d|right|empty|protected|token> [--wait] [--series]"
+            "用法 selection_probe <a|b|lines|d|right|empty|protected|token|changed> [--wait] [--series] [--compare]"
         );
         return ExitCode::FAILURE;
     }
@@ -62,25 +64,48 @@ fn main() -> std::process::ExitCode {
             return ExitCode::FAILURE;
         }
         let start = Instant::now();
-        let (result, timing) = target.measure_hotkey(&CopyMode::Off, || true);
+        let live = || {
+            start.elapsed() < glosel_core::interaction::READ_LIMIT
+                && is_sample()
+                && sequence() == before
+        };
+        let (result, timing) = target.measure_hotkey(&CopyMode::Off, live);
         let elapsed = start.elapsed().as_secs_f64() * 1000.;
+        // 只对符合预期的公开词做两次快照，模拟预览和点击复核，不显示窗口。
+        if compare
+            && let Ok((value, source)) = &result
+            && classify(value) == case
+        {
+            let first = target.read_preview(live);
+            let same = first.is_ok_and(|preview| {
+                preview.text == *value
+                    && preview.source == *source
+                    && target.read_preview(live).is_ok_and(|next| next == preview)
+            });
+            print!("preview_match={same} ");
+            matched &= same;
+        }
         let after = sequence();
         let focus = target.is_current() && is_sample();
         let clipboard = before != 0 && before == after;
-        let status = match result {
-            Ok((value, source)) => {
-                print!("source={source:?} ");
-                classify(&value)
+        let status = if start.elapsed() >= glosel_core::interaction::READ_LIMIT {
+            "timeout"
+        } else {
+            match result {
+                Ok((value, source)) => {
+                    print!("source={source:?} ");
+                    classify(&value)
+                }
+                Err(SelectionError::Empty) => "empty",
+                Err(SelectionError::EditorUnavailable) => "editor_unavailable",
+                Err(SelectionError::PdfUnavailable) => "pdf_unavailable",
+                Err(SelectionError::Protected) => "protected",
+                Err(SelectionError::Unsupported) => "unsupported",
+                Err(SelectionError::Changed) => "changed",
+                Err(SelectionError::Automation(_)) => "automation",
+                Err(SelectionError::Copy(_)) => "copy_error",
+                Err(SelectionError::Denied) => "denied",
             }
-            Err(SelectionError::Empty) => "empty",
-            Err(SelectionError::EditorUnavailable) => "editor_unavailable",
-            Err(SelectionError::PdfUnavailable) => "pdf_unavailable",
-            Err(SelectionError::Protected) => "protected",
-            Err(SelectionError::Unsupported) => "unsupported",
-            Err(SelectionError::Changed) => "changed",
-            Err(SelectionError::Automation(_)) => "automation",
-            Err(SelectionError::Copy(_)) => "copy_error",
-            Err(SelectionError::Denied) => "denied",
         };
         println!(
             "case={case} status={status} ms={elapsed:.2} focus_stable={focus} clipboard_stable={clipboard} index={index} {timing}"

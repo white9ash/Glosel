@@ -3,13 +3,31 @@
 <meta charset="utf-8">
 <title>Glosel-P02</title>
 <style>
-body { margin: 10vh 10vw; background: #f6faf9; color: #143e47; }
-pre { border-left: 5px solid #148975; padding: 0 30px; font: 32px/2 Consolas, monospace; }
+body { margin: 3vh 5vw; background: #f6faf9; color: #143e47; }
+pre { border-left: 5px solid #148975; padding: 0 20px; font: 26px/1.5 Consolas, monospace; }
+section { display: flex; flex-wrap: wrap; gap: 32px; }
+table { border-collapse: collapse; font: 24px/1.5 Consolas, monospace; }
+caption { color: #106c60; text-align: left; font: 16px/2 system-ui; }
+td { padding: 4px 16px; border: 1px solid #759790; }
+tr:focus { outline: 3px solid #148975; }
 label { display: block; margin: 18px 0; font: 16px/1.6 system-ui; }
 input, textarea { display: block; width: min(90%, 480px); padding: 6px 12px; font: 24px/1.4 Consolas, monospace; }
 </style>
 <pre>GloselAlpha
 GloselBravo</pre>
+<!-- 两组表格内容相同，右侧行可在鼠标选择时获得焦点。 -->
+<section>
+  <table>
+    <caption>Control</caption>
+    <tr><td>GloselAlpha</td></tr>
+    <tr><td>GloselBravo</td></tr>
+  </table>
+  <table>
+    <caption>Focusable row</caption>
+    <tr tabindex="-1"><td>GloselAlpha</td></tr>
+    <tr tabindex="-1"><td>GloselBravo</td></tr>
+  </table>
+</section>
 <label>Text
   <input type="text" value="GloselAlpha" autocomplete="off" spellcheck="false">
 </label>

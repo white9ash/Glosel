@@ -23,18 +23,38 @@ pub(crate) enum Stage {
 
 const COUNT: usize = Stage::Restore as usize + 1;
 
-/// 单次取词的非重叠阶段计时。格式化时只输出微秒数和目标复核次数。
+/// 单次取词的非重叠阶段计时。只输出耗时、复核次数和选区范围类别。
 #[derive(Default)]
 pub struct SelectionTimings {
     elapsed: [Cell<Duration>; COUNT],
     checks: Cell<u32>,
     total: Duration,
+    ranges: Cell<Option<&'static str>>,
 }
 
 #[derive(Clone, Copy, Default)]
 pub(crate) struct Profile<'a>(Option<&'a SelectionTimings>);
 
 impl Profile<'_> {
+    pub(crate) fn range_count(self, count: i32) {
+        if let Some(stats) = self.0 {
+            stats.ranges.set(Some(match count {
+                0 => "none",
+                1 => "single",
+                _ => "multiple",
+            }));
+        }
+    }
+
+    pub(crate) fn check_caret(self, collapsed: impl FnOnce() -> bool) {
+        if let Some(stats) = self.0
+            && stats.ranges.get() == Some("single")
+            && collapsed()
+        {
+            stats.ranges.set(Some("caret"));
+        }
+    }
+
     pub(crate) fn time<T>(self, stage: Stage, operation: impl FnOnce() -> T) -> T {
         let Some(stats) = self.0 else {
             return operation();
@@ -71,13 +91,37 @@ impl fmt::Display for SelectionTimings {
             rest = rest.saturating_sub(us);
             write!(f, " {label}_us={us}")?;
         }
-        write!(f, " other_us={rest}")
+        write!(f, " other_us={rest}")?;
+        if let Some(kind) = self.ranges.get() {
+            write!(f, " ranges={kind}")?;
+        }
+        Ok(())
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn range_diagnostic_only_checks_single_measured_ranges() {
+        Profile::default().check_caret(|| panic!("普通取词不探测端点"));
+        for (count, collapsed, expected) in [
+            (0, false, "none"),
+            (1, true, "caret"),
+            (1, false, "single"),
+            (2, false, "multiple"),
+        ] {
+            let (_, stats) = measure(|p| {
+                p.range_count(count);
+                p.check_caret(|| {
+                    assert_eq!(count, 1);
+                    collapsed
+                })
+            });
+            assert!(stats.to_string().ends_with(&format!("ranges={expected}")));
+        }
+    }
 
     #[test]
     fn accumulates_checks_and_preserves_errors_without_logging_result() {

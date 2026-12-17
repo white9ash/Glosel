@@ -2,7 +2,7 @@
 
 [路线图](../roadmap.md) · [验收矩阵](phase-3-tasks.md#验收矩阵) · [已有实测](verification.md#常用应用选区复测)
 
-2026-12-17，Glosel 基线 `381aefd`。本次查阅公开源码、产品手册和问题记录，未在同机运行竞品。分支链接反映查阅时的实现。以下实验尚未执行，不据此推断产品间的成功率或速度差距。
+2026-12-17，调研基线 `381aefd`。本次查阅公开源码、产品手册和问题记录，未在同机运行竞品。分支链接反映查阅时的实现。Glosel 已完成[网页表格只读对照](verification.md#网页表格取词)，不据此推断产品间的成功率或速度差距。
 
 **建议先扩大可验证的只读取词范围，保留快捷键的按应用授权回退。** 网页有高亮却读不到、编辑器空选区复制了整行、PDF 返回等长错词是三类问题。第一类可以试着找到真正持有选区的控件，后两类即使获得了文本也需要验证来源和范围。
 
@@ -20,14 +20,14 @@
 
 ### 最值得复现的两个案例
 
-- **网页焦点落在容器。** [selection-hook #18](https://github.com/0xfullex/selection-hook/issues/18)报告给表格行添加 `tabindex="-1"` 后偶发取词失败。维护者定位到焦点在行上，选区由上级文档持有。[Glosel 当前实现](../../crates/glosel-platform/src/selection.rs#L129-L153)只有在焦点控件不支持文本模式且属于 Group 时，才尝试直接父级 Document。这个差异提供了可检验的假设，尚未证明本项目会复现。
+- **网页焦点落在容器。** [selection-hook #18](https://github.com/0xfullex/selection-hook/issues/18)报告给表格行添加 `tabindex="-1"` 后偶发取词失败。Glosel 原先只对 Group 尝试直接父级 Document。本机已复现并增加[网页焦点行适配](../../crates/glosel-platform/src/selection/web_row.rs)，仅沿实测的两级结构查找。
 - **没有选区时扩大读取范围。** [selection-hook 2.1.2 发布说明](https://github.com/0xfullex/selection-hook/releases/tag/v2.1.2)记录了探测整个文档导致 Chrome 和 Edge 卡顿，随后删除该路径。微软也明确[插入点可以返回空范围](https://learn.microsoft.com/windows/win32/api/uiautomationcore/nf-uiautomationcore-itextprovider-getselection)。只查选区，不用整篇正文、控件值或窗口标题猜词。
 
 ## 第一轮实验
 
 ### 1. 先做浏览器只读对照（C01、C02、C04、C12）
 
-1. 在[本地网页样例](../../fixtures/Glosel-P02.html)中计划增加两组内容相同的表格，唯一变量是行上是否有 `tabindex="-1"`。保留普通正文、输入框、文本域和密码框。用 Chrome 和 Edge 普通网页分别双击、正反向拖选 `GloselAlpha` 与 `GloselBravo`，快速改选并切入空输入框。两词等长，逐字核对，未收录不算取词失败。
+1. [本地网页样例](../../fixtures/Glosel-P02.html)中两组表格内容相同，右侧行有 `tabindex="-1"`。保留普通正文、输入框、文本域和密码框。用 Chrome 和 Edge 普通网页分别双击、正反向拖选 `GloselAlpha` 与 `GloselBravo`，快速改选并切入空输入框。两词等长，逐字核对，未收录不算取词失败。
 2. 先跑现有[只读探针](../../crates/glosel-platform/examples/selection_probe.rs)的 a、b、empty、protected 用例。探针直接读选区，不能验证手势。补充分段诊断，区分无文本模式、零范围、插入点、超时和焦点变化。仅当确认是容器无法提供文本模式时，才在探针内比较有限上溯。先试同一浏览器文档内最多三级，只接受可确认属于本次选区的 Document。层数是实验参数。
 3. 遇到输入控件、受保护或属性未知、明确空选区、跨文档、焦点变化立即停止向上查找。先选正文再点输入框、同页另一栏或切换标签，确认不会取到残留高亮。实验关闭模拟复制和联网，保持 PDF 路径不变。
 4. **采用条件**为相同操作下新增正确读取，原有成功场景保持通过，负例零误取，耗时无明显恶化。无法复现、只增加非空结果或无法核对归属时，保留原策略。探针有效后再接入预览、点击复核和快捷键，并补自动回归。

@@ -87,6 +87,36 @@ cargo test --locked --offline -p glosel --bin glosel c07_local_csv_first_word_an
 
 无参模式的图标可见，Computer Use 两次拒绝跨窗口点击，且没有可定位的托盘入口。收起浮窗后按进程号与绝对路径核对并结束两份测试进程。点击验证沿用[基线的交互验收模式](../archive/phase-3/phase-3-baseline.md#构建和隔离)，只在测试配置中另启用生词本快捷键。无参物理点击、托盘退出和用户手测均未计入通过范围。
 
+## 网页表格取词
+
+2026-12-17，Windows 11 x64（26300），Chrome 158.0.8127.108 和 Edge 159.0.4402.55。获授权用 Computer Use 操作[本地网页](../../fixtures/Glosel-P02.html)。只读探针关闭复制和联网，仅比对公开样例，核对焦点和剪贴板序号。桌面探针在交互用户环境运行。沙箱内普通行首次也返回不支持，换到交互用户环境对同一高亮重新核对才成功，分开记录。
+
+**复现。** 基于 `ded64c5` 添加左右两张表。双击左侧 Control 表的首词，两个浏览器都从焦点文档得到 `GloselAlpha`。双击右侧 Focusable row 同词都有完整高亮，原路径均返回 `unsupported`。临时结构检查确认焦点为行，文档在表格上一级。Chrome 的整词末端与 UIA 行范围末端不一致。改用选区所属文本节点、单元格和焦点行的身份核对，不扩展正文范围。
+
+**修复版对照。** Release 探针 SHA-256 前缀 `1373AF6856AE`。每种操作各做一次，正向从首词左端拖到右端，反向从次词右端拖到左端。正确返回时 `--compare` 再取两次预览快照，要求两次的文本、来源与手动读取一致，且两次快照的范围信息一致。
+
+| 操作 | Chrome | Edge |
+| --- | --- | --- |
+| 右表双击、正向、反向 | 次词、首词、次词，3/3 匹配 | 首词、首词、次词，3/3 匹配 |
+| 左表双击 | 首词匹配，来源 Focused | 次词匹配，来源 Focused |
+| 右表首词拖到次词末尾 | changed，拒绝跨行 | changed，拒绝跨行 |
+| 单击 Text 输入框、双击模拟密码框 | empty（caret）、protected | empty（caret）、protected |
+
+右表单词均来自 WebTableRow。Chrome 单击右表首词另测到 empty（none）。以上读数焦点和剪贴板序号均稳定。
+
+**最终复核。** 将归属检查和正文读取改为使用同一个范围对象，诊断只在必要时额外比较端点。Release 探针 SHA-256 前缀 `6AE9140734C3`。右表 Chrome 首词和 Edge 次词分别用 `--series --compare`，各 11/11 匹配，焦点和剪贴板序号稳定。首次手动路径分别为 30.64、27.27 ms，随后十次分别为 6.33–10.63、5.14–7.26 ms，不含两次预览。每组重复读同一高亮，不能作为独立选词成功率。Chrome 反向跨行、Edge 正向跨行均拒绝，Chrome 输入框插入点仍为空。未测试跨标签快速改选、实际快捷键注册、图标点击或译文弹窗。
+
+在浏览器打开上述网页后分别运行下列命令，每次在 5 秒内切回样例并在右表选首词、选次词、跨行拖选、单击 Text 输入框、双击 Masked sample。再用左表核对来源。探针不触发实际翻译。
+
+```powershell
+cargo build --locked --offline --release -p glosel-platform --example selection_probe
+./target/release/examples/selection_probe.exe a --wait --compare
+./target/release/examples/selection_probe.exe b --wait --compare
+./target/release/examples/selection_probe.exe changed --wait
+./target/release/examples/selection_probe.exe empty --wait
+./target/release/examples/selection_probe.exe protected --wait
+```
+
 ## 常用应用选区复测
 
 2026-12-16 使用 Computer Use，沿用上方首次查词的系统、构建和首装目录。运行交互验收模式，保留 200 ms 图标延迟，仅查本地 ECDICT，关闭模拟复制。按界面高亮核对选区，用日志区分触发快捷键、实际查库和词条命中。以下各次弹窗显示时均记录到 `focus_unchanged=true`。

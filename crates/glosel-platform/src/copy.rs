@@ -29,7 +29,9 @@ impl CopyMode {
     /// UIA 结果始终优先，复制结果必须来自本次获准的适配器。
     pub fn allows_source(&self, source: SelectionSource) -> bool {
         match source {
-            SelectionSource::Focused | SelectionSource::ParentDocument => true,
+            SelectionSource::Focused
+            | SelectionSource::ParentDocument
+            | SelectionSource::WebTableRow => true,
             SelectionSource::VsCodeCopy => matches!(self, Self::VsCode),
             SelectionSource::EditCopy => matches!(self, Self::Edit(_)),
             SelectionSource::EdgePdfCopy | SelectionSource::EdgePdfNoRangeCopy => {

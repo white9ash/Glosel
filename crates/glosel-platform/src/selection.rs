@@ -9,12 +9,15 @@ use windows::Win32::{
     UI::{
         Accessibility::{
             CUIAutomation, IUIAutomation, IUIAutomationElement, IUIAutomationTextPattern,
-            IUIAutomationTextRange, IUIAutomationTextRangeArray, UIA_DocumentControlTypeId,
-            UIA_GroupControlTypeId, UIA_PaneControlTypeId, UIA_TextPatternId,
+            IUIAutomationTextRange, IUIAutomationTextRangeArray, UIA_DataItemControlTypeId,
+            UIA_DocumentControlTypeId, UIA_GroupControlTypeId, UIA_PaneControlTypeId,
+            UIA_TextPatternId,
         },
         WindowsAndMessaging::{GUITHREADINFO, GetGUIThreadInfo},
     },
 };
+
+mod web_row;
 
 /// 不携带原文或系统控件信息的取词错误。
 #[derive(Debug, Error)]
@@ -57,6 +60,8 @@ pub enum SelectionSource {
     Focused,
     /// 焦点分组的直接上级文档。
     ParentDocument,
+    /// Chromium 网页文档提供，已核实选区位于当前焦点表格行内。
+    WebTableRow,
     /// VS Code 仅在有选区时生效的编辑器快捷键。
     VsCodeCopy,
     /// 经典 Edit 控件的 WM_COPY。
@@ -127,8 +132,10 @@ fn pattern(element: &IUIAutomationElement) -> Result<IUIAutomationTextPattern, S
 }
 
 fn text_provider(
+    target: Foreground,
     uia: &IUIAutomation,
     focused: &IUIAutomationElement,
+    check: &impl Fn() -> Result<(), SelectionError>,
 ) -> Result<(IUIAutomationTextPattern, SelectionSource), SelectionError> {
     match pattern(focused) {
         Ok(provider) => return Ok((provider, SelectionSource::Focused)),
@@ -141,7 +148,13 @@ fn text_provider(
         if !focused.CurrentHasKeyboardFocus()?.as_bool() {
             return Err(SelectionError::Changed);
         }
-        if focused.CurrentControlType()? != UIA_GroupControlTypeId {
+        let kind = focused.CurrentControlType()?;
+        if kind == UIA_DataItemControlTypeId {
+            check()?;
+            let provider = web_row::provider(target, uia, focused, check)?;
+            return Ok((provider, SelectionSource::WebTableRow));
+        }
+        if kind != UIA_GroupControlTypeId {
             return Err(SelectionError::Unsupported);
         }
         let parent = uia.ControlViewWalker()?.GetParentElement(focused)?;
@@ -663,17 +676,43 @@ impl Foreground {
         check()?;
         // SAFETY: 使用当前 MTA 内的接口；按数组实际长度访问，读取前核对密码属性。
         unsafe {
-            let (pattern, source) =
-                profile.time(Stage::Provider, || text_provider(uia, focused))?;
+            let (pattern, source) = profile.time(Stage::Provider, || {
+                text_provider(self, uia, focused, &check)
+            })?;
             check()?;
             let ranges = profile.time(Stage::Uia, || pattern.GetSelection())?;
             check()?;
             let count = profile.time(Stage::Uia, || ranges.Length())?;
+            profile.range_count(count);
+            if source == SelectionSource::WebTableRow {
+                web_row::check_count(count)?;
+            }
             let mut parts = vec![];
             for index in 0..count {
                 let range = profile.time(Stage::Uia, || ranges.GetElement(index))?;
+                if source == SelectionSource::WebTableRow {
+                    check()?;
+                    profile.time(Stage::Recheck, || {
+                        web_row::validate(self, uia, focused, &range, profile)
+                    })?;
+                    check()?;
+                }
                 let part = profile.time(Stage::Uia, || range.GetText(-1))?;
                 check()?;
+                if part.is_empty() && source != SelectionSource::WebTableRow {
+                    // 仅在诊断空返回时额外查端点，正常取词不增加跨进程调用。
+                    profile.check_caret(|| {
+                        use windows::Win32::UI::Accessibility::{
+                            TextPatternRangeEndpoint_End as END,
+                            TextPatternRangeEndpoint_Start as START,
+                        };
+                        profile.time(Stage::Uia, || {
+                            range
+                                .CompareEndpoints(START, &range, END)
+                                .is_ok_and(|n| n == 0)
+                        })
+                    });
+                }
                 if let Some(bounds) = &mut bounds {
                     bounds.push(profile.time(Stage::Bounds, || range_bounds(&range)));
                 }
@@ -795,7 +834,7 @@ mod tests {
         use SelectionSource::*;
         assert_eq!(EdgePdfCopy.with_pdf_range(false), EdgePdfNoRangeCopy);
         assert_eq!(EdgePdfCopy.with_pdf_range(true), EdgePdfCopy);
-        for source in [Focused, ParentDocument, EditCopy, VsCodeCopy] {
+        for source in [Focused, ParentDocument, WebTableRow, EditCopy, VsCodeCopy] {
             assert_eq!(source.with_pdf_range(false), source);
         }
     }
@@ -810,7 +849,12 @@ mod tests {
                 check_sample: false,
             },
         ] {
-            for source in [SelectionSource::Focused, SelectionSource::ParentDocument] {
+            for source in [
+                SelectionSource::Focused,
+                SelectionSource::ParentDocument,
+                SelectionSource::WebTableRow,
+            ] {
+                assert!(mode.allows_source(source));
                 let text = "  甲\r\nβ🙂  ";
                 let value = resolve_uia(&mode, Ok((text.into(), source)), |_| panic!("UIA 已命中"));
                 assert_eq!(value.unwrap(), (text.into(), source));
