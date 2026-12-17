@@ -41,7 +41,7 @@ pub use selection::{Foreground, SelectionError, SelectionSnapshot, SelectionSour
 #[cfg(windows)]
 pub use timing::SelectionTimings;
 #[cfg(windows)]
-pub use vscode::launch_vscode;
+pub use vscode::{is_installed_vscode, launch_vscode};
 
 /// 按所在屏幕 DPI 折算尺寸。优先放在光标后方，空间不足时翻转并限制到工作区内。
 #[cfg(any(windows, test))]

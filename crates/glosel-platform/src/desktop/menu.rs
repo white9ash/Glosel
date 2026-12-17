@@ -19,7 +19,7 @@ fn action(id: i32, enabled: bool) -> Option<Command> {
         1 => Some(Command::ToggleIcon(!enabled)),
         2 => Some(Command::Vocabulary),
         3 => Some(Command::Preferences),
-        4 => Some(Command::LaunchVsCode),
+        4 => Some(Command::LaunchVsCode(None)),
         5 => Some(Command::About),
         6 => Some(Command::Quit),
         _ => None,
@@ -85,7 +85,7 @@ fn b19_menu_order_toggle_and_cancel() {
     assert!(matches!(action(1, true), Some(Command::ToggleIcon(false))));
     assert!(matches!(action(2, true), Some(Command::Vocabulary)));
     assert!(matches!(action(3, true), Some(Command::Preferences)));
-    assert!(matches!(action(4, true), Some(Command::LaunchVsCode)));
+    assert!(matches!(action(4, true), Some(Command::LaunchVsCode(None))));
     assert!(matches!(action(5, true), Some(Command::About)));
     assert!(matches!(action(6, true), Some(Command::Quit)));
     assert!(action(0, true).is_none());

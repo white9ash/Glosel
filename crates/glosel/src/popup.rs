@@ -159,6 +159,7 @@ pub struct Popup {
     copied: bool,
     copy_feedback: Option<Task<()>>,
     missing_dictionary: bool,
+    offer_editor_window: bool,
     mode: DisplayMode,
     source: Source,
 }
@@ -323,6 +324,11 @@ impl Popup {
                 self.begin(Source::Selection);
                 self.mode = DisplayMode::Failure(message);
             }
+            Update::OfferEditorWindow(message) => {
+                self.begin(Source::Selection);
+                self.mode = DisplayMode::Failure(message);
+                self.offer_editor_window = true;
+            }
             Update::End(Err(error)) => self.fail(error),
             Update::End(Ok(())) => {
                 if let DisplayMode::Querying(kind) = self.mode
@@ -454,6 +460,18 @@ impl Popup {
         }
     }
 
+    fn editor_window_command(
+        &self,
+        id: Option<RequestId>,
+        revision: u64,
+    ) -> Option<glosel_platform::Command> {
+        if id.is_some() && self.id == id && self.revision == revision && self.offer_editor_window {
+            Some(glosel_platform::Command::LaunchVsCode(id))
+        } else {
+            None
+        }
+    }
+
     fn header(&self, p: Palette, cx: &mut Context<Self>) -> Div {
         let id = self.id;
         let revision = self.revision;
@@ -496,6 +514,20 @@ impl Popup {
             .justify_end()
             .gap_1()
             .children(self.favorite_button(p, cx))
+            .when(
+                self.offer_editor_window && cx.has_global::<SettingsLink>(),
+                |header| {
+                    header.child(
+                        action_button(p, "editor-window", "\u{e8a7}", "新开 VS Code 窗口")
+                            .text_color(p.accent)
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                if let Some(command) = this.editor_window_command(id, revision) {
+                                    let _ = cx.global::<SettingsLink>().0.try_send(command);
+                                }
+                            })),
+                    )
+                },
+            )
             .when(
                 self.missing_dictionary && cx.has_global::<SettingsLink>(),
                 |header| {

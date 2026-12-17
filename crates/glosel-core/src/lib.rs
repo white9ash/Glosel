@@ -137,6 +137,8 @@ pub enum Update {
     EmptySelection,
     /// 取词或样例校验失败。仅传入不含选区的本地提示。
     SelectionFailed(String),
+    /// 当前编辑器未提供选区，可由用户主动新开窗口。只携带本地提示。
+    OfferEditorWindow(String),
     /// 词条或译文完整交付，或发生查询错误。
     End(Result<(), Failure>),
 }
@@ -145,7 +147,10 @@ impl Update {
     fn is_terminal(&self) -> bool {
         matches!(
             self,
-            Self::EmptySelection | Self::SelectionFailed(_) | Self::End(_)
+            Self::EmptySelection
+                | Self::SelectionFailed(_)
+                | Self::OfferEditorWindow(_)
+                | Self::End(_)
         )
     }
 }

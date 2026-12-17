@@ -156,7 +156,9 @@ fn execute<T>(
                             .any(|exe| name.eq_ignore_ascii_case(exe))
                     }) =>
         {
-            return Err(SelectionError::EditorUnavailable);
+            return Err(SelectionError::EditorUnavailable {
+                can_launch: path.is_some_and(glosel_platform::is_installed_vscode),
+            });
         }
         result => result?,
     };

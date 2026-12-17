@@ -210,8 +210,8 @@ pub enum Command {
     Vocabulary,
     /// 打开或激活设置。
     Preferences,
-    /// 主动为本次 VS Code 进程启用读屏优化。
-    LaunchVsCode,
+    /// 主动新开 VS Code 窗口。托盘不带编号，弹窗操作必须与当前请求匹配。
+    LaunchVsCode(Option<RequestId>),
     /// 从当前缺库提示进入设置，不附带选区。
     DictionarySettings(RequestId),
     /// 显示版本信息。

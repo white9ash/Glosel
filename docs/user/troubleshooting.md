@@ -22,7 +22,7 @@
 | Chrome、Edge 网页列表 | [可聚焦列表项](../developer/verification.md#网页列表取词)支持选择单项内的直接文本。跨项或嵌套内容无法确认归属时，请缩小选区重试 |
 | Windows 10 记事本 | 若按 Alt + Q 提示「该控件不支持 UIA 取词」，请按下方步骤做[同词对照](#windows-10-记事本取词)。此时尚未查词 |
 | Word | [双击复测](../archive/phase-3/phase-3-word.md)可查词，预览有时较慢。等待图标出现，或试翻译快捷键。连续改选会取消旧查询 |
-| VS Code | 有高亮却读不到时，保存文件并完全退出编辑器，从 Glosel 托盘选「启动 VS Code（读屏优化）」。默认位置以外的安装可试 `editor.accessibilitySupport = on`。[使用说明](usage.md#vs-code-与-edge-pdf)列出了影响和恢复方法，无需更改工作区信任 |
+| VS Code | 有高亮却没图标时，先按翻译快捷键。未读到选区可点「新开 VS Code 窗口」，或保存工作后按 F1 执行 `Developer: Reload Window`。看到读屏优化后再选词。[使用说明](usage.md#vs-code-与-edge-pdf)列出了其他方法和影响，无需更改工作区信任 |
 | Edge 内置 PDF | 单行部分选择也可能错位。遇到「无法确认 PDF 选区」时不会提交查询。先双击完整单词，末词或跨行仍读不到时用 Chrome 打开同一文件。核对内容前保持离线 |
 | Zotero 内置 PDF | [Zotero 10 双栏样例](../developer/verification.md#c02双栏-pdf-对照与-zotero)已验证同页整词、部分单词和单栏内跨行。先确认实际高亮，再按 Alt + Q。若查找后拖选没有高亮，可重开阅读标签。跨页选择请分开查询 |
 

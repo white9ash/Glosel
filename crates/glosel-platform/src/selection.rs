@@ -39,9 +39,12 @@ pub enum SelectionError {
     Empty,
     /// 编辑器未提供可读选区，无法据此判断用户是否已经选中内容。
     #[error(
-        "未读到 VS Code 选区。若已有高亮，请保存并退出 VS Code，再从 Glosel 托盘选择「启动 VS Code（读屏优化）」，或将 editor.accessibilitySupport 设为 on。"
+        "未读到 VS Code 选区。若文字已高亮，可保存工作后按 F1，执行「开发人员: 重新加载窗口」(Developer: Reload Window)，再试一次。"
     )]
-    EditorUnavailable,
+    EditorUnavailable {
+        /// 仅同一默认安装的稳定版可从本次提示手动打开新窗口。
+        can_launch: bool,
+    },
     /// 阅读器没有提供范围或跨行边界不可靠。
     #[error("无法确认 PDF 选区，未提交。请双击完整单词，或用 Chrome 打开 PDF 后重试。")]
     PdfUnavailable,

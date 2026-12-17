@@ -90,6 +90,9 @@ pub(super) fn finish_lookup(
         Err(SelectionError::Copy(CopyError::RestoreFailed)) => {
             Update::End(Err(Failure::ClipboardRestore))
         }
+        Err(reason @ SelectionError::EditorUnavailable { can_launch: true }) => {
+            Update::OfferEditorWindow(reason.to_string())
+        }
         Err(reason) => {
             tracing::info!(%reason, "未提交翻译");
             Update::SelectionFailed(reason.to_string())
@@ -412,6 +415,18 @@ mod tests {
         for (result, expected) in [
             (Ok(Lookup::Text("　\r\n".into())), Update::EmptySelection),
             (Err(SelectionError::Empty), Update::EmptySelection),
+            (
+                Err(SelectionError::EditorUnavailable { can_launch: true }),
+                Update::OfferEditorWindow(
+                    SelectionError::EditorUnavailable { can_launch: true }.to_string(),
+                ),
+            ),
+            (
+                Err(SelectionError::EditorUnavailable { can_launch: false }),
+                Update::SelectionFailed(
+                    SelectionError::EditorUnavailable { can_launch: false }.to_string(),
+                ),
+            ),
             (
                 Err(SelectionError::Copy(CopyError::Empty)),
                 Update::EmptySelection,

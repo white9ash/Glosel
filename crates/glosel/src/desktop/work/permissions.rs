@@ -92,7 +92,10 @@ fn c02_unreadable_editor_selection_never_submits_or_reuses_previous_text() {
                     SelectionError::Empty | SelectionError::Unsupported
                 ));
             } else {
-                assert!(matches!(reason, SelectionError::EditorUnavailable));
+                assert!(matches!(
+                    reason,
+                    SelectionError::EditorUnavailable { can_launch: false }
+                ));
             }
             assert!(rx.is_empty());
         }

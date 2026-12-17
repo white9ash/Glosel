@@ -507,7 +507,10 @@ fn start_session(
                                 }
                                 Input::Close
                             }
-                            Ok(Command::LaunchVsCode)=>{
+                            Ok(Command::LaunchVsCode(id))=>{
+                                if id.is_some() && flow.popup_id() != id {
+                                    continue;
+                                }
                                 if cx.background_executor().spawn(async { glosel_platform::launch_vscode(None) }).await.is_err() {
                                     notice::show(&mut notice,"无法启动 VS Code。请检查稳定版是否装在默认位置，或在编辑器中将 editor.accessibilitySupport 设为 on。",cx).await;
                                 }

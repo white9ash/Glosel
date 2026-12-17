@@ -324,7 +324,12 @@ piper = false
 
 ## VS Code 与 Edge PDF 取词
 
-VS Code 里文字已高亮却读不到时，先保存文件，退出所有 VS Code 窗口，再右击 Glosel 托盘图标，选择「启动 VS Code（读屏优化）」。也可运行 `glosel.exe --vscode`。看到状态栏显示读屏优化后，重新选词。这个入口适用于默认安装路径的稳定版，已有进程可能忽略新参数。Glosel 不会关闭窗口或写入编辑器设置。下次完全退出后按平常方式启动，即恢复原来的启动方式。
+VS Code 默认设置下，当前窗口可能只向 Glosel 提供插入点。有高亮却没图标时，先按一次翻译快捷键（默认 Alt+Q），让 Glosel 访问编辑器的辅助功能接口。若仍提示未读到选区，可任选一种方式重试。
+
+- 继续使用当前窗口时，先保存工作，再按 F1 搜索并执行「开发人员: 重新加载窗口」(`Developer: Reload Window`)。重载会暂时打断当前窗口中的任务。
+- 希望保留原窗口时，可点提示中的「新开 VS Code 窗口」，在新窗口中自行打开文件。这个按钮仅在来源与默认安装的稳定版路径一致时出现。也可直接在 VS Code 按 Ctrl+Shift+N。
+
+看到状态栏显示读屏优化（Screen Reader Optimized）后，重新选词。若仍未启用，可保存后完全退出 VS Code，再从 Glosel 托盘选择「启动 VS Code（读屏优化）」或运行 `glosel.exe --vscode`。按钮、托盘和命令行都请求新开稳定版窗口，已有进程可能忽略启动参数。Glosel 不传递文件或选区，不会自动重载、关闭窗口或写入编辑器设置。下次完全退出后按平常方式启动，即恢复原来的启动方式。
 
 [读屏优化](https://code.visualstudio.com/docs/configure/accessibility/accessibility)可能影响代码折叠和缩略图等功能。如需每次启动都启用，或使用其他安装路径，可自行把 `editor.accessibilitySupport` 设为 `on`，之后可恢复原值。[本机实测](../developer/verification.md#c02默认编辑器与-pdf)无需解除受限模式或启用模拟复制。
 
