@@ -5,7 +5,7 @@ fn b15_literal_search_order_and_refresh_follow_the_same_snapshot() {
     let mut db = Connection::open_in_memory().unwrap();
     migrate(&mut db, MIGRATIONS).unwrap();
     assert!(
-        search(&mut db, "", Order::Newest, 0)
+        search(&mut db, "", None, Order::Newest, 0)
             .unwrap()
             .items
             .is_empty()
@@ -31,7 +31,7 @@ fn b15_literal_search_order_and_refresh_follow_the_same_snapshot() {
         .unwrap();
     }
     let mut list = |order| {
-        search(&mut db, "", order, 0)
+        search(&mut db, "", None, order, 0)
             .unwrap()
             .items
             .into_iter()
@@ -48,7 +48,7 @@ fn b15_literal_search_order_and_refresh_follow_the_same_snapshot() {
         ("_", 0),
         ("' OR 1=1", 0),
     ] {
-        let page = search(&mut db, query, Order::Newest, 0).unwrap();
+        let page = search(&mut db, query, None, Order::Newest, 0).unwrap();
         assert_eq!(page.count, u64::from(expected != 0));
         if expected != 0 {
             assert_eq!(page.items[0].saved.id, expected);
@@ -56,8 +56,16 @@ fn b15_literal_search_order_and_refresh_follow_the_same_snapshot() {
         }
     }
     assert!(remove(&db, 2).unwrap());
-    assert_eq!(search(&mut db, "考虑", Order::Oldest, 0).unwrap().count, 0);
-    assert_eq!(search(&mut db, "", Order::Oldest, 0).unwrap().count, 2);
+    assert_eq!(
+        search(&mut db, "考虑", None, Order::Oldest, 0)
+            .unwrap()
+            .count,
+        0
+    );
+    assert_eq!(
+        search(&mut db, "", None, Order::Oldest, 0).unwrap().count,
+        2
+    );
 }
 
 #[test]
@@ -67,12 +75,26 @@ fn b15_deleting_last_page_returns_to_the_previous_page() {
     for i in 0..=PAGE_SIZE {
         add(&db, &word(&"a".repeat(i as usize + 1))).unwrap();
     }
-    let last = search(&mut db, "", Order::Newest, u64::MAX).unwrap();
+    add(
+        &db,
+        &Record {
+            kind: EntryKind::Phrase,
+            ..word("take into account")
+        },
+    )
+    .unwrap();
+    let phrases = search(&mut db, "中文", Some(EntryKind::Phrase), Order::Newest, 1).unwrap();
+    assert_eq!(
+        (phrases.count, phrases.index, phrases.items.len()),
+        (1, 0, 1)
+    );
+    assert_eq!(phrases.items[0].saved.record.original, "take into account");
+    let last = search(&mut db, "", Some(EntryKind::Word), Order::Newest, u64::MAX).unwrap();
     assert_eq!(last.index, 1);
     assert_eq!(last.items.len(), 1);
     assert_eq!(last.items[0].saved.id, 1);
     assert!(remove(&db, 1).unwrap());
-    let page = search(&mut db, "", Order::Newest, 1).unwrap();
+    let page = search(&mut db, "", Some(EntryKind::Word), Order::Newest, 1).unwrap();
     assert_eq!(page.index, 0);
     assert_eq!(page.items.len() as u64, PAGE_SIZE);
 }

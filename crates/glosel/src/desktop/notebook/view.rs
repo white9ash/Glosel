@@ -1,0 +1,587 @@
+//! 生词本左右分栏、操作菜单和分页。
+use super::*;
+use crate::{theme::Palette, ui::button};
+
+pub(super) fn date_label(item: &Item) -> &str {
+    match &item.local {
+        Some((_, 0)) => "今天",
+        Some((_, 1)) => "昨天",
+        Some((date, _)) => date.get(..10).unwrap_or(date),
+        None => item.utc.get(..10).unwrap_or(&item.utc),
+    }
+}
+
+fn preview<'a>(definition: &'a str, query: &str) -> &'a str {
+    let text = definition.trim_start();
+    if !query.is_empty() {
+        let term = query.to_ascii_lowercase();
+        if let Some(line) = text
+            .lines()
+            .find(|line| line.to_ascii_lowercase().contains(&term))
+        {
+            return line;
+        }
+    }
+    text.lines().next().unwrap_or_default()
+}
+
+fn column() -> Div {
+    div()
+        .w(relative(0.32))
+        .min_w(px(212.))
+        .max_w(rems(22.))
+        .flex_none()
+}
+
+impl Notebook {
+    fn filters(&self, p: Palette, cx: &mut Context<Self>) -> Div {
+        let oldest = self.results.order == Order::Oldest;
+        let tabs = [
+            ("all-items", "全部", None),
+            ("words", "单词", Some(EntryKind::Word)),
+            ("phrases", "短语", Some(EntryKind::Phrase)),
+        ];
+        div()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .child(div().flex().px_3().pt_3().pb_1().child(self.search.clone()))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .px_2()
+                    .border_b_1()
+                    .border_color(p.divider)
+                    .children(tabs.into_iter().map(|(id, name, kind)| {
+                        let active = self.results.kind == kind;
+                        ui::action(p, id, name)
+                            .aria_toggled(active.into())
+                            .focusable()
+                            .tab_stop(true)
+                            .focus_visible(move |s| s.bg(p.highlight))
+                            .justify_center()
+                            .rounded_none()
+                            .py_2()
+                            .px_1()
+                            .flex_1()
+                            .text_sm()
+                            .border_b_2()
+                            .border_color(if active { p.accent } else { p.surface })
+                            .when(active, |tab| {
+                                tab.text_color(p.accent).font_weight(FontWeight::SEMIBOLD)
+                            })
+                            .hover(move |tab| tab.bg(p.hover))
+                            .child(name)
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                if this.results.kind != kind {
+                                    this.filter(kind, this.results.order, cx);
+                                }
+                            }))
+                    }))
+                    .child(
+                        ui::toolbar_button(
+                            p,
+                            "order",
+                            if oldest { "\u{e74a}" } else { "\u{e74b}" },
+                            if oldest {
+                                "最早优先，切换为最新优先"
+                            } else {
+                                "最新优先，切换为最早优先"
+                            },
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            let next = match this.results.order {
+                                Order::Newest => Order::Oldest,
+                                Order::Oldest => Order::Newest,
+                            };
+                            this.filter(this.results.kind, next, cx);
+                        })),
+                    ),
+            )
+    }
+
+    fn empty(&self, p: Palette, cx: &mut Context<Self>) -> Div {
+        let body = div().flex().flex_1().min_w_0().min_h_0();
+
+        body.p_4()
+            .flex_col()
+            .gap_3()
+            .justify_center()
+            .items_center()
+            .text_color(p.muted)
+            .when(
+                !self.results.loading && self.results.error.is_none(),
+                |body| {
+                    let glyph = if self.results.query.is_empty() && self.results.kind.is_none() {
+                        "\u{e734}"
+                    } else {
+                        "\u{e721}"
+                    };
+                    body.child(
+                        ui::symbol(glyph)
+                            .text_size(rems(1.75))
+                            .line_height(rems(2.))
+                            .text_color(p.mark),
+                    )
+                },
+            )
+            .child(
+                div()
+                    .text_base()
+                    .text_color(p.text)
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(self.results.empty_label()),
+            )
+            .when(
+                !self.results.loading && self.results.error.is_none(),
+                |body| {
+                    if self.results.query.is_empty() && self.results.kind.is_none() {
+                        body.child(
+                            "选中英文单词或短语，点击本地词典弹窗中的空心星，即可在这里复习。",
+                        )
+                    } else {
+                        body.child("试试其他关键词或词条类型。").child(
+                            button(p, "all", "查看全部收藏").on_click(cx.listener(
+                                |this, _, window, cx| {
+                                    if this.busy() {
+                                        return;
+                                    }
+                                    this.results.kind = None;
+                                    this.search.update(cx, |field, cx| field.clear(window, cx));
+                                },
+                            )),
+                        )
+                    }
+                },
+            )
+    }
+
+    fn sidebar(&self, p: Palette, cx: &mut Context<Self>) -> Div {
+        let generation = self.results.generation;
+        let list = div()
+            .id("items")
+            .role(Role::ListBox)
+            .aria_label("收藏列表")
+            .flex_1()
+            .min_h_0()
+            .mr(px(12.))
+            .overflow_y_scroll()
+            .track_scroll(&self.list)
+            .children(
+                self.results
+                    .page
+                    .items
+                    .iter()
+                    .enumerate()
+                    .map(|(index, row)| {
+                        let id = row.saved.id;
+                        let selected = self.results.selected == Some(id);
+                        let record = &row.saved.record;
+                        let label = record
+                            .original
+                            .split_whitespace()
+                            .collect::<Vec<_>>()
+                            .join(" ");
+                        let date = date_label(row);
+                        let group =
+                            index == 0 || date != date_label(&self.results.page.items[index - 1]);
+                        // 分组标题归入首行，滚动句柄的下标始终等于词条下标。
+                        div()
+                            .when(group, |item| {
+                                item.child(
+                                    div()
+                                        .px_4()
+                                        .pt_2()
+                                        .pb_1()
+                                        .text_color(p.muted)
+                                        .text_size(rems(0.8125))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .child(date.to_owned()),
+                                )
+                            })
+                            .child(
+                                div()
+                                    .id(("word", id as u64))
+                                    .role(Role::ListBoxOption)
+                                    .aria_label(label.clone())
+                                    .aria_selected(selected)
+                                    .px_3()
+                                    .py_2()
+                                    .border_l(px(3.))
+                                    .border_color(if selected { p.accent } else { p.surface })
+                                    .cursor_pointer()
+                                    .when(selected, |row| row.bg(p.tint).text_color(p.accent))
+                                    .when(!selected, |row| row.hover(move |s| s.bg(p.hover)))
+                                    .active(move |s| s.bg(p.pressed))
+                                    .child(
+                                        div()
+                                            .truncate()
+                                            .text_size(rems(0.9375))
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .child(label),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .line_height(rems(1.25))
+                                            .text_color(p.muted)
+                                            .truncate()
+                                            .child(
+                                                preview(&record.definition, &self.results.query)
+                                                    .to_owned(),
+                                            ),
+                                    )
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        if !this.busy()
+                                            && !this.results.loading
+                                            && this.results.generation == generation
+                                        {
+                                            this.select(index, cx);
+                                        }
+                                    })),
+                            )
+                            .child(div().ml_3().h(px(1.)).bg(p.divider))
+                    }),
+            );
+
+        let sidebar = column()
+            .relative()
+            .flex()
+            .flex_col()
+            .min_h_0()
+            .border_r_1()
+            .border_color(p.divider)
+            .child(self.filters(p, cx))
+            .child(list);
+        self.scrollbar.attach(sidebar, p, &self.list, cx)
+    }
+
+    fn menu(&self, p: Palette, cx: &mut Context<Self>) -> Div {
+        div()
+            .absolute()
+            .top_full()
+            .right_0()
+            .mt_1()
+            .p_1()
+            .flex()
+            .flex_col()
+            .bg(p.surface)
+            .shadow_md()
+            .rounded(px(6.))
+            .border_1()
+            .border_color(p.divider)
+            .occlude()
+            .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                this.results.menu = None;
+                cx.notify();
+            }))
+    }
+
+    fn controls(&self, id: i64, p: Palette, cx: &mut Context<Self>) -> Div {
+        let generation = self.results.generation;
+        let confirm = self.results.menu == Some(Menu::Confirm(id));
+        let open = self.results.menu == Some(Menu::More) || confirm;
+        let remove = cx.listener(move |this: &mut Self, _: &ClickEvent, _, cx| {
+            if this.results.generation == generation
+                && confirm == (this.results.menu == Some(Menu::Confirm(id)))
+            {
+                this.delete(id, cx);
+            }
+        });
+        div()
+            .relative()
+            .flex()
+            .items_center()
+            .flex_none()
+            .gap_1()
+            .child(
+                ui::toolbar_button(p, "star", "\u{e735}", "取消收藏")
+                    .text_color(p.accent)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if this.results.generation == generation
+                            && !this.busy()
+                            && this.results.selected == Some(id)
+                        {
+                            this.results.menu = Some(Menu::Confirm(id));
+                            cx.notify();
+                        }
+                    })),
+            )
+            .child(
+                ui::toolbar_button(p, "more", "\u{e712}", "更多操作")
+                    .aria_toggled(open.into())
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _, _, cx| {
+                            if !this.busy() && this.results.selected == Some(id) {
+                                this.results.menu = (!open).then_some(Menu::More);
+                                cx.notify();
+                            }
+                        }),
+                    ),
+            )
+            .when(open, |bar| {
+                let label = if confirm {
+                    "确认删除"
+                } else {
+                    "删除词条"
+                };
+                bar.child(deferred(
+                    self.menu(p, cx)
+                        .w(rems(9.))
+                        // 取消放在原菜单位置，避免双击「删除词条」直接确认。
+                        .when(confirm, |menu| {
+                            menu.child(button(p, "cancel", "取消").on_click(cx.listener(
+                                |this, _, _, cx| {
+                                    this.results.menu = None;
+                                    cx.notify();
+                                },
+                            )))
+                        })
+                        .child(
+                            ui::action_button(p, "delete", "\u{e74d}", label)
+                                .text_color(p.danger)
+                                .hover(move |s| s.bg(p.danger_bg))
+                                .on_click(remove),
+                        ),
+                ))
+            })
+    }
+
+    fn panel(&self, p: Palette, cx: &mut Context<Self>) -> Div {
+        let body = div().flex().flex_1().min_h_0().child(self.sidebar(p, cx));
+        let Some(item) = self.results.current() else {
+            return body.child(self.empty(p, cx));
+        };
+        let record = &item.saved.record;
+        let id = item.saved.id;
+        // 超长原文独立滚动，仍给释义和操作留出空间。
+        let title = div()
+            .id(("title", id as u64))
+            .flex_1()
+            .min_w_0()
+            .max_h(rems(5.))
+            .overflow_y_scroll()
+            .child(ui::entry_title(
+                p,
+                record.kind == EntryKind::Word,
+                &record.original,
+            ));
+        let header = div()
+            .flex()
+            .flex_none()
+            .items_start()
+            .px_4()
+            .pt_4()
+            .gap_2()
+            .child(title)
+            .child(self.controls(id, p, cx));
+        body.child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .child(header)
+                .child(div().flex_1().min_h_0().child(self.detail.clone())),
+        )
+    }
+
+    fn header(&self, p: Palette, cx: &mut Context<Self>) -> Div {
+        let open = self.results.menu == Some(Menu::Export);
+        let title = div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .text_base()
+            .font_weight(FontWeight::SEMIBOLD);
+        let title = ui::brand(title, p, Some("生词本".into())).when(
+            !self.results.loading
+                && (self.results.error.is_none() || self.results.current().is_some()),
+            |title| {
+                title.child(
+                    div()
+                        .text_sm()
+                        .font_weight(FontWeight::NORMAL)
+                        .text_color(p.muted)
+                        .child(format!("{} 个词条", self.results.page.count)),
+                )
+            },
+        );
+        let actions = div()
+            .flex()
+            .items_center()
+            .gap_1()
+            .child(
+                ui::action_button(p, "import", "\u{e896}", "导入")
+                    .on_click(cx.listener(|this, _, _, cx| this.exchange(None, cx))),
+            )
+            .child(
+                div()
+                    .relative()
+                    .child(
+                        ui::action_button(p, "export", "\u{e898}", "导出全部")
+                            .child(ui::symbol("\u{e70d}"))
+                            .aria_toggled(open.into())
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(move |this, _, _, cx| {
+                                    if !this.busy() {
+                                        this.results.menu = (!open).then_some(Menu::Export);
+                                        cx.notify();
+                                    }
+                                }),
+                            ),
+                    )
+                    .when(open, |anchor| {
+                        anchor.child(deferred(
+                            self.menu(p, cx).w(rems(10.)).children(
+                                [
+                                    ("csv", "导出全部 CSV", "glosel.csv"),
+                                    ("json", "导出全部 JSON", "glosel.json"),
+                                ]
+                                .into_iter()
+                                .map(|(id, label, name)| {
+                                    button(p, id, label).on_click(cx.listener(
+                                        move |this, _, _, cx| this.exchange(Some(name), cx),
+                                    ))
+                                }),
+                            ),
+                        ))
+                    }),
+            )
+            .child(
+                ui::toolbar_button(p, "refresh", "\u{e72c}", "刷新")
+                    .on_click(cx.listener(|this, _, _, cx| this.load(this.results.page.index, cx))),
+            );
+        ui::header(p)
+            .bg(p.toolbar)
+            .justify_between()
+            .child(title)
+            .child(actions)
+    }
+
+    fn footer(&self, p: Palette, cx: &mut Context<Self>) -> Div {
+        let page = &self.results.page;
+        let pages = page.count.div_ceil(PAGE_SIZE);
+        let index = page.index;
+        let arrow = |id, icon, label, target: Option<u64>| {
+            let button = ui::toolbar_button(p, id, icon, label);
+            match target {
+                Some(target) if !self.results.loading => {
+                    button.on_click(cx.listener(move |this, _, _, cx| this.load(target, cx)))
+                }
+                _ => button.opacity(0.35).cursor_default(),
+            }
+        };
+        let navigation = column()
+            .flex()
+            .justify_center()
+            .items_center()
+            .gap_3()
+            .when(pages > 0, |bar| {
+                bar.child(arrow(
+                    "previous",
+                    "\u{e76b}",
+                    "上一页",
+                    index.checked_sub(1),
+                ))
+                .child(format!("{} / {}", index + 1, pages))
+                .child(arrow(
+                    "next",
+                    "\u{e76c}",
+                    "下一页",
+                    (index + 1 < pages).then_some(index + 1),
+                ))
+            });
+        ui::window_footer(p)
+            .pl_0()
+            .pr_4()
+            .min_h(rems(2.25))
+            .child(navigation)
+            .when(self.results.current().is_some(), |bar| {
+                bar.child(if self.deleting {
+                    "正在删除…"
+                } else {
+                    "↑ ↓  切换词条"
+                })
+            })
+    }
+}
+
+impl Render for Notebook {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let (p, font) = crate::theme::resolve(window, cx);
+        div()
+            .capture_key_down(cx.listener(Self::key))
+            .size_full()
+            .flex()
+            .flex_col()
+            .bg(p.surface)
+            .font_family(font)
+            .text_sm()
+            .text_color(p.text)
+            .line_height(rems(1.375))
+            .when_some(
+                cx.try_global::<crate::desktop::perf::Controls>(),
+                |body, controls| {
+                    use glosel_platform::Command;
+                    body.child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .gap_2()
+                            .mb_2()
+                            .child("离线验收")
+                            .children(
+                                [
+                                    (
+                                        "settings",
+                                        "设置",
+                                        (|| Command::Preferences) as fn() -> Command,
+                                    ),
+                                    // 复用托盘中键命令，核对解压和移动后实际打开的目录。
+                                    ("data-dir", "数据目录", || Command::OpenConfig),
+                                    ("sample", "流式样例", || Command::Demo),
+                                    ("english", "英文样例", || Command::EnglishDemo),
+                                    ("long", "长文样例", || Command::LongDemo),
+                                    ("quit", "退出验收", || Command::Quit),
+                                ]
+                                .into_iter()
+                                .map(|(id, label, command)| {
+                                    let tx = controls.0.clone();
+                                    button(p, id, label).on_click(move |_, _, _| {
+                                        let _ = tx.try_send(command());
+                                    })
+                                }),
+                            ),
+                    )
+                },
+            )
+            .child(self.header(p, cx))
+            .when_some(self.results.error.as_ref(), |body, e| {
+                body.child(
+                    div()
+                        .px_4()
+                        .py_1()
+                        .bg(p.danger_bg)
+                        .text_color(p.danger)
+                        .child(e.to_string()),
+                )
+            })
+            .when_some(self.notice.clone(), |body, text| {
+                body.child(
+                    div()
+                        .px_4()
+                        .py_1()
+                        .bg(p.tint)
+                        .text_color(p.muted)
+                        .child(text),
+                )
+            })
+            .child(self.panel(p, cx))
+            .child(self.footer(p, cx))
+    }
+}

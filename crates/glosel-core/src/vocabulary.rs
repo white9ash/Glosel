@@ -298,7 +298,18 @@ impl Vocabulary {
         order: Order,
         index: u64,
     ) -> Result<Page, VocabularyError> {
-        self.run(move |db| store::search(db, &query, order, index))
+        self.search_filtered(query, None, order, index).await
+    }
+
+    /// 先按收藏时的词条类型和搜索词筛选，再统计条数和分页。类型为空时查询全部类型。
+    pub async fn search_filtered(
+        &self,
+        query: String,
+        kind: Option<EntryKind>,
+        order: Order,
+        index: u64,
+    ) -> Result<Page, VocabularyError> {
+        self.run(move |db| store::search(db, &query, kind, order, index))
             .await
     }
 

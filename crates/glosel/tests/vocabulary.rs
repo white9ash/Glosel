@@ -5,7 +5,7 @@ mod sandbox;
 
 use glosel_core::{
     dictionary::{DictionarySource, EntryKind},
-    vocabulary::{Record, Source, Status, Vocabulary, VocabularyError},
+    vocabulary::{Order, Record, Source, Status, Vocabulary, VocabularyError},
 };
 use glosel_engine::Dictionary;
 use rusqlite::Connection;
@@ -84,6 +84,22 @@ n. 双语使用者'), ('take into account','考虑到');",
     book.close().await.unwrap();
 
     let book = open().await.unwrap();
+    let words = book
+        .search_filtered("考虑".into(), Some(EntryKind::Word), Order::Newest, 0)
+        .await
+        .unwrap();
+    assert_eq!(words.count, 0);
+    let phrases = book
+        .search_filtered(
+            "TAKE into".into(),
+            Some(EntryKind::Phrase),
+            Order::Oldest,
+            0,
+        )
+        .await
+        .unwrap();
+    assert_eq!(phrases.count, 1);
+    assert!(phrases.items[0].saved.record == second);
     assert_eq!(
         book.status().await.unwrap(),
         Status {

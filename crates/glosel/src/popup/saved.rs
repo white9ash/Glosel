@@ -10,7 +10,6 @@ use std::ops::Range;
 
 pub(super) struct Heading {
     pub(super) caption: String,
-    pub(super) original: String,
     pub(super) sounds: Phonetics,
     lemma: Option<String>,
 }
@@ -61,10 +60,6 @@ fn saved_time(item: &Item) -> String {
 impl Popup {
     pub(crate) fn show_saved(&mut self, id: RequestId, item: &Item) {
         let record = &item.saved.record;
-        let kind = match record.kind {
-            EntryKind::Word => "单词",
-            EntryKind::Phrase => "短语",
-        };
         let source = match record.source {
             Source::Ecdict => "ECDICT",
             Source::User => "用户导入",
@@ -75,8 +70,7 @@ impl Popup {
         self.tags = tags(&self.text);
         self.speech = Offer::saved(id, record);
         self.saved = Some(Heading {
-            caption: format!("{kind}  ·  {source}  ·  {}", saved_time(item)),
-            original: record.original.clone(),
+            caption: format!("{source}  ·  {}", saved_time(item)),
             sounds: Phonetics::default(),
             lemma: None,
         });

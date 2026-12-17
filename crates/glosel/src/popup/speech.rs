@@ -324,7 +324,8 @@ impl Popup {
             if let Some(sounds) = sounds.filter(|_| self.is_word()) {
                 let (accent, ipa) = accent_label(action, sounds);
                 button = button
-                    .bg(p.tint)
+                    .when(self.saved.is_none(), |b| b.bg(p.tint))
+                    .when(self.saved.is_some(), |b| b.px_0().text_color(p.muted))
                     .rounded(px(6.))
                     .flex_row_reverse()
                     .gap(px(6.))
@@ -332,7 +333,11 @@ impl Popup {
                         button.child(
                             phonetic_label(p, "", ipa, self.revision)
                                 .text_size(rems(0.875))
-                                .text_color(p.text),
+                                .text_color(if self.saved.is_some() {
+                                    p.muted
+                                } else {
+                                    p.text
+                                }),
                         )
                     })
                     .child(div().flex_none().child(accent));
@@ -360,6 +365,9 @@ impl Popup {
                         }
                     })),
             );
+        }
+        if self.saved.is_some() && self.speech_source.is_none() && self.speech_error.is_none() {
+            return bar;
         }
         let settings = cx.try_global::<Settings>().map(|s| s.0).unwrap_or_default();
         let label = match self.speech_source.as_ref() {

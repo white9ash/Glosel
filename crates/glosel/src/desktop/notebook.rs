@@ -1,46 +1,78 @@
 //! 可独立打开的生词本。检索和删除都经同一个 SQLite 工作线程执行。
+mod view;
 use super::field::{Field, Submitted};
-use crate::{
-    popup::Popup,
-    ui::{self, button},
-};
+use crate::{popup::Popup, ui};
 
 #[cfg(test)]
 mod tests {
-    use super::Results;
+    use super::{EntryKind, Menu, PageTarget, Results, view::date_label};
     use glosel_core::vocabulary::{Item, Page, Record, SavedRecord, VocabularyError};
+
+    fn item(id: i64) -> Item {
+        Item {
+            saved: SavedRecord {
+                id,
+                record: Record::from_entry(
+                    &crate::popup::sample_entry("跑"),
+                    std::time::UNIX_EPOCH,
+                )
+                .unwrap(),
+            },
+            local: None,
+            utc: "1970-01-01 00:00:00".into(),
+        }
+    }
+
+    #[test]
+    fn b15_group_dates_and_filtered_empty_state() {
+        let mut row = item(1);
+        assert_eq!(date_label(&row), "1970-01-01");
+        for (days, expected) in [(0, "今天"), (1, "昨天"), (3, "2026-12-14")] {
+            row.local = Some(("2026-12-14 15:00:00".into(), days));
+            assert_eq!(date_label(&row), expected);
+        }
+        let state = Results {
+            kind: Some(EntryKind::Phrase),
+            ..Results::default()
+        };
+        assert_eq!(state.empty_label(), "没有匹配的词条");
+    }
+
+    #[test]
+    fn b15_delete_keeps_position_or_selects_last_remaining_item() {
+        let mut state = Results::default();
+        state.page.items = vec![item(9), item(7), item(6)];
+        state.apply_target(0, PageTarget::AfterDelete(1));
+        assert_eq!(state.selected, Some(7));
+        state.apply_target(0, PageTarget::AfterDelete(3));
+        assert_eq!(state.selected, Some(6));
+        state.apply_target(1, PageTarget::AfterDelete(0));
+        assert_eq!(state.selected, Some(6));
+        state.page.items.clear();
+        state.apply_target(0, PageTarget::AfterDelete(0));
+        assert!(state.selected.is_none());
+    }
 
     #[test]
     fn details_and_delete_target_stay_hidden_until_the_latest_page_arrives() {
         let page = || Page {
             count: 1,
             index: 0,
-            items: vec![Item {
-                saved: SavedRecord {
-                    id: 7,
-                    record: Record::from_entry(
-                        &crate::popup::sample_entry("跑"),
-                        std::time::UNIX_EPOCH,
-                    )
-                    .unwrap(),
-                },
-                local: None,
-                utc: "1970-01-01 00:00:00".into(),
-            }],
+            items: vec![item(7)],
         };
         let mut state = Results::default();
         let first = state.begin();
         assert!(state.finish(first, Ok(page())));
         assert_eq!(state.current().map(|item| item.saved.id), Some(7));
-        state.confirm = Some(7);
+        state.menu = Some(Menu::Confirm(7));
         let refresh = state.begin();
         assert!(state.current().is_none());
-        assert!(state.confirm.is_none());
+        assert!(state.menu.is_none());
         assert!(!state.finish(first, Ok(page())));
         assert!(state.current().is_none());
         assert!(state.finish(refresh, Ok(page())));
         assert_eq!(state.current().map(|item| item.saved.id), Some(7));
-        assert!(state.confirm.is_none());
+        assert!(state.menu.is_none());
     }
 
     #[test]
@@ -55,9 +87,9 @@ mod tests {
         assert!(!state.finish(first, Err(VocabularyError::Busy)));
         assert!(state.error.is_none());
         assert!(state.current().is_none());
-        state.confirm = Some(8);
+        state.menu = Some(Menu::Confirm(8));
         let generation = state.begin();
-        assert!(state.confirm.is_none());
+        assert!(state.menu.is_none());
         assert!(state.finish(generation, Err(VocabularyError::Busy)));
         assert!(state.error.is_some());
     }
@@ -140,7 +172,7 @@ pub(super) async fn show(
         && window
             .update(cx, |view, window, cx| {
                 window.activate_window();
-                if !view.busy() && view.results.confirm.is_none() {
+                if !view.busy() && view.results.menu.is_none() {
                     view.load(0, cx);
                 }
             })
@@ -157,13 +189,27 @@ pub(super) async fn show(
     Ok(())
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Menu {
+    Export,
+    More,
+    Confirm(i64),
+}
+
+enum PageTarget {
+    Current,
+    Last,
+    AfterDelete(usize),
+}
+
 #[derive(Default)]
 struct Results {
     page: Page,
     query: String,
+    kind: Option<EntryKind>,
     order: Order,
     selected: Option<i64>,
-    confirm: Option<i64>,
+    menu: Option<Menu>,
     generation: u64,
     loading: bool,
     error: Option<VocabularyError>,
@@ -173,7 +219,7 @@ impl Results {
     fn begin(&mut self) -> u64 {
         self.generation += 1;
         self.loading = true;
-        self.confirm = None;
+        self.menu = None;
         self.error = None;
         self.generation
     }
@@ -217,12 +263,26 @@ impl Results {
             .position(|item| Some(item.saved.id) == self.selected)
     }
 
+    // 删除后优先展示补到原位置的下一项，末项被删时选中前一项。
+    fn apply_target(&mut self, requested: u64, target: PageTarget) {
+        let position = match target {
+            PageTarget::Current => return,
+            PageTarget::AfterDelete(i) if self.page.index == requested => Some(i),
+            PageTarget::Last | PageTarget::AfterDelete(_) => None,
+        };
+        let rows = &self.page.items;
+        self.selected = position
+            .and_then(|i| rows.get(i))
+            .or_else(|| rows.last())
+            .map(|item| item.saved.id);
+    }
+
     fn empty_label(&self) -> &'static str {
         if self.loading {
             "正在读取…"
         } else if self.error.is_some() {
             "读取失败，请刷新重试"
-        } else if self.query.is_empty() {
+        } else if self.query.is_empty() && self.kind.is_none() {
             "还没有收藏"
         } else {
             "没有匹配的词条"
@@ -236,7 +296,6 @@ pub(super) struct Notebook {
     results: Results,
     pending: Option<Task<()>>,
     typed: Option<String>,
-    export_open: bool,
     deleting: bool,
     exchanging: bool,
     notice: Option<String>,
@@ -256,7 +315,7 @@ impl Notebook {
             let value = field.read(cx).value().map(|s| s.trim().to_owned());
             if this.typed != value {
                 this.typed = value;
-                this.results.confirm = None;
+                this.results.menu = None;
                 this.schedule(cx);
                 cx.notify();
             }
@@ -270,7 +329,6 @@ impl Notebook {
             results: Results::default(),
             pending: None,
             typed: Some(String::new()),
-            export_open: false,
             deleting: false,
             exchanging: false,
             notice: None,
@@ -347,8 +405,7 @@ impl Notebook {
         if self.busy() {
             return;
         }
-        self.results.confirm = None;
-        self.export_open = false;
+        self.results.menu = None;
         self.results.error = None;
         self.exchanging = true;
         self.notice = Some("正在处理生词文件…".into());
@@ -396,10 +453,10 @@ impl Notebook {
     }
 
     fn load(&mut self, index: u64, cx: &mut Context<Self>) {
-        self.load_page(index, false, cx);
+        self.load_page(index, PageTarget::Current, cx);
     }
 
-    fn load_page(&mut self, index: u64, last: bool, cx: &mut Context<Self>) {
+    fn load_page(&mut self, index: u64, target: PageTarget, cx: &mut Context<Self>) {
         if self.busy() {
             return;
         }
@@ -410,16 +467,16 @@ impl Notebook {
         });
         let query = self.results.query.clone();
         let order = self.results.order;
+        let kind = self.results.kind;
         let book = self.book.clone();
         cx.spawn(async move |this, cx| {
-            let page = book.search(query, order, index).await;
+            let page = book.search_filtered(query, kind, order, index).await;
             let _ = this.update(cx, |this, cx| {
                 if this.results.finish(generation, page) {
-                    this.list = ScrollHandle::new();
-                    if last {
-                        this.results.selected =
-                            this.results.page.items.last().map(|item| item.saved.id);
+                    if !matches!(target, PageTarget::AfterDelete(_)) {
+                        this.list = ScrollHandle::new();
                     }
+                    this.results.apply_target(index, target);
                     if let Some(i) = this.results.position() {
                         this.list.scroll_to_item(i);
                     }
@@ -452,8 +509,7 @@ impl Notebook {
             return;
         }
         let key = event.keystroke.key.as_str();
-        if self.export_open {
-            self.export_open = false;
+        if self.results.menu.take().is_some() {
             cx.notify();
             if key == "escape" {
                 cx.stop_propagation();
@@ -476,11 +532,11 @@ impl Notebook {
         let page = &self.results.page;
         if key == "up" && i == 0 {
             if page.index > 0 {
-                self.load_page(page.index - 1, true, cx);
+                self.load_page(page.index - 1, PageTarget::Last, cx);
             }
         } else if key == "down" && i + 1 == page.items.len() {
             if page.index + 1 < page.count.div_ceil(PAGE_SIZE) {
-                self.load_page(page.index + 1, false, cx);
+                self.load(page.index + 1, cx);
             }
         } else {
             let next = if key == "up" { i - 1 } else { i + 1 };
@@ -491,7 +547,7 @@ impl Notebook {
     fn select(&mut self, index: usize, cx: &mut Context<Self>) {
         if let Some(item) = self.results.page.items.get(index) {
             self.results.selected = Some(item.saved.id);
-            self.results.confirm = None;
+            self.results.menu = None;
             self.list.scroll_to_item(index);
             self.show_detail(cx);
             cx.notify();
@@ -510,17 +566,33 @@ impl Notebook {
         self.load(0, cx);
     }
 
-    fn delete(&mut self, id: i64, cx: &mut Context<Self>) {
-        if self.busy() || self.results.loading || self.results.selected != Some(id) {
+    fn filter(&mut self, kind: Option<EntryKind>, order: Order, cx: &mut Context<Self>) {
+        if self.busy() || self.search.read(cx).value().is_none() {
             return;
         }
-        if self.results.confirm != Some(id) {
-            self.results.confirm = Some(id);
+        self.results.kind = kind;
+        self.results.order = order;
+        self.submit(cx);
+    }
+
+    fn delete(&mut self, id: i64, cx: &mut Context<Self>) {
+        if self.busy()
+            || self.results.loading
+            || self.pending.is_some()
+            || self.results.selected != Some(id)
+        {
+            return;
+        }
+        if self.results.menu != Some(Menu::Confirm(id)) {
+            self.results.menu = Some(Menu::Confirm(id));
             cx.notify();
             return;
         }
+        let Some(position) = self.results.position() else {
+            return;
+        };
         self.deleting = true;
-        self.results.confirm = None;
+        self.results.menu = None;
         let book = self.book.clone();
         cx.spawn(async move |this, cx| {
             let outcome = book.remove(id).await;
@@ -528,7 +600,11 @@ impl Notebook {
                 this.deleting = false;
                 this.schedule(cx);
                 match outcome {
-                    Ok(_) => this.load(this.results.page.index, cx),
+                    Ok(_) => this.load_page(
+                        this.results.page.index,
+                        PageTarget::AfterDelete(position),
+                        cx,
+                    ),
                     Err(error) => {
                         this.results.error = Some(error);
                         cx.notify();
@@ -538,399 +614,5 @@ impl Notebook {
         })
         .detach();
         cx.notify();
-    }
-
-    fn panel(&self, p: crate::theme::Palette, cx: &mut Context<Self>) -> Div {
-        let body = div().flex().flex_1().min_h_0();
-        if self.results.current().is_none() {
-            return body
-                .p_4()
-                .flex_col()
-                .gap_3()
-                .justify_center()
-                .items_center()
-                .text_color(p.muted)
-                .when(
-                    !self.results.loading && self.results.error.is_none(),
-                    |body| {
-                        let glyph = if self.results.query.is_empty() {
-                            "\u{e734}"
-                        } else {
-                            "\u{e721}"
-                        };
-                        body.child(
-                            ui::symbol(glyph)
-                                .text_size(rems(1.75))
-                                .line_height(rems(2.))
-                                .text_color(p.mark),
-                        )
-                    },
-                )
-                .child(
-                    div()
-                        .text_base()
-                        .text_color(p.text)
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(self.results.empty_label()),
-                )
-                .when(
-                    !self.results.loading && self.results.error.is_none(),
-                    |body| {
-                        if self.results.query.is_empty() {
-                            body.child(
-                                "选中英文单词或短语，点击本地词典弹窗中的空心星，即可在这里复习。",
-                            )
-                        } else {
-                            body.child("试试更短的原文或中文释义。").child(
-                                button(p, "all", "查看全部收藏").on_click(cx.listener(
-                                    |this, _, window, cx| {
-                                        this.search.update(cx, |field, cx| field.clear(window, cx));
-                                    },
-                                )),
-                            )
-                        }
-                    },
-                );
-        };
-        let generation = self.results.generation;
-        let list = div()
-            .id("items")
-            .role(Role::ListBox)
-            .aria_label("收藏列表")
-            .h_full()
-            .mr(px(12.))
-            .overflow_y_scroll()
-            .track_scroll(&self.list)
-            .children(
-                self.results
-                    .page
-                    .items
-                    .iter()
-                    .enumerate()
-                    .map(|(index, row)| {
-                        let id = row.saved.id;
-                        let selected = self.results.selected == Some(id);
-                        let record = &row.saved.record;
-                        let label = record
-                            .original
-                            .split_whitespace()
-                            .collect::<Vec<_>>()
-                            .join(" ");
-                        div()
-                            .id(("word", id as u64))
-                            .role(Role::ListBoxOption)
-                            .aria_label(label.clone())
-                            .aria_selected(selected)
-                            .px_3()
-                            .py_2()
-                            .border_l(px(3.))
-                            .border_color(if selected { p.accent } else { p.surface })
-                            .cursor_pointer()
-                            .when(selected, |row| row.bg(p.tint).text_color(p.accent))
-                            .when(!selected, |row| row.hover(move |s| s.bg(p.hover)))
-                            .active(move |s| s.bg(p.pressed))
-                            .child(
-                                div()
-                                    .truncate()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child(label),
-                            )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .line_height(rems(1.25))
-                                    .text_color(p.muted)
-                                    .truncate()
-                                    .child(
-                                        record
-                                            .definition
-                                            .trim_start()
-                                            .lines()
-                                            .next()
-                                            .unwrap_or_default()
-                                            .to_owned(),
-                                    ),
-                            )
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                if !this.busy() && this.results.generation == generation {
-                                    this.select(index, cx);
-                                }
-                            }))
-                    }),
-            );
-        let details = div().flex_1().min_w_0().child(self.detail.clone());
-        let sidebar = div()
-            .relative()
-            .w(relative(0.32))
-            .max_w(rems(22.))
-            .flex_none()
-            .border_r_1()
-            .border_color(p.divider)
-            .child(list);
-        body.child(self.scrollbar.attach(sidebar, p, &self.list, cx))
-            .child(details)
-    }
-
-    fn delete_actions(&self, p: crate::theme::Palette, id: i64, cx: &mut Context<Self>) -> Div {
-        let generation = self.results.generation;
-        let confirm = self.results.confirm == Some(id);
-        div()
-            .flex()
-            .items_center()
-            .gap_1()
-            .when(confirm, |bar| {
-                bar.child(
-                    button(p, "cancel", "取消").on_click(cx.listener(|this, _, _, cx| {
-                        this.results.confirm = None;
-                        cx.notify();
-                    })),
-                )
-            })
-            .child(
-                ui::action_button(
-                    p,
-                    "delete",
-                    "\u{e74d}",
-                    if self.deleting {
-                        "正在删除…"
-                    } else if confirm {
-                        "确认删除"
-                    } else {
-                        "删除"
-                    },
-                )
-                .text_color(p.danger)
-                .when(confirm, |b| b.bg(p.danger_bg))
-                .hover(move |b| b.bg(p.danger_bg))
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    if this.results.generation == generation
-                        && confirm == (this.results.confirm == Some(id))
-                    {
-                        this.delete(id, cx);
-                    }
-                })),
-            )
-    }
-}
-
-impl Render for Notebook {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let (p, font) = crate::theme::resolve(window, cx);
-        let field = self.search.clone();
-        let open_on_press = !self.export_open;
-        let page = &self.results.page;
-        let index = page.index;
-        let pages = page.count.div_ceil(PAGE_SIZE);
-        let oldest = self.results.order == Order::Oldest;
-        div()
-            .capture_key_down(cx.listener(Self::key))
-            .size_full()
-            .flex()
-            .flex_col()
-            .bg(p.surface)
-            .font_family(font)
-            .text_sm()
-            .text_color(p.text)
-            .line_height(rems(1.375))
-            .when_some(
-                cx.try_global::<super::perf::Controls>(),
-                |body, controls| {
-                    use glosel_platform::Command;
-                    body.child(
-                        div()
-                            .flex()
-                            .flex_wrap()
-                            .items_center()
-                            .gap_2()
-                            .mb_2()
-                            .child("离线验收")
-                            .children(
-                                [
-                                    (
-                                        "settings",
-                                        "设置",
-                                        (|| Command::Preferences) as fn() -> Command,
-                                    ),
-                                    // 复用托盘中键命令，核对解压和移动后实际打开的目录。
-                                    ("data-dir", "数据目录", || Command::OpenConfig),
-                                    ("sample", "流式样例", || Command::Demo),
-                                    ("english", "英文样例", || Command::EnglishDemo),
-                                    ("long", "长文样例", || Command::LongDemo),
-                                    ("quit", "退出验收", || Command::Quit),
-                                ]
-                                .into_iter()
-                                .map(|(id, label, command)| {
-                                    let tx = controls.0.clone();
-                                    button(p, id, label).on_click(move |_, _, _| {
-                                        let _ = tx.try_send(command());
-                                    })
-                                }),
-                            ),
-                    )
-                },
-            )
-            .child(
-                ui::window_header(p, "生词本").child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .flex_wrap()
-                        .gap_1()
-                        .child(
-                            button(p, "import", "导入")
-                                .on_click(cx.listener(|this, _, _, cx| this.exchange(None, cx))),
-                        )
-                        .child(
-                            div()
-                                .relative()
-                                .child(
-                                    button(p, "export", "导出全部")
-                                        .child(ui::symbol("\u{e70d}"))
-                                        .aria_toggled(self.export_open.into())
-                                        .on_mouse_down(
-                                            MouseButton::Left,
-                                            cx.listener(move |this, _, _, cx| {
-                                                if !this.busy() {
-                                                    this.export_open = open_on_press;
-                                                    cx.notify();
-                                                }
-                                            }),
-                                        ),
-                                )
-                                .when(self.export_open, |anchor| {
-                                    anchor.child(deferred(
-                                        div()
-                                            .absolute()
-                                            .top_full()
-                                            .right_0()
-                                            .mt_1()
-                                            .w(rems(10.))
-                                            .p_1()
-                                            .flex()
-                                            .flex_col()
-                                            .bg(p.surface)
-                                            .shadow_md()
-                                            .rounded(px(6.))
-                                            .border_1()
-                                            .border_color(p.divider)
-                                            .occlude()
-                                            .on_mouse_down_out(cx.listener(|this, _, _, cx| {
-                                                this.export_open = false;
-                                                cx.notify();
-                                            }))
-                                            .children(
-                                                [
-                                                    ("csv", "导出全部 CSV", "glosel.csv"),
-                                                    ("json", "导出全部 JSON", "glosel.json"),
-                                                ]
-                                                .into_iter()
-                                                .map(|(id, label, name)| {
-                                                    button(p, id, label).on_click(cx.listener(
-                                                        move |this, _, _, cx| {
-                                                            this.exchange(Some(name), cx)
-                                                        },
-                                                    ))
-                                                }),
-                                            ),
-                                    ))
-                                }),
-                        )
-                        .child(
-                            ui::toolbar_button(p, "refresh", "\u{e72c}", "刷新").on_click(
-                                cx.listener(|this, _, _, cx| {
-                                    this.load(this.results.page.index, cx)
-                                }),
-                            ),
-                        ),
-                ),
-            )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_1()
-                    .flex_none()
-                    .px_4()
-                    .py_2()
-                    .border_b_1()
-                    .border_color(p.divider)
-                    .child(field)
-                    .child(
-                        ui::primary(p, "find", "搜索")
-                            .on_click(cx.listener(|this, _, _, cx| this.submit(cx))),
-                    )
-                    .child(
-                        ui::action_button(
-                            p,
-                            "order",
-                            if oldest { "\u{e74a}" } else { "\u{e74b}" },
-                            if oldest {
-                                "最早优先"
-                            } else {
-                                "最新优先"
-                            },
-                        )
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            if !this.busy() {
-                                this.results.order = match this.results.order {
-                                    Order::Oldest => Order::Newest,
-                                    Order::Newest => Order::Oldest,
-                                };
-                                this.load(0, cx);
-                            }
-                        })),
-                    ),
-            )
-            .when_some(self.results.error.as_ref(), |body, e| {
-                body.child(
-                    div()
-                        .px_4()
-                        .py_1()
-                        .bg(p.danger_bg)
-                        .text_color(p.danger)
-                        .child(e.to_string()),
-                )
-            })
-            .when_some(self.notice.clone(), |body, text| {
-                body.child(
-                    div()
-                        .px_4()
-                        .py_1()
-                        .bg(p.tint)
-                        .text_color(p.muted)
-                        .child(text),
-                )
-            })
-            .child(self.panel(p, cx))
-            .child(
-                ui::window_footer(p)
-                    .min_h(rems(2.25))
-                    .child(div().flex().items_center().flex_wrap().gap_2().when(
-                        !self.results.loading,
-                        |bar| {
-                            bar.child(format!("共 {} 条", page.count))
-                                .when(pages > 1, |bar| {
-                                    bar.child(format!("第 {} / {} 页", index + 1, pages))
-                                        .when(index > 0, |bar| {
-                                            bar.child(button(p, "previous", "上一页").on_click(
-                                                cx.listener(move |this, _, _, cx| {
-                                                    this.load(index - 1, cx)
-                                                }),
-                                            ))
-                                        })
-                                        .when(index + 1 < pages, |bar| {
-                                            bar.child(button(p, "next", "下一页").on_click(
-                                                cx.listener(move |this, _, _, cx| {
-                                                    this.load(index + 1, cx)
-                                                }),
-                                            ))
-                                        })
-                                })
-                        },
-                    ))
-                    .when_some(self.results.current(), |bar, item| {
-                        bar.child(self.delete_actions(p, item.saved.id, cx))
-                    }),
-            )
     }
 }

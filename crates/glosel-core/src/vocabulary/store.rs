@@ -261,6 +261,7 @@ pub(super) fn saved_record(row: &rusqlite::Row<'_>) -> rusqlite::Result<SavedRec
 pub(super) fn search(
     db: &mut Connection,
     query: &str,
+    kind: Option<EntryKind>,
     order: Order,
     index: u64,
 ) -> Result<Page, Error> {
@@ -271,12 +272,13 @@ pub(super) fn search(
         Order::Newest => "DESC",
         Order::Oldest => "ASC",
     };
-    let filter =
-        "FROM favorites WHERE ?1='' OR instr(normalized,?1)>0 OR instr(lower(definition),?2)>0";
+    let kind = kind.map(kind_name);
+    let filter = "FROM favorites WHERE (?3 IS NULL OR kind=?3)
+        AND (?1='' OR instr(normalized,?1)>0 OR instr(lower(definition),?2)>0)";
     let meaning = query.trim().to_ascii_lowercase();
     let count: i64 = snapshot.query_row(
         &format!("SELECT count(*) {filter}"),
-        params![term, meaning],
+        params![term, meaning, kind],
         |row| row.get(0),
     )?;
     let count = count as u64;
@@ -287,12 +289,18 @@ pub(super) fn search(
         datetime(created_at_ms / 1000, 'unixepoch', 'localtime'),
         CAST(julianday(date('now', 'localtime')) -
              julianday(date(created_at_ms / 1000, 'unixepoch', 'localtime')) AS INTEGER) {filter}
-        ORDER BY created_at_ms {direction}, id {direction} LIMIT ?3 OFFSET ?4"
+        ORDER BY created_at_ms {direction}, id {direction} LIMIT ?4 OFFSET ?5"
     );
     let items = snapshot
         .prepare(&sql)?
         .query_map(
-            params![term, meaning, PAGE_SIZE as i64, (index * PAGE_SIZE) as i64],
+            params![
+                term,
+                meaning,
+                kind,
+                PAGE_SIZE as i64,
+                (index * PAGE_SIZE) as i64
+            ],
             |row| {
                 Ok(Item {
                     saved: saved_record(row)?,
