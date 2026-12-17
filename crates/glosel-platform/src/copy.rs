@@ -21,15 +21,20 @@ pub enum CopyMode {
         /// 验证模式只允许覆盖公开测试标记。
         check_sample: bool,
     },
-    /// 用户在当前热键提示中同意一次本地复制，仅接受同一阅读区域再次报告零范围。
-    EdgePdfOnce(Vec<i32>),
+    /// 用户在当前热键提示中同意一次本地复制，仅接受原阅读区域内与提示一致的范围状态。
+    EdgePdfOnce(crate::PdfSelection),
 }
 
 impl CopyMode {
     /// UIA 结果始终优先，复制结果必须来自本次获准的适配器。
     pub fn allows_source(&self, source: SelectionSource) -> bool {
-        if matches!(self, Self::EdgePdfOnce(_)) {
-            return source == SelectionSource::EdgePdfNoRangeCopy;
+        if let Self::EdgePdfOnce(key) = self {
+            return source
+                == if key.has_ranges() {
+                    SelectionSource::EdgePdfCopy
+                } else {
+                    SelectionSource::EdgePdfNoRangeCopy
+                };
         }
         match source {
             SelectionSource::Focused
@@ -51,10 +56,10 @@ impl CopyMode {
             Self::Edit(_) => matches!(failure, SelectionError::Unsupported),
             Self::EdgePdf { .. } => matches!(
                 failure,
-                SelectionError::PdfUnavailable | SelectionError::PdfNoRange(_)
+                SelectionError::PdfUnavailable | SelectionError::PdfConfirmation(_)
             ),
             Self::EdgePdfOnce(expected) => matches!(failure,
-                SelectionError::PdfNoRange(region) if !expected.is_empty() && expected == region),
+                SelectionError::PdfConfirmation(region) if expected == region),
         }
     }
 }

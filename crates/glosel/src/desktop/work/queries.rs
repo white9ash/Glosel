@@ -27,7 +27,7 @@ const FILE: &str = "ecdict-p03.sqlite";
 const PARAGRAPH: &str = "Read, please!\r\n第二行？";
 const WRAPPED: &str = "“GloselUnknown!”";
 
-fn install(dir: &Sandbox) -> Connection {
+pub(super) fn install(dir: &Sandbox) -> Connection {
     let db = Connection::open(dir.path().join(FILE)).unwrap();
     db.execute_batch("
         CREATE TABLE entries(word TEXT PRIMARY KEY COLLATE NOCASE, phonetic TEXT, translation TEXT) WITHOUT ROWID;

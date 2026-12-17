@@ -327,7 +327,7 @@ impl Popup {
             Update::OfferPdfCopy => {
                 self.begin(Source::Selection);
                 self.mode = DisplayMode::Failure(
-                    "Edge 未提供 PDF 选区范围。请确认高亮仍正确。点击后仅复制当前选区一次，尝试恢复剪贴板，只查本地词典。剪贴板历史可能保留内容。".into()
+                    "Edge 无法可靠提供 PDF 选区。请检查高亮首尾和换行。点击后仅复制当前选区一次，尝试恢复剪贴板，只查本地词典。剪贴板历史可能保留内容。".into()
                 );
                 self.offer_pdf_copy = true;
             }

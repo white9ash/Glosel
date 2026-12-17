@@ -57,6 +57,7 @@ enum Case {
 }
 
 struct Memory {
+    text: &'static str,
     case: Case,
     copies: usize,
     restores: usize,
@@ -89,7 +90,7 @@ impl Clipboard for Memory {
             }
             Case::ReadFailed => Err(CopyError::Unavailable),
             Case::CopiedBlank => Ok("　\r\n".into()),
-            _ => Ok(TEXT.into()),
+            _ => Ok(self.text.into()),
         };
         Ok(CopyResult { sequence: 11, text })
     }
@@ -120,8 +121,12 @@ impl Memory {
         }
         let (failure, source) = match mode {
             CopyMode::EdgePdfOnce(region) => (
-                SelectionError::PdfNoRange(region.clone()),
-                EdgePdfNoRangeCopy,
+                SelectionError::PdfConfirmation(region.clone()),
+                if region.has_ranges() {
+                    EdgePdfCopy
+                } else {
+                    EdgePdfNoRangeCopy
+                },
             ),
             CopyMode::EdgePdf { .. } => (
                 SelectionError::PdfUnavailable,
@@ -146,6 +151,7 @@ impl Memory {
 impl Endpoints {
     async fn count(&self, plan: &LaunchPlan, path: &str, case: Case) -> (usize, usize, usize) {
         let mut memory = Memory {
+            text: TEXT,
             case,
             copies: 0,
             restores: 0,
@@ -275,6 +281,20 @@ fn offer_pdf(
     rx: &Receiver<Job<u32>>,
     plan: &LaunchPlan,
 ) -> (RequestId, SelectionError) {
+    offer_selection(
+        flow,
+        rx,
+        plan,
+        PdfSelection::new(vec![4, 2], &[], "").unwrap(),
+    )
+}
+
+fn offer_selection(
+    flow: &mut Coordinator<u32>,
+    rx: &Receiver<Job<u32>>,
+    plan: &LaunchPlan,
+    selection: PdfSelection,
+) -> (RequestId, SelectionError) {
     flow.apply(Input::Hotkey(1, Instant::now()));
     let mut job = rx.try_recv().unwrap();
     let result = execute(
@@ -283,7 +303,7 @@ fn offer_pdf(
         Some(EDGE),
         |mode| {
             assert!(matches!(mode, CopyMode::Off));
-            Err(SelectionError::PdfNoRange(vec![4, 2]))
+            Err(SelectionError::PdfConfirmation(selection))
         },
         |_, _| panic!("授权前不能查库"),
     );
@@ -308,106 +328,135 @@ async fn c05_pdf_once_requires_a_click_and_never_falls_through_to_translation() 
     let (events, mut updates) = unbounded_channel();
     let (tx, rx) = async_channel::bounded(1);
     let mut flow = Coordinator::new(tx);
-    for case in [
-        Case::Hit,
-        Case::Miss,
-        Case::Race,
-        Case::Unsafe,
-        Case::RestoreFailed,
+    // 只模拟 Edge 和剪贴板。用真实 SQLite 检查取词、断行处理和原文保留。
+    let dir = crate::sandbox::Sandbox::new();
+    queries::install(&dir).execute_batch(
+        "INSERT INTO entries VALUES ('GloselBravo','','末词'), ('take into account','','考虑');"
+    ).unwrap();
+    let db = query::open_in(dir.path());
+    for (selection, copied, headword) in [
+        (
+            PdfSelection::new(vec![4, 2], &[], "").unwrap(),
+            "GloselBravo",
+            "GloselBravo",
+        ),
+        (
+            PdfSelection::new(vec![4, 2], &[(1, [1.; 8])], "unning").unwrap(),
+            "running",
+            "running",
+        ),
+        (
+            PdfSelection::new(
+                vec![4, 2],
+                &[(2, [1., 1., 10., 8., 1., 11., 12., 8.])],
+                "take into\r\naccoun",
+            )
+            .unwrap(),
+            "take into\r\naccount",
+            "take into account",
+        ),
     ] {
-        let (id, reason) = offer_pdf(&mut flow, &rx, &plan);
-        assert!(!finish_lookup(
-            &mut flow.session,
-            id,
-            Err(reason),
-            &service,
-            &Handle::current(),
-            &events
-        ));
-        assert_eq!(
-            flow.session.take_update(updates.try_recv().unwrap()),
-            Some(Update::OfferPdfCopy)
-        );
-        let click = Input::Hotkey(1, Instant::now());
-        assert!(matches!(
-            flow.apply_command(click, Some(id), || false),
-            Action::Query(..)
-        ));
-        assert!(matches!(
-            flow.apply_command(click, Some(id), || false),
-            Action::Ignore
-        ));
-        let mut job = rx.try_recv().unwrap();
-        let mut memory = Memory {
-            case,
-            copies: 0,
-            restores: 0,
-        };
-        let result = execute(
-            &mut job,
-            &plan,
-            Some(EDGE),
-            |mode| {
-                assert!(matches!(mode, CopyMode::EdgePdfOnce(region) if region == &[4,2]));
-                memory.read(mode)
-            },
-            |_, _| panic!(),
-        );
-        let mut delivery = flow.deliver((job, result), |_| true);
-        if matches!(case, Case::Miss | Case::Hit) {
-            assert!(matches!(delivery, Some(Delivery::Querying(..))));
-            let mut lookup = rx.try_recv().unwrap();
+        for case in [
+            Case::Hit,
+            Case::Miss,
+            Case::Race,
+            Case::Unsafe,
+            Case::RestoreFailed,
+        ] {
+            let (id, reason) = offer_selection(&mut flow, &rx, &plan, selection.clone());
+            assert!(!finish_lookup(
+                &mut flow.session,
+                id,
+                Err(reason),
+                &service,
+                &Handle::current(),
+                &events
+            ));
+            assert_eq!(
+                flow.session.take_update(updates.try_recv().unwrap()),
+                Some(Update::OfferPdfCopy)
+            );
+            let click = Input::Hotkey(1, Instant::now());
+            assert!(matches!(
+                flow.apply_command(click, Some(id), || false),
+                Action::Query(..)
+            ));
+            assert!(matches!(
+                flow.apply_command(click, Some(id), || false),
+                Action::Ignore
+            ));
+            let mut job = rx.try_recv().unwrap();
+            let mut memory = Memory {
+                text: if case == Case::Hit { copied } else { TEXT },
+                case,
+                copies: 0,
+                restores: 0,
+            };
             let result = execute(
-                &mut lookup,
+                &mut job,
                 &plan,
                 Some(EDGE),
-                |_| panic!(),
-                |text, local| {
-                    assert!(local);
-                    assert_eq!(text, TEXT);
-                    if case == Case::Hit {
-                        Lookup::Local(crate::popup::sample_entry("词条"))
-                    } else {
-                        Lookup::Text(text)
-                    }
+                |mode| {
+                    assert!(matches!(mode, CopyMode::EdgePdfOnce(region) if region == &selection));
+                    memory.read(mode)
                 },
+                |_, _| panic!(),
             );
-            delivery = flow.deliver((lookup, result), |_| true);
-        }
-        assert!(rx.is_empty());
-        let Some(Delivery::Finished(next, _, Access::LocalOnly, result)) = delivery else {
-            panic!()
-        };
-        assert_ne!(id, next);
-        assert_eq!(
-            (memory.copies, memory.restores),
-            if case == Case::Unsafe { (0, 0) } else { (1, 1) }
-        );
-        assert!(!finish_lookup(
-            &mut flow.session,
-            next,
-            result,
-            &service,
-            &Handle::current(),
-            &events
-        ));
-        let update = flow
-            .session
-            .take_update(updates.try_recv().unwrap())
-            .unwrap();
-        match case {
-            Case::Hit => {
-                assert!(matches!(update, Update::Dictionary(_)));
-                assert_eq!(
-                    flow.session.take_update(updates.try_recv().unwrap()),
-                    Some(Update::End(Ok(())))
+            let mut delivery = flow.deliver((job, result), |_| true);
+            if matches!(case, Case::Miss | Case::Hit) {
+                assert!(matches!(delivery, Some(Delivery::Querying(..))));
+                let mut lookup = rx.try_recv().unwrap();
+                let result = execute(
+                    &mut lookup,
+                    &plan,
+                    Some(EDGE),
+                    |_| panic!(),
+                    |text, local| {
+                        assert!(local);
+                        assert_eq!(text, memory.text);
+                        lookup_dictionary(&db, local, text)
+                    },
                 );
+                delivery = flow.deliver((lookup, result), |_| true);
             }
-            Case::Miss => assert_eq!(update, Update::End(Err(Failure::CopyLocalOnly))),
-            Case::RestoreFailed => assert_eq!(update, Update::End(Err(Failure::ClipboardRestore))),
-            _ => assert!(matches!(update, Update::SelectionFailed(_))),
+            assert!(rx.is_empty());
+            let Some(Delivery::Finished(next, _, Access::LocalOnly, result)) = delivery else {
+                panic!()
+            };
+            assert_ne!(id, next);
+            assert_eq!(
+                (memory.copies, memory.restores),
+                if case == Case::Unsafe { (0, 0) } else { (1, 1) }
+            );
+            assert!(!finish_lookup(
+                &mut flow.session,
+                next,
+                result,
+                &service,
+                &Handle::current(),
+                &events
+            ));
+            let update = flow
+                .session
+                .take_update(updates.try_recv().unwrap())
+                .unwrap();
+            match case {
+                Case::Hit => {
+                    assert!(matches!(update, Update::Dictionary(entry)
+                        if entry.original == copied && entry.headword == headword));
+                    assert_eq!(
+                        flow.session.take_update(updates.try_recv().unwrap()),
+                        Some(Update::End(Ok(())))
+                    );
+                }
+                Case::Miss => assert_eq!(update, Update::End(Err(Failure::CopyLocalOnly))),
+                Case::RestoreFailed => {
+                    assert_eq!(update, Update::End(Err(Failure::ClipboardRestore)))
+                }
+                _ => assert!(matches!(update, Update::SelectionFailed(_))),
+            }
+            assert!(updates.is_empty());
         }
-        assert!(updates.is_empty());
     }
     servers.assert_idle().await;
 }

@@ -492,8 +492,9 @@ mod tests {
 
     #[test]
     fn c05_one_time_pdf_copy_requires_the_same_region_and_zero_ranges() {
-        let once = CopyMode::EdgePdfOnce(vec![4, 2]);
-        let missing = SelectionError::PdfNoRange(vec![4, 2]);
+        let once = CopyMode::EdgePdfOnce(crate::PdfSelection::new(vec![4, 2], &[], "").unwrap());
+        let missing =
+            SelectionError::PdfConfirmation(crate::PdfSelection::new(vec![4, 2], &[], "").unwrap());
         let allowed = |mode: &CopyMode, reason: &SelectionError| {
             choose(mode, reason, "msedge.exe", "Chrome_WidgetWin_1")
         };
@@ -504,7 +505,7 @@ mod tests {
             })
         );
         for other in [
-            SelectionError::PdfNoRange(vec![4, 3]),
+            SelectionError::PdfConfirmation(crate::PdfSelection::new(vec![4, 3], &[], "").unwrap()),
             SelectionError::PdfUnavailable,
             SelectionError::Empty,
             SelectionError::Changed,

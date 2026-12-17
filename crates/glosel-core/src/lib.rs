@@ -137,7 +137,7 @@ pub enum Update {
     EmptySelection,
     /// 取词或样例校验失败。仅传入不含选区的本地提示。
     SelectionFailed(String),
-    /// Edge PDF 零范围时仅显示单次授权入口，等待用户操作，不含选区。
+    /// Edge PDF 无范围或边界不可靠时仅显示单次授权入口，等待用户操作，不含选区。
     OfferPdfCopy,
     /// 词条或译文完整交付，或发生查询错误。
     End(Result<(), Failure>),

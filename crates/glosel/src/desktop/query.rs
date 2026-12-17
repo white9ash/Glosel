@@ -90,7 +90,7 @@ pub(super) fn finish_lookup(
         Err(SelectionError::Copy(CopyError::RestoreFailed)) => {
             Update::End(Err(Failure::ClipboardRestore))
         }
-        Err(SelectionError::PdfNoRange(_)) => Update::OfferPdfCopy,
+        Err(SelectionError::PdfConfirmation(_)) => Update::OfferPdfCopy,
         Err(reason) => {
             tracing::info!(%reason, "未提交翻译");
             Update::SelectionFailed(reason.to_string())

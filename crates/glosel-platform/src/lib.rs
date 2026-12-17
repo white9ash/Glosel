@@ -37,7 +37,7 @@ pub use desktop::{
     position_popup, position_popup_at, shifted_digit, show_icon, show_icon_with_check,
 };
 #[cfg(windows)]
-pub use selection::{Foreground, SelectionError, SelectionSnapshot, SelectionSource};
+pub use selection::{Foreground, PdfSelection, SelectionError, SelectionSnapshot, SelectionSource};
 #[cfg(windows)]
 pub use timing::SelectionTimings;
 

@@ -121,6 +121,10 @@ C02,编辑器空选区,desktop::work::permissions::c02_unreadable_editor_selecti
 C02,VS Code 默认关闭和原生来源校验,desktop::work::permissions::c02_vscode_only_native_resident_opt_in_can_read
 C02,VS Code 复核选区版本和开关,desktop::work::permissions::c02_vscode_click_requires_the_same_revision_and_still_enabled
 C02,VS Code 原生扩展选区协议,vscode::tests::c02_vscode_native_selection
+C02,Edge PDF 零范围重读与取消,selection::pdf::tests::c02_zero_ranges_retry_once_and_respect_cancellation
+C02 C05,Edge PDF 单次授权复核范围与首尾,selection::pdf::tests::c05_once_checks_range_kind_text_and_geometry
+C02 C05,Edge PDF 零范围末词跨行本地命中与外发隔离,desktop::work::upload::c05_pdf_once_requires_a_click_and_never_falls_through_to_translation
+C05,Edge PDF 禁用规则和过期点击,desktop::work::upload::c05_pdf_offer_cannot_override_a_rule_or_follow_a_different_target
 C02,PDF 全部矩形,selection::tests::c02_pdf_checks_all_rows_in_either_direction
 C02,网页焦点项的浏览器和范围限制,selection::web_item::tests::c02_web_row_requires_known_browser_and_one_range
 C02,只允许已验证的焦点项与上级结构,selection::web_item::tests::c02_web_item_allows_only_known_focus_and_parent_pairs

@@ -16,6 +16,8 @@ use windows::Win32::{
     },
 };
 
+mod pdf;
+pub use pdf::PdfSelection;
 mod web_item;
 mod zotero;
 
@@ -43,9 +45,9 @@ pub enum SelectionError {
     /// 阅读器没有提供范围或跨行边界不可靠。
     #[error("无法确认 PDF 选区，未提交。请双击完整单词，或用 Chrome 打开 PDF 后重试。")]
     PdfUnavailable,
-    /// 已识别 Edge PDF，但没有选区范围。只携带焦点区域的 UIA 运行时标识。
-    #[error("Edge 未提供 PDF 选区范围，未提交。")]
-    PdfNoRange(Vec<i32>),
+    /// 已识别 Edge PDF，零范围或范围边界不可靠，可在明确授权后复查。
+    #[error("无法确认 Edge PDF 高亮边界，未提交。")]
+    PdfConfirmation(PdfSelection),
     /// COM 初始化或读取失败。
     #[error("无法读取 UIA 选区")]
     Automation(#[from] windows::core::Error),
@@ -265,7 +267,7 @@ fn edge_pdf(uia: &IUIAutomation, focused: &IUIAutomationElement) -> Result<bool,
     }
 }
 
-// 仅在没有范围时标识原阅读区域，防止换页签后误用旧弹窗。标识不代表选区内容。
+// 标识原阅读区域，防止换页签后误用旧弹窗。标识不代表选区内容。
 fn pdf_region(element: &IUIAutomationElement) -> Option<Vec<i32>> {
     use windows_sys::Win32::System::Ole::{
         SafeArrayDestroy, SafeArrayGetElement, SafeArrayGetLBound,
@@ -358,8 +360,8 @@ fn resolve_uia(
     match result {
         Ok((text, _)) if text.trim().is_empty() => Err(SelectionError::Empty),
         Err(error) if mode.can_retry(&error) => fallback(error),
-        // 单次确认后若出现可读选区、不同区域或其他歧义，原先的零范围授权随即失效。
-        Ok(_) | Err(SelectionError::PdfNoRange(_) | SelectionError::PdfUnavailable)
+        // 单次确认后若出现可读选区、不同区域或其他歧义，原先的单次授权随即失效。
+        Ok(_) | Err(SelectionError::PdfConfirmation(_) | SelectionError::PdfUnavailable)
             if matches!(mode, CopyMode::EdgePdfOnce(_)) =>
         {
             Err(SelectionError::Changed)
@@ -782,9 +784,31 @@ impl Foreground {
                 text_provider(self, uia, focused, &check)
             })?;
             check()?;
-            let ranges = profile.time(Stage::Uia, || pattern.GetSelection())?;
-            check()?;
-            let count = profile.time(Stage::Uia, || ranges.Length())?;
+            let read_ranges = || -> Result<_, SelectionError> {
+                let ranges = profile.time(Stage::Uia, || pattern.GetSelection())?;
+                check()?;
+                let count = profile.time(Stage::Uia, || ranges.Length())?;
+                Ok((ranges, count))
+            };
+            let initial = read_ranges()?;
+            let retry = initial.1 == 0
+                && source == SelectionSource::ParentDocument
+                && edge_pdf(uia, focused)?;
+            let (ranges, count) = pdf::retry_empty(
+                initial,
+                retry,
+                check,
+                || std::thread::sleep(std::time::Duration::from_millis(40)),
+                || {
+                    let now = uia.GetFocusedElement()?;
+                    check_access(&now)?;
+                    if !uia.CompareElements(focused, &now)?.as_bool() || !edge_pdf(uia, &now)? {
+                        return Err(SelectionError::Changed);
+                    }
+                    check()?;
+                    read_ranges()
+                },
+            )?;
             profile.range_count(count);
             let needs_owner = matches!(
                 source,
@@ -887,13 +911,14 @@ impl Foreground {
                 return Err(SelectionError::Changed);
             }
             if ambiguous {
+                let key = pdf_region(focused)
+                    .and_then(|region| PdfSelection::capture(region, &ranges, count, &text));
+                check()?;
                 *pdf_ranges = Some((pattern, ranges, count));
-                if count == 0
-                    && let Some(region) = pdf_region(focused)
-                {
-                    return Err(SelectionError::PdfNoRange(region));
-                }
-                return Err(SelectionError::PdfUnavailable);
+                return Err(key.map_or(
+                    SelectionError::PdfUnavailable,
+                    SelectionError::PdfConfirmation,
+                ));
             }
             if parts.is_empty() {
                 return Err(SelectionError::Empty);
@@ -1030,10 +1055,12 @@ mod tests {
 
     #[test]
     fn c05_new_range_invalidates_the_one_time_copy_request() {
-        let once = CopyMode::EdgePdfOnce(vec![1, 2]);
+        let once = CopyMode::EdgePdfOnce(crate::PdfSelection::new(vec![1, 2], &[], "").unwrap());
         for result in [
             Ok(("other".into(), SelectionSource::ParentDocument)),
-            Err(SelectionError::PdfNoRange(vec![1, 3])),
+            Err(SelectionError::PdfConfirmation(
+                crate::PdfSelection::new(vec![1, 3], &[], "").unwrap(),
+            )),
             Err(SelectionError::PdfUnavailable),
         ] {
             assert!(matches!(

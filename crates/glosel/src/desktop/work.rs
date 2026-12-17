@@ -9,7 +9,7 @@ use glosel_core::{
     speech::Access,
 };
 use glosel_platform::{
-    Foreground, SelectionError, SelectionSnapshot,
+    Foreground, PdfSelection, SelectionError, SelectionSnapshot,
     copy::{CopyError, CopyMode},
 };
 use std::{
@@ -38,7 +38,7 @@ pub(super) struct Job<T> {
     id: RequestId,
     target: T,
     identity: Option<String>,
-    pdf_once: Option<Vec<i32>>,
+    pdf_once: Option<PdfSelection>,
     triggered: Instant,
     ticket: Weak<()>,
 }
@@ -56,7 +56,7 @@ impl<T> Job<T> {
         result: Result<R, SelectionError>,
         focused: impl FnOnce() -> bool,
     ) -> Result<R, SelectionError> {
-        if (result.is_ok() || matches!(result, Err(SelectionError::PdfNoRange(_))))
+        if (result.is_ok() || matches!(result, Err(SelectionError::PdfConfirmation(_))))
             && (!self.live() || !focused())
         {
             return Err(SelectionError::Changed);
@@ -166,14 +166,13 @@ fn execute<T>(
     }
     // 只调整只读热键失败时的提示。进程名不能用来授权复制，也不能覆盖保护或焦点错误。
     let selection = match read(&mode) {
-        Err(SelectionError::PdfNoRange(region)) => {
+        Err(SelectionError::PdfConfirmation(region)) => {
             if matches!(job.work, Work::Hotkey)
                 && matches!(mode, CopyMode::Off)
-                && !region.is_empty()
                 && path.is_some_and(|p| plan.can_offer_pdf_copy(p))
             {
                 job.identity = path.map(str::to_owned);
-                return Err(SelectionError::PdfNoRange(region));
+                return Err(SelectionError::PdfConfirmation(region));
             }
             return Err(SelectionError::PdfUnavailable);
         }
@@ -411,7 +410,7 @@ struct PdfOffer<T> {
     id: RequestId,
     target: T,
     path: String,
-    region: Vec<i32>,
+    region: PdfSelection,
 }
 
 pub(super) enum Delivery {
@@ -668,7 +667,9 @@ impl<T: Copy + PartialEq> Coordinator<T> {
                 self.ticket = None;
                 return Some(Delivery::Finished(id, at, access, Ok(value)));
             }
-            (Work::Hotkey, Err(SelectionError::PdfNoRange(region))) if job.pdf_once.is_none() => {
+            (Work::Hotkey, Err(SelectionError::PdfConfirmation(region)))
+                if job.pdf_once.is_none() =>
+            {
                 let Some(path) = job.identity else {
                     return Some(Delivery::Finished(
                         id,
@@ -683,7 +684,7 @@ impl<T: Copy + PartialEq> Coordinator<T> {
                     path,
                     region: region.clone(),
                 });
-                Err(SelectionError::PdfNoRange(region))
+                Err(SelectionError::PdfConfirmation(region))
             }
             (_, Err(error)) => Err(error),
             _ => Err(SelectionError::Changed),
