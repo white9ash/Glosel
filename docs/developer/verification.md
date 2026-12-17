@@ -121,6 +121,12 @@ cargo build --locked --offline --release -p glosel-platform --example selection_
 
 2026-12-16 使用 Computer Use，沿用上方首次查词的系统、构建和首装目录。运行交互验收模式，保留 200 ms 图标延迟，仅查本地 ECDICT，关闭模拟复制。按界面高亮核对选区，用日志区分触发快捷键、实际查库和词条命中。以下各次弹窗显示时均记录到 `focus_unchanged=true`。
 
+### C01、C12　记事本键盘改选与常驻快捷键
+
+2026-12-17，Windows x64、单屏 125%，使用独立便携目录、离线 ECDICT、默认图标延迟和[公开词典样例](../../fixtures/Glosel-P13.txt)，模拟复制关闭。Computer Use 在 `56c3a21` 的 Chrome 中双击 bilingual，Alt + Q 显示「双语的」，Esc 后仍保持高亮。反向拖选 actioned，Alt + Q 显示原形 action。保留弹窗双击第一行，旧弹窗收起并重新预览。
+
+记事本中双击 bilingual、Alt + Q，再按 Down、Shift + Home，第二行已高亮，弹窗仍显示第一行。去掉仅监听 Word 窗口类的限制后，Alt + Q 查 actioned，再按 Shift + Right，弹窗收起。正向拖选第一行、Alt + Q 查 bilingual，再按 Down，旧弹窗也收起。改选没有新增查库。工具能看到「T」，未列出可独立操作的常驻浮窗，未计入图标点击或 40 次验收。
+
 ### C03　Word 连续改选
 
 Word 16.0.20326.20468 以 UTF-8 打开[双入口样例](../../fixtures/Glosel-P13.txt)，缩放 100%。双击首词，左击「译」，保留弹窗直接双击次词，旧弹窗收起。再次左击「译」，再按 Alt + Q。三次操作各查库一次，均得到当前词条。

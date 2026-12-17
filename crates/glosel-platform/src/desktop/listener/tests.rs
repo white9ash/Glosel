@@ -182,7 +182,22 @@ fn crossing_a_popup_boundary_never_reuses_a_press_or_reads_the_foreground() {
 }
 
 #[test]
-fn c03_word_selection_change_dismisses_only_the_watched_popup_once() {
+fn c01_selection_watch_requires_a_specific_external_focus_thread() {
+    assert!(watchable(TARGET, 23, TARGET.process));
+    assert!(!watchable(TARGET, 0, TARGET.process));
+    assert!(!watchable(TARGET, 23, TARGET.process + 1));
+    assert!(!watchable(
+        Foreground { focus: 0, ..TARGET },
+        23,
+        TARGET.process
+    ));
+    for process in [0, std::process::id()] {
+        assert!(!watchable(Foreground { process, ..TARGET }, 23, process));
+    }
+}
+
+#[test]
+fn c03_selection_change_dismisses_only_the_watched_popup_once() {
     use glosel_core::{
         Session,
         interaction::{Action, Interaction},
@@ -196,7 +211,7 @@ fn c03_word_selection_change_dismisses_only_the_watched_popup_once() {
             panic!()
         };
         let hook = std::ptr::dangling_mut();
-        state.popup = Some(WordSelection {
+        state.popup = Some(PopupSelection {
             id,
             focus: TARGET.focus,
             hook,
