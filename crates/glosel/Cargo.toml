@@ -16,6 +16,8 @@ tracing.workspace = true
 tracing-subscriber = "0.3"
 
 [target.'cfg(windows)'.dependencies]
+# 清理设置草稿、写入凭据时使用的临时密钥缓冲区，复用锁定版本。
+zeroize = "1.9"
 gpui = { version = "=0.3.0", default-features = false, features = ["windows-manifest"] }
 gpui_platform = { version = "=0.3.0", default-features = false }
 # 复用 GPUI 已锁定的帧类型展示系统图标，不增加图片编解码器。

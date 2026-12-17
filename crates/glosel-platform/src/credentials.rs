@@ -1,11 +1,14 @@
-//! 只读取当前用户为 Glosel 添加的普通凭据，不接受配置直接指定 Windows 凭据名。
+//! 仅访问当前用户为 Glosel 配置的普通凭据，不接受配置直接指定 Windows 凭据名。
 use glosel_core::config::TranslationService;
 use sha2::{Digest, Sha256};
 use std::{ptr, slice};
 use thiserror::Error;
 use windows_sys::Win32::{
     Foundation::{ERROR_NOT_FOUND, GetLastError},
-    Security::Credentials::{CRED_TYPE_GENERIC, CredFree, CredReadW},
+    Security::Credentials::{
+        CRED_MAX_CREDENTIAL_BLOB_SIZE, CRED_PERSIST_LOCAL_MACHINE, CRED_TYPE_GENERIC, CREDENTIALW,
+        CredDeleteW, CredFree, CredReadW, CredWriteW,
+    },
 };
 
 /// 对外只报告配置状态，不附带凭据内容。
@@ -25,7 +28,7 @@ pub enum CredentialError {
 const GOOGLE: &str = "Glosel/GoogleTranslation/v2";
 
 /// Windows 普通凭据的专用地址。生成或展示地址不读取凭据。
-#[derive(PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct CredentialTarget(String);
 
 impl CredentialTarget {
@@ -90,6 +93,101 @@ impl CredentialTarget {
         unsafe { CredFree(raw.cast()) };
         key
     }
+
+    /// 与现有 Windows 普通凭据的 UTF-16 格式一致，仅接受可打印的非空 ASCII 密钥。
+    pub fn valid_key(key: &str) -> bool {
+        !key.is_empty()
+            && key.len() <= CRED_MAX_CREDENTIAL_BLOB_SIZE as usize / 2
+            && key.bytes().all(|b| b.is_ascii_graphic())
+    }
+
+    /// 更新本程序绑定的当前用户普通凭据。返回只用于本次配置提交失败时恢复的旧记录。
+    pub fn replace(&self, key: Option<&str>) -> Result<CredentialBackup, CredentialError> {
+        if key.is_some_and(|value| !Self::valid_key(value)) {
+            return Err(CredentialError::Invalid);
+        }
+        let mut target: Vec<u16> = self.0.encode_utf16().chain([0]).collect();
+        let mut old = ptr::null_mut();
+        // SAFETY: 地址由本模块生成，NUL 结尾，输出指针在调用期间可独占写入。
+        if unsafe { CredReadW(target.as_ptr(), CRED_TYPE_GENERIC, 0, &mut old) } == 0 {
+            // SAFETY: 紧跟失败的同线程系统调用。
+            if unsafe { GetLastError() } != ERROR_NOT_FOUND {
+                return Err(CredentialError::Unavailable);
+            }
+            old = ptr::null_mut();
+        } else if old.is_null() {
+            return Err(CredentialError::Unavailable);
+        }
+        let backup = CredentialBackup {
+            old,
+            target: key.map(|_| self.clone()),
+        };
+        if let Some(value) = key {
+            let mut bytes = zeroize::Zeroizing::new(value.encode_utf16().collect::<Vec<_>>());
+            let mut username: Vec<u16> = "Glosel".encode_utf16().chain([0]).collect();
+            let record = CREDENTIALW {
+                Type: CRED_TYPE_GENERIC,
+                TargetName: target.as_mut_ptr(),
+                CredentialBlobSize: (bytes.len() * 2) as u32,
+                CredentialBlob: bytes.as_mut_ptr().cast(),
+                Persist: CRED_PERSIST_LOCAL_MACHINE,
+                UserName: username.as_mut_ptr(),
+                ..Default::default()
+            };
+            // SAFETY: 名称、用户名和 UTF-16 密钥缓冲区在同步调用期间有效，长度为已验证的字节数。
+            if unsafe { CredWriteW(&record, 0) } == 0 {
+                return Err(CredentialError::Unavailable);
+            }
+        } else if !old.is_null() {
+            self.remove()?;
+        }
+        Ok(backup)
+    }
+
+    fn remove(&self) -> Result<(), CredentialError> {
+        let target: Vec<u16> = self.0.encode_utf16().chain([0]).collect();
+        // SAFETY: 名称固定为当前服务的普通凭据地址，以 NUL 结尾且在调用期间有效。
+        if unsafe { CredDeleteW(target.as_ptr(), CRED_TYPE_GENERIC, 0) } == 0 {
+            // SAFETY: 仅在删除失败后立即获取同线程错误。
+            if unsafe { GetLastError() } != ERROR_NOT_FOUND {
+                return Err(CredentialError::Unavailable);
+            }
+        }
+        Ok(())
+    }
+}
+
+/// 仅由持有配置写锁的工作线程短暂持有，不向界面暴露密码和凭据内容。
+pub struct CredentialBackup {
+    old: *mut CREDENTIALW,
+    // 清除原本不存在的凭据时不应在回滚中删除其他进程新建的记录。
+    target: Option<CredentialTarget>,
+}
+impl CredentialBackup {
+    /// 恢复变更前的记录。原记录不存在时删除刚新增的凭据。
+    pub fn restore(self) -> Result<(), CredentialError> {
+        if self.old.is_null() {
+            return self
+                .target
+                .as_ref()
+                .map_or(Ok(()), CredentialTarget::remove);
+        }
+        // SAFETY: 记录及所有内部指针由 CredReadW 分配，直到本次调用结束后才释放。
+        if unsafe { CredWriteW(self.old, 0) } == 0 {
+            return Err(CredentialError::Unavailable);
+        }
+        Ok(())
+    }
+}
+impl Drop for CredentialBackup {
+    fn drop(&mut self) {
+        if !self.old.is_null() {
+            // SAFETY: 只释放本对象独占的、CredReadW 成功返回的系统缓冲区。
+            unsafe {
+                CredFree(self.old.cast());
+            }
+        }
+    }
 }
 
 /// 读取 Glosel 专用 Google 密钥。仅在配置或参数选中 Cloud 时由启动流程调用。
@@ -119,6 +217,15 @@ fn decode(bytes: &[u8]) -> Result<String, CredentialError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn key_validation_matches_generic_credential_format() {
+        for bad in ["", " ", "invalid key", "中文", "line\n", "\0"] {
+            assert!(!CredentialTarget::valid_key(bad));
+        }
+        assert!(CredentialTarget::valid_key(&"x".repeat(1280)));
+        assert!(!CredentialTarget::valid_key(&"x".repeat(1281)));
+    }
 
     #[test]
     fn b10_target_binds_service_and_normalized_endpoint_only() {

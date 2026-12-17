@@ -54,7 +54,7 @@ impl Search {
             .map(|r| self.bytes(r))
             .or_else(|| self.marked.clone())
             .unwrap_or_else(|| self.selection.clone());
-        let value = value.replace(['\r', '\n', '\t'], " ");
+        let value = zeroize::Zeroizing::new(value.replace(['\r', '\n', '\t'], " "));
         let start = target.start;
         let end = start + value.len();
         self.text.replace_range(target, &value);
@@ -114,6 +114,7 @@ pub(super) struct Field {
     search: Search,
     placeholder: &'static str,
     is_search: bool,
+    secret: bool,
 }
 
 pub(super) struct Submitted;
@@ -130,7 +131,15 @@ impl Field {
             },
             placeholder,
             is_search: false,
+            secret: false,
         })
+    }
+
+    // 凭据输入框只接收用户新输入的内容，从不回填系统密码。
+    pub(super) fn password(cx: &mut App) -> Entity<Self> {
+        let field = Self::new(String::new(), "留空保留现有密钥", cx);
+        field.update(cx, |this, _| this.secret = true);
+        field
     }
 
     pub(super) fn search(cx: &mut App) -> Entity<Self> {
@@ -171,6 +180,7 @@ impl Field {
                 "a" => self.search.selection = 0..self.search.text.len(),
                 "v" => {
                     if let Some(value) = cx.read_from_clipboard().and_then(|item| item.text()) {
+                        let value = zeroize::Zeroizing::new(value);
                         self.search.replace(None, &value, false, None);
                     }
                 }
@@ -192,6 +202,24 @@ impl Field {
         self.changed(window, cx);
     }
 }
+impl Drop for Field {
+    fn drop(&mut self) {
+        if self.secret {
+            use zeroize::Zeroize;
+            self.search.text.zeroize();
+        }
+    }
+}
+
+// 掩码与原文保持相同的 UTF-8 字节数，布局、光标和选区仍使用原有的字节索引。
+fn displayed(text: &str, secret: bool) -> String {
+    if secret {
+        "*".repeat(text.len())
+    } else {
+        text.to_owned()
+    }
+}
+
 impl Render for Field {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let (p, _) = crate::theme::resolve(window, cx);
@@ -202,7 +230,7 @@ impl Render for Field {
         let content = if empty {
             self.placeholder.to_owned()
         } else {
-            field.text.clone()
+            displayed(&field.text, self.secret)
         };
         let range = field
             .marked
@@ -219,7 +247,7 @@ impl Render for Field {
         field.layout = Some(layout.clone());
         let cursor = field.selection.end;
         let offset = if empty { px(0.) } else { field.offset };
-        let scroll = self.is_search && !empty;
+        let scroll = (self.is_search || self.secret) && !empty;
         let text = if scroll {
             div()
                 .relative()
@@ -287,7 +315,9 @@ impl Render for Field {
                             .when(self.is_search, |field| field.flex_1().min_w_0())
                             .relative()
                             .overflow_hidden()
-                            .when(self.is_search, |field| field.whitespace_nowrap())
+                            .when(self.is_search || self.secret, |field| {
+                                field.whitespace_nowrap()
+                            })
                             .text_color(if empty { p.muted } else { p.text })
                             .child(text)
                             .child(
@@ -371,7 +401,12 @@ impl EntityInputHandler for Field {
     ) -> Option<String> {
         let r = self.search.bytes(range);
         *adjusted = Some(self.search.units(r.clone()));
-        Some(self.search.text[r].to_owned())
+        // 不向输入法和辅助技术提供凭据明文。
+        if self.secret {
+            Some("*".repeat(self.search.text[r].encode_utf16().count()))
+        } else {
+            Some(self.search.text[r].to_owned())
+        }
     }
     fn selected_text_range(
         &mut self,
@@ -451,6 +486,13 @@ impl EntityInputHandler for Field {
 mod tests {
     use super::{Search, visible_offset};
     use gpui::px;
+
+    #[test]
+    fn credential_mask_never_contains_input_and_preserves_layout_offsets() {
+        let text = "sample🔑";
+        assert_eq!(super::displayed(text, true), "*".repeat(text.len()));
+        assert_eq!(super::displayed(text, false), text);
+    }
 
     #[test]
     fn narrow_search_follows_caret_and_resets_when_text_fits() {

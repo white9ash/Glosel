@@ -1,4 +1,5 @@
 //! 设置草稿与正在运行的服务隔离。预览后冻结表单，保存和连接测试使用同一配置快照。
+mod editor;
 mod form;
 mod selection;
 mod shortcuts;
@@ -10,7 +11,7 @@ use super::{
     services,
 };
 use crate::{
-    settings::Settings,
+    settings::{KeyChange, KeyChanges, Settings},
     ui::{self, choice as button, primary},
 };
 use Feedback::*;
@@ -111,7 +112,9 @@ fn open_window(
                     settings: Arc::new(settings),
                     baseline,
 
-                    advanced: HashSet::new(),
+                    editor: None,
+                    menu: None,
+                    keys: Default::default(),
                     builtin,
                     statuses: Default::default(),
                     sliding: None,
@@ -134,7 +137,7 @@ fn open_window(
                         if this.busy {
                             return false;
                         }
-                        if this.dirty(cx) {
+                        if this.dirty(cx) || this.editor.is_some() {
                             this.closing = true;
                             this.recording = None;
                             cx.notify();
@@ -156,7 +159,8 @@ pub(super) async fn show(
     cx: &mut AsyncApp,
 ) -> Result<()> {
     let activate = |view: &mut Preferences, window: &mut Window, cx: &mut Context<Preferences>| {
-        if dictionary && !view.busy && !view.closing {
+        if dictionary && !view.busy && !view.closing && view.editor.is_none() {
+            view.menu = None;
             // 返回编辑态仍保留未保存的草稿。
             view.preview = None;
             view.recording = None;
@@ -229,7 +233,9 @@ pub(super) struct Preferences {
     settings: Arc<Settings>,
     baseline: Option<String>,
     saved: Draft<String>,
-    advanced: HashSet<EntityId>,
+    editor: Option<editor::Editor>,
+    menu: Option<(Entity<Field>, Point<Pixels>)>,
+    keys: KeyChanges,
     builtin: [Entity<Field>; 2],
     statuses: std::collections::HashMap<String, translation::Status>,
     sliding: Option<Bounds<Pixels>>,
@@ -355,7 +361,7 @@ impl Preferences {
             return;
         };
         let changes = view::changes(&self.saved, &draft);
-        if changes.count == 0 && !explicit {
+        if changes.count == 0 && self.keys.is_empty() && !explicit {
             return;
         }
         match draft.validate() {
@@ -366,7 +372,7 @@ impl Preferences {
                 self.scrolls.remove("review-body");
                 // 手写 TOML 的注释可能在编码时丢失，沿用原先的保存前提示。
                 let comments = self.baseline.as_deref().is_some_and(|s| s.contains('#'));
-                if !changes.review && !explicit && !comments {
+                if !changes.review && self.keys.is_empty() && !explicit && !comments {
                     self.save(cx);
                 }
             }
@@ -383,6 +389,7 @@ impl Preferences {
         };
         let settings = self.settings.clone();
         let expected = self.baseline.clone();
+        let keys = self.keys.clone();
         self.busy = true;
         self.message = Some(Info("正在保存…".into()));
         cx.spawn(async move |this, cx| {
@@ -394,10 +401,10 @@ impl Preferences {
                     {
                         bail!("{key} 已被占用或系统不支持，未更改原配置");
                     }
-                    settings.apply(expected.as_deref(), &config, |target| {
-                        target.read().context(
-                            "请在 Windows 凭据管理器中配置新增服务的普通凭据，原配置未修改",
-                        )?;
+                    settings.apply_with_keys(expected.as_deref(), &config, &keys, |target| {
+                        target
+                            .read()
+                            .context("请在服务编辑窗口中填写新增服务的 API Key，原配置未修改")?;
                         Ok(())
                     })
                 })
@@ -411,6 +418,16 @@ impl Preferences {
                                 tx.try_send(glosel_platform::Command::IconSaved(this.draft.icon));
                         }
                         this.baseline = Some(text);
+                        for (id, change) in std::mem::take(&mut this.keys) {
+                            this.statuses.insert(
+                                id,
+                                if change.value.is_some() {
+                                    translation::Status::Ready
+                                } else {
+                                    translation::Status::Missing
+                                },
+                            );
+                        }
                         if let Ok(saved) = this.read_draft(cx) {
                             this.saved = saved;
                         }
@@ -437,12 +454,27 @@ impl Preferences {
         let Some(config) = self.preview.clone().filter(|_| !self.busy) else {
             return;
         };
+        let pending = self.keys.get(&id).cloned();
+        self.test_service(config, id, pending, cx);
+    }
+
+    fn test_service(
+        &mut self,
+        config: Arc<Config>,
+        id: String,
+        pending: Option<KeyChange>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.busy {
+            return;
+        }
         self.busy = true;
         self.message = Some(Info(format!("正在测试 {id}…")));
         let tested = id.clone();
         cx.spawn(async move |this, cx| {
             let msg = cx
                 .background_spawn(async move {
+                    let started = std::time::Instant::now();
                     let result = Builder::new_current_thread()
                         .enable_all()
                         .build()
@@ -451,27 +483,54 @@ impl Preferences {
                             rt.block_on(services::connect(
                                 &config,
                                 &id,
-                                CredentialTarget::read,
+                                |target| {
+                                    if let Some(change) = pending {
+                                        if &change.target != target {
+                                            return Err(glosel_platform::CredentialError::Missing);
+                                        }
+                                        change
+                                            .value
+                                            .map(|v| v.to_string())
+                                            .ok_or(glosel_platform::CredentialError::Missing)
+                                    } else {
+                                        target.read()
+                                    }
+                                },
                                 Google::web,
                                 Google::new,
                             ))
                         });
                     match result {
-                        Ok(()) => Success(format!("{id} 连接测试通过")),
-                        Err(error) => Error(format!("{id} 测试失败，{error}")),
+                        Ok(()) => Success(format!(
+                            "{id} 连接测试通过，用时 {} ms",
+                            started.elapsed().as_millis()
+                        )),
+                        Err(error) => {
+                            let reason = if error.is::<glosel_platform::CredentialError>() {
+                                "请在服务编辑窗口中填写或更新 API Key，未发送请求".to_owned()
+                            } else {
+                                error.to_string()
+                            };
+                            Error(format!(
+                                "{id} 测试失败，用时 {} ms。{reason}",
+                                started.elapsed().as_millis()
+                            ))
+                        }
                     }
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.busy = false;
-                this.statuses.insert(
-                    tested,
-                    if matches!(msg, Success(_)) {
-                        translation::Status::Passed
-                    } else {
-                        translation::Status::Failed
-                    },
-                );
+                if this.editor.is_none() {
+                    this.statuses.insert(
+                        tested,
+                        if matches!(msg, Success(_)) {
+                            translation::Status::Passed
+                        } else {
+                            translation::Status::Failed
+                        },
+                    );
+                }
                 this.message = Some(msg);
                 cx.notify();
             });
@@ -608,6 +667,28 @@ impl Preferences {
                     )
                 },
             )
+            .when(!self.keys.is_empty(), |b| {
+                b.child(
+                    inset(p)
+                        .child(title(p, "Windows 凭据管理器"))
+                        .children(self.keys.iter().map(|(id, change)| {
+                            let address = draft
+                                .engines
+                                .iter()
+                                .find(|ai| ai.id == *id)
+                                .map_or("Google Cloud", |ai| ai.base_url.as_str());
+                            div().text_color(p.warn).child(format!(
+                                "{id}　{address}　{}",
+                                if change.value.is_some() {
+                                    "写入或替换密钥"
+                                } else {
+                                    "清除密钥并停用服务"
+                                }
+                            ))
+                        }))
+                        .child("凭据由同一 Windows 账户的各版本共用。取消保存不会改动系统凭据。"),
+                )
+            })
             .child(title(p, "翻译服务与外发范围"))
             .child(div().text_color(p.warn).child(route))
             .when_some(probe, |summary, note| summary.child(note))
@@ -666,7 +747,7 @@ impl Preferences {
                         "词典录音已关闭。"
                     }),
             )
-            .child("保存仅写配置，不写入凭据。")
+            .child("密钥仅写入 Windows 凭据管理器，不会写入配置文件。")
     }
 }
 

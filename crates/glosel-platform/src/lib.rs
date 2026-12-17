@@ -8,7 +8,7 @@ mod credentials;
 #[cfg(windows)]
 pub use app_icon::application_icon;
 #[cfg(windows)]
-pub use credentials::{CredentialError, CredentialTarget, google_api_key};
+pub use credentials::{CredentialBackup, CredentialError, CredentialTarget, google_api_key};
 #[cfg(windows)]
 mod desktop;
 #[cfg(windows)]

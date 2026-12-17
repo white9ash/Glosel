@@ -51,7 +51,7 @@ pub(super) fn changes(a: &Draft<String>, b: &Draft<String>) -> Changes {
 
 impl Preferences {
     pub(super) fn dirty(&self, cx: &App) -> bool {
-        !self.read_draft(cx).is_ok_and(|d| d == self.saved)
+        !self.keys.is_empty() || !self.read_draft(cx).is_ok_and(|d| d == self.saved)
     }
 
     fn undo(&mut self, cx: &mut Context<Self>) {
@@ -60,7 +60,8 @@ impl Preferences {
         self.preview = None;
         self.recording = None;
         self.statuses.clear();
-        self.advanced.clear();
+        self.keys.clear();
+        self.menu = None;
         self.expanded.clear();
         self.confirm_copy = false;
         self.exclusions = false;
@@ -85,13 +86,9 @@ impl Preferences {
                     .get(n - 1)
                     .map(|field| field.entity_id());
             }
-            ConfigError::OpenAi(n, reason) => {
+            ConfigError::OpenAi(n, _) => {
                 if let Some(engine) = self.draft.engines.get(n - 1) {
-                    self.expanded.insert(engine.id.entity_id());
                     self.reveal = Some(engine.id.entity_id());
-                    if reason.starts_with("system_prompt") {
-                        self.advanced.insert(engine.id.entity_id());
-                    }
                 }
             }
             _ => {}
@@ -113,7 +110,7 @@ impl Preferences {
                 format!("应用规则第 {n} 项的复制方式与程序或取词权限不匹配")
             }
             ConfigError::OpenAi(_, reason) => format!(
-                "请检查展开的 AI 服务。{}",
+                "请检查 AI 服务。{}",
                 reason
                     .replace("system_prompt", "系统提示词")
                     .replace("base_url", "API 根地址")
@@ -127,7 +124,13 @@ impl Preferences {
         }));
     }
 
-    fn navigation(&self, p: Palette, compact: bool, cx: &Context<Self>) -> impl IntoElement {
+    fn navigation(
+        &self,
+        p: Palette,
+        compact: bool,
+        short: bool,
+        cx: &Context<Self>,
+    ) -> impl IntoElement {
         div()
             .id("navigation")
             .role(Role::TabList)
@@ -141,6 +144,7 @@ impl Preferences {
             .overflow_y_scroll()
             .px_2()
             .py_3()
+            .when(short, |b| b.gap(px(2.)).py(px(5.)))
             .border_r_1()
             .border_color(p.divider)
             .children(PAGES.map(|(tab, id, label, glyph)| {
@@ -151,8 +155,10 @@ impl Preferences {
                     .focusable()
                     .tab_stop(true)
                     .min_h(px(44.))
+                    .when(short, |b| b.min_h(px(33.)).py_0())
                     .text_base()
                     .gap_3()
+                    .when(compact, |b| b.gap(px(8.)).pr_0())
                     .rounded_md()
                     .pl_0()
                     .when(tab == Tab::About, |b| b.mt_auto())
@@ -178,6 +184,7 @@ impl Preferences {
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if !this.busy {
                             this.recording = None;
+                            this.menu = None;
                             this.tab = tab;
                             this.message = None;
                             cx.notify();
@@ -189,7 +196,8 @@ impl Preferences {
     fn controls(&self, p: Palette, cx: &Context<Self>) -> Div {
         let count = self
             .read_draft(cx)
-            .map_or(1, |d| changes(&self.saved, &d).count);
+            .map_or(1, |d| changes(&self.saved, &d).count)
+            + self.keys.len();
         let enabled = count > 0 && !self.busy;
         let reviewing = self.preview.is_some();
         let note = if count > 0 {
@@ -274,6 +282,14 @@ impl Preferences {
             return self.record(event, window, cx);
         }
         let k = &event.keystroke;
+        if !self.closing && (self.editor.is_some() || self.menu.is_some()) {
+            if k.key == "escape" {
+                self.cancel_editor(window, cx);
+                window.prevent_default();
+                cx.stop_propagation();
+            }
+            return;
+        }
         if k.key == "escape" && (self.closing || self.preview.is_some()) {
             if self.closing {
                 self.closing = false;
@@ -349,6 +365,9 @@ impl Render for Preferences {
                         ),
                 ),
             );
+        }
+        if let Some(editor) = &self.editor {
+            return root.child(self.editor_dialog(editor, p, window, cx));
         }
         let editing = self.preview.is_none();
         let (_, id, label, _) = PAGES
@@ -429,7 +448,14 @@ impl Render for Preferences {
                 .flex()
                 .flex_1()
                 .min_h_0()
-                .when(editing, |r| r.child(self.navigation(p, compact, cx)))
+                .when(editing, |r| {
+                    r.child(self.navigation(
+                        p,
+                        compact,
+                        window.viewport_size().height < px(540.),
+                        cx,
+                    ))
+                })
                 .child(
                     self.scrollbar.attach(
                         div().relative().flex_1().min_w_0().h_full().child(
@@ -481,6 +507,9 @@ impl Render for Preferences {
             )
         })
         .child(self.controls(p, cx))
+        .when_some(self.menu.clone(), |root, (field, position)| {
+            root.child(self.service_menu(field, position, p, cx))
+        })
     }
 }
 

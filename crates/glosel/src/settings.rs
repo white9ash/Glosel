@@ -1,15 +1,83 @@
 //! 只在启动或显式配置命令中访问磁盘，不向日志传递文件内容或绝对路径。
 use anyhow::{Context as _, Result, bail};
 use glosel_core::config::Config;
+use glosel_platform::{CredentialBackup, CredentialTarget};
 use std::{
     fs,
     io::{self, Read, Write},
     path::PathBuf,
     sync::atomic::{AtomicU64, Ordering},
 };
+use zeroize::Zeroizing;
 
 const TEMPLATE: &str = include_str!("config.template.toml");
 const MAX_BYTES: u64 = 1024 * 1024;
+/// 密钥与普通草稿分开保存，仅允许更新与校验时相同的目标。
+#[derive(Clone)]
+pub(crate) struct KeyChange {
+    pub target: CredentialTarget,
+    pub value: Option<Zeroizing<String>>,
+}
+
+pub(crate) type KeyChanges = std::collections::BTreeMap<String, KeyChange>;
+
+/// 校验停用的服务时只在临时副本中选择它，不改变调用顺序或授权。
+pub(crate) fn target_for(config: &Config, id: &str) -> Result<CredentialTarget> {
+    let mut draft = config.draft();
+    draft.order = vec![id.to_owned()];
+    draft.fallback = false;
+    let selected = draft.validate()?;
+    selected
+        .services()
+        .next()
+        .and_then(CredentialTarget::for_service)
+        .context("该服务不需要密钥")
+}
+
+fn validate_keys(next: &Config, changes: &KeyChanges) -> Result<()> {
+    for (id, change) in changes {
+        anyhow::ensure!(
+            target_for(next, id)? == change.target,
+            "服务地址已更改，请重新配置密钥"
+        );
+        if let Some(key) = &change.value {
+            anyhow::ensure!(CredentialTarget::valid_key(key), "请检查 API Key 格式");
+        } else {
+            anyhow::ensure!(
+                !next.services().any(|s| s.id() == id),
+                "清除密钥前请先停用服务"
+            );
+        }
+    }
+    Ok(())
+}
+
+// 系统凭据和文件不能原子提交。写入前持有配置锁，失败时逆序恢复每一条成功写入的记录。
+fn commit_keys<B>(
+    changes: &KeyChanges,
+    mut replace: impl FnMut(&KeyChange) -> Result<B>,
+    mut restore: impl FnMut(B) -> Result<()>,
+    publish: impl FnOnce() -> Result<String>,
+) -> Result<String> {
+    let mut backups = Vec::new();
+    let result = (|| {
+        for change in changes.values() {
+            backups.push(replace(change)?);
+        }
+        publish()
+    })();
+    if result.is_err() {
+        let mut failed = false;
+        for backup in backups.into_iter().rev() {
+            failed |= restore(backup).is_err();
+        }
+        if failed {
+            bail!("保存失败，部分凭据未能恢复。请核对 Windows 凭据管理器中的 Glosel 记录。");
+        }
+    }
+    result
+}
+
 pub struct Settings {
     dir: PathBuf,
     portable: bool,
@@ -92,8 +160,19 @@ impl Settings {
         &self,
         expected: Option<&str>,
         next: &Config,
-        mut check: impl FnMut(&glosel_platform::CredentialTarget) -> Result<()>,
+        check: impl FnMut(&CredentialTarget) -> Result<()>,
     ) -> Result<String> {
+        self.apply_with_keys(expected, next, &KeyChanges::new(), check)
+    }
+
+    pub(crate) fn apply_with_keys(
+        &self,
+        expected: Option<&str>,
+        next: &Config,
+        changes: &KeyChanges,
+        mut check: impl FnMut(&CredentialTarget) -> Result<()>,
+    ) -> Result<String> {
+        validate_keys(next, changes)?;
         let previous = expected.map(Config::parse).transpose()?;
         let targets = previous
             .iter()
@@ -104,7 +183,11 @@ impl Settings {
             .services()
             .filter_map(glosel_platform::CredentialTarget::for_service)
         {
-            if !targets.contains(&target) {
+            if !targets.contains(&target)
+                && !changes
+                    .values()
+                    .any(|change| change.target == target && change.value.is_some())
+            {
                 check(&target)?;
             }
         }
@@ -120,13 +203,25 @@ impl Settings {
         if self.source()?.as_deref() != expected {
             bail!("配置已被其他窗口修改，请重新打开设置");
         }
-        if let Some(original) = expected
-            && previous.as_ref() == Some(next)
-        {
-            return Ok(original.to_owned());
-        }
-        self.save(&text, expected.is_some())?;
-        Ok(text)
+        commit_keys(
+            changes,
+            |change| {
+                change
+                    .target
+                    .replace(change.value.as_ref().map(|key| key.as_str()))
+                    .context("无法更新系统凭据，配置未保存")
+            },
+            |backup: CredentialBackup| Ok(backup.restore()?),
+            || {
+                if let Some(original) = expected
+                    && previous.as_ref() == Some(next)
+                {
+                    return Ok(original.to_owned());
+                }
+                self.save(&text, expected.is_some())?;
+                Ok(text)
+            },
+        )
     }
 
     /// 托盘仅改变图标开关，沿用设置窗口的乐观并发检查。
@@ -251,6 +346,96 @@ mod tests {
         let dir = Sandbox::new();
         let settings = Settings::isolated(&dir.path().join("配置"));
         (dir, settings)
+    }
+
+    // 测试只使用内存替身，绝不读写开发机的 Windows 凭据。
+    fn key_fixture() -> (Config, KeyChanges) {
+        let config = Config::parse(
+            "version=1\n[[translation.openai]]\nid='local'\nbase_url='http://127.0.0.1:8080/v1'\nmodel='fixture'",
+        ).unwrap();
+        let mut changes = KeyChanges::new();
+        for (id, value) in [("google-cloud", Some("sample-value")), ("local", None)] {
+            changes.insert(
+                id.into(),
+                KeyChange {
+                    target: target_for(&config, id).unwrap(),
+                    value: value.map(|v| Zeroizing::new(v.to_owned())),
+                },
+            );
+        }
+        (config, changes)
+    }
+
+    #[test]
+    fn credential_edits_are_bound_to_address_and_never_encoded() {
+        let (config, changes) = key_fixture();
+        validate_keys(&config, &changes).unwrap();
+        let mut operations = Vec::new();
+        let text = commit_keys(
+            &changes,
+            |change| {
+                operations.push(change.value.is_some());
+                Ok(())
+            },
+            |_| panic!("成功后无需恢复"),
+            || Ok(config.encode()?),
+        )
+        .unwrap();
+        assert_eq!(operations, [true, false]);
+        assert!(!text.contains("sample-value"));
+        assert!(Config::parse(&text).unwrap() == config);
+        let mut changed = config.draft();
+        changed.engines[0].base_url = "http://127.0.0.1:8081/v1".into();
+        assert!(validate_keys(&changed.validate().unwrap(), &changes).is_err());
+        let mut enabled = config.draft();
+        enabled.order = vec!["local".into()];
+        assert!(validate_keys(&enabled.validate().unwrap(), &changes).is_err());
+    }
+
+    #[test]
+    fn partial_credential_write_never_publishes_config() {
+        let (_, changes) = key_fixture();
+        let mut restored = Vec::new();
+        let result = commit_keys(
+            &changes,
+            |change| {
+                if change.value.is_none() {
+                    bail!("模拟第二条写入失败");
+                }
+                Ok(change.target.name().to_owned())
+            },
+            |name| {
+                restored.push(name);
+                Ok(())
+            },
+            || panic!("凭据未写完不能发布"),
+        );
+        assert!(result.is_err());
+        assert_eq!(restored, [changes["google-cloud"].target.name()]);
+    }
+
+    #[test]
+    fn failed_publish_restores_in_reverse_and_reports_incomplete_recovery() {
+        let (_, changes) = key_fixture();
+        for fail_restore in [false, true] {
+            let mut restored = Vec::new();
+            let err = commit_keys(
+                &changes,
+                |change| Ok(change.value.is_some()),
+                |was_write| {
+                    restored.push(was_write);
+                    if fail_restore && !was_write {
+                        bail!("模拟恢复失败");
+                    }
+                    Ok(())
+                },
+                || bail!("配置写入失败"),
+            )
+            .unwrap_err();
+            assert_eq!(restored, [false, true]);
+            assert_eq!(err.to_string().contains("未能恢复"), fail_restore);
+            assert!(!err.to_string().contains("sample-value"));
+        }
     }
 
     #[test]
