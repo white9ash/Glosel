@@ -208,7 +208,7 @@ Word 16.0.20326.20468 以 UTF-8 打开[双入口样例](../../fixtures/Glosel-P1
 
 | 阅读器 | 实际操作与结果 |
 | --- | --- |
-| Edge 159.0.4402.55 | 双击左上、左下、右下词均为 pdf_unavailable。左上有一个范围但校验未通过，其余两次没有返回范围。保留拒绝 |
+| Edge 159.0.4402.55 | 初测左上、左下、右下词均为 pdf_unavailable。修复后左上和右上整词通过，左下仍无范围。详见下方复测 |
 | Chrome 158.0.8127.108 | 末词、左栏正向和右栏反向跨行、左下词的 Bravo 都匹配，来源 Focused。Alt + Q 查到 Bravo |
 | Zotero 10.0.10 | 修复前双击左上词有高亮，返回 unsupported。适配后四个整词、Bravo、左右栏分别正向跨行均匹配，来源 ZoteroPdf。末词用反向拖选。最初两行被拼成一词，按行复核后恢复换行 |
 
@@ -233,6 +233,13 @@ VS Code 对照用 Computer Use 操作。普通启动时首词高亮，逐次核�
 完成 Word 复测后保持同一个 Glosel 验收进程，按上面的独立启动步骤改用 [Glosel-P13.txt](../../fixtures/Glosel-P13.txt)。首词点击图标显示 bilingual「双语的」，改选次词按 Alt + Q 显示 actioned 和原形 action。两次均命中本地词典并保持焦点。
 
 另用[选区探针](../../crates/glosel-platform/examples/selection_probe.rs)的 `--series` 核对 Edge。单栏首词同一选区连续 11 次匹配，来源均为 `ParentDocument`。单栏末词、单栏按 Ctrl + A 后、双栏左侧两行各在首次读取时返回 `pdf_unavailable` 并退出，均未通过文本匹配。上述探针采样中焦点和剪贴板序号稳定，未测试多格式剪贴板恢复。安全拒绝通过的场景仍计为取词受限。
+
+#### C02　Edge PDF 行末整词
+
+2026-12-17 用 Computer Use 在 Edge 默认阅读器复测双栏样例，关闭模拟复制。双击左上和右上词，UIA 均返回正确文本，但附带下一行宽 1 像素的矩形。只有选区与完整单词范围相等、恰好两个矩形、首框与单词吻合且尾框与折叠的末端吻合时才接受。只读取原选区的文字。
+
+- 依次双击左上、右上，分别运行 `selection_probe a --compare`、`selection_probe c --compare`。两次逐字匹配且预览复核通过，来源 ParentDocument。
+- 左上仅选后半段、左上拖到左下首字母仍返回 pdf_unavailable。双击左下时焦点上方的文档均无选区范围，仍拒绝提交。以上探针期间焦点和剪贴板序号保持稳定。未验证缩放和跨页。
 
 #### C02　Edge PDF 单行错位复测
 

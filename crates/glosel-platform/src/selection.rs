@@ -306,6 +306,10 @@ fn resolve_uia(
 }
 
 fn range_bounds(range: &IUIAutomationTextRange) -> Option<[f64; 8]> {
+    counted_bounds(range).map(|(_, bounds)| bounds)
+}
+
+fn counted_bounds(range: &IUIAutomationTextRange) -> Option<(u32, [f64; 8])> {
     use windows_sys::Win32::System::Ole::{
         SafeArrayDestroy, SafeArrayGetElement, SafeArrayGetLBound,
     };
@@ -335,7 +339,7 @@ fn range_bounds(range: &IUIAutomationTextRange) -> Option<[f64; 8]> {
                     })
                 });
         SafeArrayDestroy(array.cast());
-        ok.then_some(values)
+        ok.then_some((count / 4, values))
     }
 }
 
@@ -404,11 +408,35 @@ fn pdf_word_edges_match(
         && selected[7] == last[7])
 }
 
-fn pdf_partial_word(range: &IUIAutomationTextRange) -> Result<bool, SelectionError> {
+// Edge 会在行末整词后附带下一行的插入点。只有两个矩形且分别与完整单词、
+// 折叠的选区末端逐项相同时才能忽略尾框。不能只凭宽度忽略窄字符。
+fn pdf_word_with_caret(
+    selected: (u32, [f64; 8]),
+    word: (u32, [f64; 8]),
+    end: (u32, [f64; 8]),
+) -> bool {
+    let ((2, s), (1, w), (1, e)) = (selected, word, end) else {
+        return false;
+    };
+    s[..4] == w[..4]
+        && s[4..] == e[..4]
+        && s[2] > 1.
+        && s[3] > 0.
+        && s[6] == 1.
+        && s[7] > 0.
+        && s[5] >= s[1] + s[3]
+}
+
+fn ambiguous_pdf_bounds(range: &IUIAutomationTextRange) -> Result<bool, SelectionError> {
     use windows::Win32::UI::Accessibility::{
         TextPatternRangeEndpoint_End as END, TextPatternRangeEndpoint_Start as START,
         TextUnit_Character, TextUnit_Word,
     };
+    let multiple_rows = spans_rows(range)?;
+    let selected = counted_bounds(range).ok_or(SelectionError::Unsupported)?;
+    if multiple_rows && (selected.0 != 2 || selected.1[6] != 1.) {
+        return Ok(true);
+    }
     // SAFETY: 原范围由当前 MTA 持有，仅移动克隆上的端点。末端不包含在选区中，
     // 因此从末端回退一个 UIA 字符后再定位尾词。任何接口失败都不能视为复制许可。
     unsafe {
@@ -416,6 +444,15 @@ fn pdf_partial_word(range: &IUIAutomationTextRange) -> Result<bool, SelectionErr
         first.ExpandToEnclosingUnit(TextUnit_Word)?;
         let last = range.Clone()?;
         last.MoveEndpointByRange(START, range, END)?;
+        if multiple_rows {
+            return Ok(!range.Compare(&first)?.as_bool()
+                || last.CompareEndpoints(START, &last, END)? != 0
+                || !pdf_word_with_caret(
+                    selected,
+                    counted_bounds(&first).ok_or(SelectionError::Unsupported)?,
+                    counted_bounds(&last).ok_or(SelectionError::Unsupported)?,
+                ));
+        }
         if last.MoveEndpointByUnit(START, TextUnit_Character, -1)? != -1
             || last.CompareEndpoints(START, range, START)? < 0
         {
@@ -423,7 +460,7 @@ fn pdf_partial_word(range: &IUIAutomationTextRange) -> Result<bool, SelectionErr
         }
         last.ExpandToEnclosingUnit(TextUnit_Word)?;
         Ok(!pdf_word_edges_match(
-            range_bounds(range).ok_or(SelectionError::Unsupported)?,
+            selected.1,
             range_bounds(&first).ok_or(SelectionError::Unsupported)?,
             range_bounds(&last).ok_or(SelectionError::Unsupported)?,
         )?)
@@ -775,8 +812,7 @@ impl Foreground {
                     true
                 } else {
                     let range = ranges.GetElement(0)?;
-                    profile.time(Stage::Bounds, || spans_rows(&range))?
-                        || profile.time(Stage::Bounds, || pdf_partial_word(&range))?
+                    profile.time(Stage::Bounds, || ambiguous_pdf_bounds(&range))?
                 }
             } else {
                 false
@@ -976,6 +1012,36 @@ mod tests {
         assert_eq!(separate_rows([]), None);
         for invalid in [(442., 0.), (f64::NAN, 38.), (0., f64::INFINITY)] {
             assert_eq!(separate_rows([(1., 1.), (3., 1.), invalid]), None);
+        }
+    }
+
+    #[test]
+    fn c02_edge_only_ignores_a_verified_trailing_caret() {
+        let word = [357., 442., 212., 38.];
+        let end = [357., 495., 1., 37.];
+        let pair = |[x, y, w, h]: [f64; 4], [a, b, c, d]: [f64; 4]| [x, y, w, h, a, b, c, d];
+        let s = (2, pair(word, end));
+        let w = (1, pair(word, word));
+        let e = (1, pair(end, end));
+        assert!(pdf_word_with_caret(s, w, e));
+        assert!(!pdf_word_with_caret((3, s.1), w, e));
+        assert!(!pdf_word_with_caret(s, (2, w.1), e));
+        assert!(!pdf_word_with_caret(s, w, (2, e.1)));
+        for index in 0..8 {
+            let mut changed = s;
+            changed.1[index] += 1.;
+            assert!(!pdf_word_with_caret(changed, w, e));
+        }
+        for tail in [
+            [357., 495., 39., 37.],
+            [357., 442., 1., 37.],
+            [357., 495., 1., 0.],
+        ] {
+            assert!(!pdf_word_with_caret(
+                (2, pair(word, tail)),
+                w,
+                (1, pair(tail, tail))
+            ));
         }
     }
 
