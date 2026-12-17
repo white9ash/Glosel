@@ -8,6 +8,17 @@ struct Search {
     pub(super) marked: Option<Range<usize>>,
     selection: Range<usize>,
     layout: Option<TextLayout>,
+    offset: Pixels,
+}
+
+// 为光标留出两像素，缩短查询或放宽窗口时避免在末尾留下空白。
+fn visible_offset(previous: Pixels, cursor: Pixels, end: Pixels, width: Pixels) -> Pixels {
+    let available = (width - px(2.)).max(px(0.));
+    previous
+        .min(cursor)
+        .min(end - available)
+        .max(cursor - available)
+        .max(px(0.))
 }
 
 fn byte(text: &str, units: usize) -> usize {
@@ -122,7 +133,7 @@ impl Field {
     }
 
     pub(super) fn search(cx: &mut App) -> Entity<Self> {
-        let input = Self::new(String::new(), "搜索原文或中文释义", cx);
+        let input = Self::new(String::new(), "搜索原文或释义", cx);
         input.update(cx, |this, _| this.is_search = true);
         input
     }
@@ -199,6 +210,17 @@ impl Render for Field {
         let layout = styled.layout().clone();
         field.layout = Some(layout.clone());
         let cursor = field.selection.end;
+        let offset = if empty { px(0.) } else { field.offset };
+        let scroll = self.is_search && !empty;
+        let text = if scroll {
+            div()
+                .relative()
+                .left(-offset)
+                .child(styled)
+                .into_any_element()
+        } else {
+            styled.into_any_element()
+        };
         div()
             .id(ElementId::View(entity.entity_id()))
             .role(if self.is_search {
@@ -259,11 +281,34 @@ impl Render for Field {
                             .overflow_hidden()
                             .when(self.is_search, |field| field.whitespace_nowrap())
                             .text_color(if empty { p.muted } else { p.text })
-                            .child(styled)
+                            .child(text)
                             .child(
                                 canvas(
                                     |_, _, _| (),
                                     move |bounds, _, window, cx| {
+                                        if scroll
+                                            && let Some(pos) = layout.position_for_index(cursor)
+                                            && let Some(end) =
+                                                layout.position_for_index(layout.len())
+                                        {
+                                            // 移动整个排版元素，鼠标定位和输入法候选框共用偏移后的坐标。
+                                            let left = layout.bounds().left();
+                                            let next = visible_offset(
+                                                offset,
+                                                pos.x - left,
+                                                end.x - left,
+                                                bounds.size.width,
+                                            );
+                                            if (next - offset).abs() > px(0.25) {
+                                                let field = entity.clone();
+                                                window.on_next_frame(move |_, cx| {
+                                                    field.update(cx, |field, cx| {
+                                                        field.search.offset = next;
+                                                        cx.notify();
+                                                    });
+                                                });
+                                            }
+                                        }
                                         window.handle_input(
                                             &focus,
                                             ElementInputHandler::new(bounds, entity),
@@ -395,7 +440,18 @@ impl EntityInputHandler for Field {
 
 #[cfg(test)]
 mod tests {
-    use super::Search;
+    use super::{Search, visible_offset};
+    use gpui::px;
+
+    #[test]
+    fn narrow_search_follows_caret_and_resets_when_text_fits() {
+        let end = visible_offset(px(0.), px(150.), px(150.), px(100.));
+        assert_eq!(end, px(52.));
+        assert_eq!(visible_offset(end, px(70.), px(150.), px(100.)), end);
+        assert_eq!(visible_offset(end, px(0.), px(150.), px(100.)), px(0.));
+        assert_eq!(visible_offset(end, px(50.), px(50.), px(100.)), px(0.));
+        assert_eq!(visible_offset(end, px(150.), px(150.), px(200.)), px(0.));
+    }
 
     #[test]
     fn b15_composition_and_editing_respect_utf16_and_utf8_boundaries() {
