@@ -9,6 +9,7 @@ use glosel_core::{
 use std::ops::Range;
 
 pub(super) struct Heading {
+    pub(super) matches: Vec<Range<usize>>,
     pub(super) caption: String,
     pub(super) sounds: Phonetics,
     lemma: Option<String>,
@@ -58,7 +59,7 @@ fn saved_time(item: &Item) -> String {
 }
 
 impl Popup {
-    pub(crate) fn show_saved(&mut self, id: RequestId, item: &Item) {
+    pub(crate) fn show_saved(&mut self, id: RequestId, item: &Item, query: &str) {
         let record = &item.saved.record;
         let source = match record.source {
             Source::Ecdict => "ECDICT",
@@ -70,10 +71,21 @@ impl Popup {
         self.tags = tags(&self.text);
         self.speech = Offer::saved(id, record);
         self.saved = Some(Heading {
+            matches: crate::ui::search::literal(&self.text, query),
             caption: format!("{source}  ·  {}", saved_time(item)),
             sounds: Phonetics::default(),
             lemma: None,
         });
+    }
+
+    // 快速刷新时保留上一帧的排版，立即让旧播放、复制和异步补充失效。
+    pub(crate) fn suspend_saved(&mut self) {
+        self.id = None;
+        self.anchor = None;
+        self.pending = None;
+        if let Some(player) = &mut self.player {
+            player.release();
+        }
     }
 
     pub(crate) fn supplement_saved(&mut self, id: RequestId, entry: DictionaryEntry) -> bool {
@@ -136,7 +148,8 @@ mod tests {
         let mut view = Popup::default();
         let id = Session::default().begin();
         let text = "示例📖\r\nadj. 双语的\nn. 使用两种语言的人\nn.　全角空格\n[医] 其他\nv. ";
-        view.show_saved(id, &item(EntryKind::Word, "bilingual", text));
+        view.show_saved(id, &item(EntryKind::Word, "bilingual", text), "双语");
+        assert_eq!(view.saved.as_ref().unwrap().matches.len(), 1);
         assert_eq!(
             view.tags
                 .iter()
@@ -152,6 +165,8 @@ mod tests {
         view.finish_selection(view.tags[1].end);
         assert_eq!(view.copy_label(), "复制选区");
         assert_eq!(view.copy_text(), Some("adj. 双语的\nn."));
+        view.suspend_saved();
+        assert!(view.copy_text().is_none());
     }
 
     #[test]
@@ -159,7 +174,7 @@ mod tests {
         let mut session = Session::default();
         let mut view = Popup::default();
         let id = session.begin();
-        view.show_saved(id, &item(EntryKind::Word, "actioned", "v. 旧释义"));
+        view.show_saved(id, &item(EntryKind::Word, "actioned", "v. 旧释义"), "");
         let mut entry = crate::popup::sample_entry("新释义");
         entry.headword = "action".into();
         entry.lemmatized = true;
@@ -181,7 +196,7 @@ mod tests {
             assert!(!glosel_engine::pronunciation::eligible(&request, true));
         }
         let next = session.begin();
-        view.show_saved(next, &item(EntryKind::Word, "run", "跑"));
+        view.show_saved(next, &item(EntryKind::Word, "run", "跑"), "");
         assert!(!view.supplement_saved(id, *crate::popup::sample_entry("其他")));
         assert!(view.saved.as_ref().unwrap().lemma.is_none());
         assert_eq!(view.copy_text(), Some("跑"));
@@ -189,6 +204,7 @@ mod tests {
         view.show_saved(
             phrase,
             &item(EntryKind::Phrase, "take into account", "考虑"),
+            "",
         );
         let offer = view.speech.as_ref().unwrap();
         assert_eq!(offer.actions(), &[Action::Read]);

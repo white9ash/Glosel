@@ -371,7 +371,7 @@ impl Popup {
     }
 
     fn can_copy(&self) -> bool {
-        matches!(self.mode, DisplayMode::Ready(_))
+        matches!(self.mode, DisplayMode::Ready(_)) && (self.saved.is_none() || self.id.is_some())
     }
 
     // 查库前还不能确定结果来源，避免把预选的在线服务误标为本地查询的来源。
@@ -559,7 +559,13 @@ impl Popup {
             toolbar_button(p, "copy", icon, self.copy_label())
         };
         button
-            .when(self.copied, |button| button.text_color(p.accent))
+            .when(self.copied, |button| {
+                button.text_color(if self.saved.is_some() {
+                    p.success
+                } else {
+                    p.accent
+                })
+            })
             .on_click(cx.listener(move |this, _, _, cx| {
                 if this.id != id || this.revision != revision {
                     return;
@@ -567,20 +573,24 @@ impl Popup {
                 if this.copy_to(|value| {
                     cx.write_to_clipboard(ClipboardItem::new_string(value.to_owned()));
                 }) {
-                    // 替换任务或复用窗口会取消旧计时，连续复制从最后一次重新计算。
-                    let delay = cx
-                        .background_executor()
-                        .timer(std::time::Duration::from_millis(1500));
-                    this.copy_feedback = Some(cx.spawn(async move |this, cx| {
-                        delay.await;
-                        let _ = this.update(cx, |popup, cx| {
-                            popup.copied = false;
-                            cx.notify();
-                        });
-                    }));
-                    cx.notify();
+                    this.copy_success(cx);
                 }
             }))
+    }
+    pub(crate) fn copy_success(&mut self, cx: &mut Context<Self>) {
+        self.copied = true;
+        // 替换任务或复用窗口会取消旧计时，连续复制从最后一次重新计算。
+        let delay = cx
+            .background_executor()
+            .timer(std::time::Duration::from_millis(1500));
+        self.copy_feedback = Some(cx.spawn(async move |this, cx| {
+            delay.await;
+            let _ = this.update(cx, |popup, cx| {
+                popup.copied = false;
+                cx.notify();
+            });
+        }));
+        cx.notify();
     }
 }
 

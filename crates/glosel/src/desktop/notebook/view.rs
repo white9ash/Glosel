@@ -1,6 +1,42 @@
 //! 生词本左右分栏、操作菜单和分页。
 use super::*;
-use crate::{theme::Palette, ui::button};
+use crate::{
+    theme::Palette,
+    ui::{button, search},
+};
+use glosel_core::vocabulary::Record;
+
+#[derive(Clone, Copy)]
+enum CopyPart {
+    Original,
+    Definition,
+    Both,
+}
+
+impl CopyPart {
+    fn text(self, record: &Record) -> String {
+        match self {
+            Self::Original => record.original.clone(),
+            Self::Definition => record.definition.clone(),
+            Self::Both => format!("{}\n{}", record.original, record.definition),
+        }
+    }
+}
+
+fn list_text(
+    p: Palette,
+    id: &'static str,
+    text: &str,
+    ranges: Vec<std::ops::Range<usize>>,
+) -> InteractiveText {
+    let styled = search::marked(text, ranges, p);
+    let layout = styled.layout().clone();
+    let full: SharedString = text.to_owned().into();
+    InteractiveText::new(id, styled).tooltip(move |_, _, cx| {
+        // 以 GPUI 排版后的省略结果为准，适应用户字体、缩放与分栏宽度。
+        (layout.text() != full.as_ref()).then(|| cx.new(|_| ui::ActionHint(p, full.clone())).into())
+    })
+}
 
 pub(super) fn date_label(item: &Item) -> &str {
     match &item.local {
@@ -37,12 +73,8 @@ fn delete_button(p: Palette, confirm: bool) -> Stateful<Div> {
         .child(label)
 }
 
-fn column() -> Div {
-    div()
-        .w(relative(0.32))
-        .min_w(px(212.))
-        .max_w(rems(22.))
-        .flex_none()
+fn column(width: Pixels) -> Div {
+    div().w(width).flex_none()
 }
 
 impl Notebook {
@@ -169,8 +201,9 @@ impl Notebook {
             )
     }
 
-    fn sidebar(&self, p: Palette, cx: &mut Context<Self>) -> Div {
+    fn sidebar(&self, width: Pixels, p: Palette, cx: &mut Context<Self>) -> Div {
         let generation = self.results.generation;
+        let query = &self.results.display_query;
         let list = div()
             .id("items")
             .role(Role::ListBox)
@@ -196,6 +229,7 @@ impl Notebook {
                             .split_whitespace()
                             .collect::<Vec<_>>()
                             .join(" ");
+                        let meaning = preview(&record.definition, query);
                         let date = date_label(row);
                         let group =
                             index == 0 || date != date_label(&self.results.page.items[index - 1]);
@@ -259,7 +293,12 @@ impl Notebook {
                                             .truncate()
                                             .text_size(rems(0.9375))
                                             .font_weight(FontWeight::SEMIBOLD)
-                                            .child(label),
+                                            .child(list_text(
+                                                p,
+                                                "original",
+                                                &label,
+                                                search::original(&label, query),
+                                            )),
                                     )
                                     .child(
                                         div()
@@ -268,10 +307,12 @@ impl Notebook {
                                             .line_height(rems(1.25))
                                             .text_color(p.secondary)
                                             .truncate()
-                                            .child(
-                                                preview(&record.definition, &self.results.query)
-                                                    .to_owned(),
-                                            ),
+                                            .child(list_text(
+                                                p,
+                                                "preview",
+                                                meaning,
+                                                search::literal(meaning, query),
+                                            )),
                                     )
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         if !this.busy()
@@ -292,13 +333,11 @@ impl Notebook {
                     }),
             );
 
-        let sidebar = column()
+        let sidebar = column(width)
             .relative()
             .flex()
             .flex_col()
             .min_h_0()
-            .border_r_1()
-            .border_color(p.divider)
             .child(self.filters(p, cx))
             .child(list);
         self.scrollbar.attach(sidebar, p, &self.list, cx)
@@ -325,7 +364,23 @@ impl Notebook {
             }))
     }
 
-    fn controls(&self, id: i64, p: Palette, cx: &mut Context<Self>) -> Div {
+    fn copy_item(&mut self, generation: u64, id: i64, part: CopyPart, cx: &mut Context<Self>) {
+        if self.results.generation != generation
+            || self.results.menu != Some(Menu::More)
+            || self.busy()
+        {
+            return;
+        }
+        let Some(item) = self.results.current().filter(|it| it.saved.id == id) else {
+            return;
+        };
+        cx.write_to_clipboard(ClipboardItem::new_string(part.text(&item.saved.record)));
+        self.results.menu = None;
+        self.detail.update(cx, |popup, cx| popup.copy_success(cx));
+        cx.notify();
+    }
+
+    fn controls(&self, id: i64, word: bool, p: Palette, cx: &mut Context<Self>) -> Div {
         let generation = self.results.generation;
         let confirm = self.results.menu == Some(Menu::Confirm(id));
         let open = self.results.menu == Some(Menu::More) || confirm;
@@ -348,7 +403,10 @@ impl Notebook {
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if this.results.generation == generation
                             && !this.busy()
-                            && this.results.selected == Some(id)
+                            && this
+                                .results
+                                .current()
+                                .is_some_and(|item| item.saved.id == id)
                         {
                             this.results.menu = Some(Menu::Confirm(id));
                             cx.notify();
@@ -361,7 +419,12 @@ impl Notebook {
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, _, _, cx| {
-                            if !this.busy() && this.results.selected == Some(id) {
+                            if !this.busy()
+                                && this
+                                    .results
+                                    .current()
+                                    .is_some_and(|item| item.saved.id == id)
+                            {
                                 this.results.menu = (!open).then_some(Menu::More);
                                 cx.notify();
                             }
@@ -371,8 +434,32 @@ impl Notebook {
             .when(open, |bar| {
                 bar.child(deferred(
                     self.menu(p, cx)
-                        .w(rems(9.))
-                        // 取消放在原菜单位置，避免双击「删除词条」直接确认。
+                        .w(rems(11.))
+                        .when(!confirm, |menu| {
+                            let options = [
+                                (
+                                    "copy-original",
+                                    if word { "复制单词" } else { "复制短语" },
+                                    CopyPart::Original,
+                                ),
+                                ("copy-definition", "复制释义", CopyPart::Definition),
+                                (
+                                    "copy-both",
+                                    if word {
+                                        "复制单词及释义"
+                                    } else {
+                                        "复制短语及释义"
+                                    },
+                                    CopyPart::Both,
+                                ),
+                            ];
+                            menu.children(options.into_iter().map(|(key, label, part)| {
+                                button(p, key, label).on_click(cx.listener(
+                                    move |this, _, _, cx| this.copy_item(generation, id, part, cx),
+                                ))
+                            }))
+                            .child(div().my_1().h(px(1.)).bg(p.divider))
+                        })
                         .when(confirm, |menu| {
                             menu.child(button(p, "cancel", "取消").on_click(cx.listener(
                                 |this, _, _, cx| {
@@ -386,15 +473,31 @@ impl Notebook {
             })
     }
 
-    fn panel(&self, p: Palette, cx: &mut Context<Self>) -> Div {
-        let body = div().flex().flex_1().min_h_0().child(self.sidebar(p, cx));
-        let Some(item) = self.results.current() else {
-            return body.child(self.empty(p, cx));
+    fn panel(&self, width: Pixels, p: Palette, cx: &mut Context<Self>) -> Div {
+        let body = div()
+            .relative()
+            .flex()
+            .flex_1()
+            .min_h_0()
+            .child(self.sidebar(width, p, cx));
+        let body = body
+            .child(self.details(p, cx))
+            .child(self.divider(width, p, cx));
+        self.track_divider(body, cx)
+    }
+
+    fn details(&self, p: Palette, cx: &mut Context<Self>) -> Div {
+        let Some(item) = self.results.visible() else {
+            if self.results.loading && !self.results.slow {
+                return div().flex_1();
+            }
+            return self.empty(p, cx);
         };
         let record = &item.saved.record;
         let id = item.saved.id;
         // 超长原文独立滚动，仍给释义和操作留出空间。
         let word = record.kind == EntryKind::Word;
+        let original = record.original.trim();
         let title = div()
             .id(("title", id as u64))
             .flex_1()
@@ -402,7 +505,12 @@ impl Notebook {
             .max_h(rems(5.))
             .overflow_y_scroll()
             .child(
-                ui::entry_title(p, word, &record.original)
+                ui::title_style(p, word)
+                    .child(search::marked(
+                        original,
+                        search::original(original, &self.results.display_query),
+                        p,
+                    ))
                     .text_size(rems(if word { 1.75 } else { 1.375 }))
                     .line_height(rems(if word { 2.25 } else { 1.875 })),
             );
@@ -415,16 +523,18 @@ impl Notebook {
             .pt(px(20.))
             .gap_2()
             .child(title)
-            .child(self.controls(id, p, cx).mt(px(3.)));
-        body.child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_col()
-                .child(header)
-                .child(div().flex_1().min_h_0().child(self.detail.clone())),
-        )
+            .child(self.controls(id, word, p, cx).mt(px(3.)));
+        div()
+            .relative()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .child(header)
+            .child(div().flex_1().min_h_0().child(self.detail.clone()))
+            .when(self.results.loading, |pane| {
+                pane.child(div().absolute().inset_0().occlude())
+            })
     }
 
     fn header(&self, p: Palette, cx: &mut Context<Self>) -> Div {
@@ -441,7 +551,7 @@ impl Notebook {
             format!("匹配 {} 个词条", self.results.page.count)
         };
         let title = ui::brand(title, p, None).when(
-            !self.results.loading
+            !self.results.slow
                 && (self.results.error.is_none() || self.results.current().is_some()),
             |title| {
                 title.child(
@@ -509,7 +619,7 @@ impl Notebook {
             .child(actions)
     }
 
-    fn footer(&self, p: Palette, cx: &mut Context<Self>) -> Div {
+    fn footer(&self, width: Pixels, p: Palette, cx: &mut Context<Self>) -> Div {
         let page = &self.results.page;
         let pages = page.count.div_ceil(PAGE_SIZE);
         let index = page.index;
@@ -522,7 +632,7 @@ impl Notebook {
                 _ => button.opacity(0.35).cursor_default(),
             }
         };
-        let navigation = column()
+        let navigation = column(width)
             .flex()
             .justify_center()
             .items_center()
@@ -553,7 +663,7 @@ impl Notebook {
             .text_xs()
             .min_h(rems(2.25))
             .child(navigation)
-            .when(self.results.current().is_some(), |bar| {
+            .when(self.results.visible().is_some(), |bar| {
                 bar.child(if self.deleting {
                     "正在删除…"
                 } else {
@@ -566,6 +676,7 @@ impl Notebook {
 impl Render for Notebook {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let (p, font) = crate::theme::resolve(window, cx);
+        let width = self.split.width(window);
         div()
             .capture_key_down(cx.listener(Self::key))
             .size_full()
@@ -634,15 +745,32 @@ impl Render for Notebook {
                         .child(text),
                 )
             })
-            .child(self.panel(p, cx))
-            .child(self.footer(p, cx))
+            .child(self.panel(width, p, cx))
+            .child(self.footer(width, p, cx))
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Palette, WindowAppearance, delete_button};
+    use super::{CopyPart, EntryKind, Palette, Record, WindowAppearance, delete_button};
     use glosel_core::config::Theme;
+
+    #[test]
+    fn copy_options_preserve_snapshot_spacing_and_line_breaks() {
+        let record = Record {
+            kind: EntryKind::Phrase,
+            original: "Take  into account".into(),
+            definition: "考虑，顾及\n第二行📚".into(),
+            source: glosel_core::vocabulary::Source::User,
+            created_at_ms: 0,
+        };
+        assert_eq!(CopyPart::Original.text(&record), record.original);
+        assert_eq!(CopyPart::Definition.text(&record), record.definition);
+        assert_eq!(
+            CopyPart::Both.text(&record),
+            "Take  into account\n考虑，顾及\n第二行📚"
+        );
+    }
 
     #[test]
     fn delete_menu_builds_both_steps_without_duplicate_hover_styles() {

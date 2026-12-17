@@ -153,6 +153,13 @@ impl Field {
         cx.emit(Submitted);
     }
 
+    pub(super) fn focus_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        window.focus(&self.focus, cx);
+        self.search.selection = 0..self.search.text.len();
+        window.notify_text_selection_changed(&self.focus);
+        cx.notify();
+    }
+
     fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         if self.search.marked.is_some() {
             return;

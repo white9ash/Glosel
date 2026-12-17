@@ -1,7 +1,9 @@
 //! 可独立打开的生词本。检索和删除都经同一个 SQLite 工作线程执行。
+mod split;
 mod view;
 use super::field::{Field, Submitted};
 use crate::{popup::Popup, ui};
+use split::{SavedWidth, Split};
 
 #[cfg(test)]
 mod tests {
@@ -55,7 +57,7 @@ mod tests {
     }
 
     #[test]
-    fn details_and_delete_target_stay_hidden_until_the_latest_page_arrives() {
+    fn refresh_keeps_previous_frame_but_disables_actions_until_latest_page_arrives() {
         let page = || Page {
             count: 1,
             index: 0,
@@ -66,12 +68,20 @@ mod tests {
         assert!(state.finish(first, Ok(page())));
         assert_eq!(state.current().map(|item| item.saved.id), Some(7));
         state.menu = Some(Menu::Confirm(7));
+        state.query = "新查询".into();
         let refresh = state.begin();
         assert!(state.current().is_none());
         assert!(state.menu.is_none());
+        assert_eq!(state.visible().map(|item| item.saved.id), Some(7));
+        assert_eq!(state.display_query, "");
+        assert!(!state.mark_slow(first));
         assert!(!state.finish(first, Ok(page())));
         assert!(state.current().is_none());
+        assert!(state.mark_slow(refresh));
+        assert!(state.visible().is_none());
         assert!(state.finish(refresh, Ok(page())));
+        assert_eq!(state.display_query, "新查询");
+        assert!(!state.mark_slow(refresh));
         assert_eq!(state.current().map(|item| item.saved.id), Some(7));
         assert!(state.menu.is_none());
     }
@@ -132,14 +142,19 @@ pub(super) fn run() -> Result<()> {
     Ok(())
 }
 
-fn open_book() -> Result<Vocabulary> {
+fn open_book() -> Result<(Vocabulary, SavedWidth)> {
     let directory = glosel_platform::config_dir()?;
-    Ok(tokio::runtime::Builder::new_current_thread()
+    let width = Split::open(&directory);
+    let book = tokio::runtime::Builder::new_current_thread()
         .build()?
-        .block_on(Vocabulary::open(directory))?)
+        .block_on(Vocabulary::open(directory))?;
+    Ok((book, width))
 }
 
-fn open_window(book: Vocabulary, cx: &mut App) -> Task<Result<WindowHandle<Notebook>>> {
+fn open_window(
+    (book, width): (Vocabulary, SavedWidth),
+    cx: &mut App,
+) -> Task<Result<WindowHandle<Notebook>>> {
     let bounds = Bounds::centered(None, size(px(840.), px(560.)), cx);
     cx.open_window(
         WindowOptions {
@@ -151,7 +166,7 @@ fn open_window(book: Vocabulary, cx: &mut App) -> Task<Result<WindowHandle<Noteb
         move |window, cx| {
             window.set_window_title("生词本 · Glosel");
             window.activate_window();
-            let entity = cx.new(|cx| Notebook::new(book, cx));
+            let entity = cx.new(|cx| Notebook::new(book, width, cx));
             let focus = entity.read(cx).search.read(cx).focus.clone();
             window.focus(&focus, cx);
             window.on_window_should_close(cx, |window, cx| {
@@ -206,6 +221,8 @@ enum PageTarget {
 #[derive(Default)]
 struct Results {
     page: Page,
+    display_query: String,
+    slow: bool,
     query: String,
     kind: Option<EntryKind>,
     order: Order,
@@ -220,9 +237,18 @@ impl Results {
     fn begin(&mut self) -> u64 {
         self.generation += 1;
         self.loading = true;
+        self.slow = false;
         self.menu = None;
         self.error = None;
         self.generation
+    }
+
+    fn mark_slow(&mut self, generation: u64) -> bool {
+        if !self.loading || generation != self.generation {
+            return false;
+        }
+        self.slow = true;
+        true
     }
 
     fn finish(&mut self, generation: u64, page: Result<Page, VocabularyError>) -> bool {
@@ -230,6 +256,8 @@ impl Results {
             return false;
         }
         self.loading = false;
+        self.slow = false;
+        self.display_query.clone_from(&self.query);
         match page {
             Ok(page) => {
                 self.page = page;
@@ -246,9 +274,16 @@ impl Results {
         true
     }
 
-    // 详情与底栏共用当前记录，刷新期间隐藏旧内容和对应的删除入口。
+    // 加载期间不可操作旧内容，短查询保留上一页的只读画面。
     fn current(&self) -> Option<&Item> {
         if self.loading {
+            return None;
+        }
+        self.visible()
+    }
+
+    fn visible(&self) -> Option<&Item> {
+        if self.slow {
             return None;
         }
         self.page
@@ -292,6 +327,8 @@ impl Results {
 }
 
 pub(super) struct Notebook {
+    split: Split,
+    loading_delay: Option<Task<()>>,
     book: Arc<Vocabulary>,
     search: Entity<Field>,
     results: Results,
@@ -308,7 +345,7 @@ pub(super) struct Notebook {
 }
 
 impl Notebook {
-    fn new(book: Vocabulary, cx: &mut Context<Self>) -> Self {
+    fn new(book: Vocabulary, width: SavedWidth, cx: &mut Context<Self>) -> Self {
         let search = Field::search(cx);
         cx.subscribe(&search, |this, _, _: &Submitted, cx| this.submit(cx))
             .detach();
@@ -325,6 +362,8 @@ impl Notebook {
         let detail = cx.new(|_| Popup::default());
         let words = Self::word_worker(detail.downgrade(), cx);
         let mut this = Self {
+            split: Split::new(width, cx),
+            loading_delay: None,
             book: Arc::new(book),
             search,
             results: Results::default(),
@@ -389,7 +428,7 @@ impl Notebook {
         };
         let id = self.session.begin();
         self.detail.update(cx, |view, cx| {
-            view.show_saved(id, item);
+            view.show_saved(id, item, &self.results.display_query);
             cx.notify();
         });
         let record = &item.saved.record;
@@ -463,9 +502,18 @@ impl Notebook {
         }
         let generation = self.results.begin();
         self.session.close();
-        self.detail.update(cx, |view, _| {
-            view.reset(None, crate::popup::Source::Dictionary)
-        });
+        self.detail.update(cx, |view, _| view.suspend_saved());
+        let delay = cx
+            .background_executor()
+            .timer(std::time::Duration::from_millis(150));
+        self.loading_delay = Some(cx.spawn(async move |this, cx| {
+            delay.await;
+            let _ = this.update(cx, |this, cx| {
+                if this.results.mark_slow(generation) {
+                    cx.notify();
+                }
+            });
+        }));
         let query = self.results.query.clone();
         let order = self.results.order;
         let kind = self.results.kind;
@@ -474,6 +522,12 @@ impl Notebook {
             let page = book.search_filtered(query, kind, order, index).await;
             let _ = this.update(cx, |this, cx| {
                 if this.results.finish(generation, page) {
+                    this.loading_delay = None;
+                    if this.results.current().is_none() {
+                        this.detail.update(cx, |view, _| {
+                            view.reset(None, crate::popup::Source::Dictionary)
+                        });
+                    }
                     if !matches!(target, PageTarget::AfterDelete(_)) {
                         this.list = ScrollHandle::new();
                     }
@@ -506,6 +560,22 @@ impl Notebook {
     }
 
     fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if event.keystroke.key == "f"
+            && event.keystroke.modifiers
+                == (Modifiers {
+                    control: true,
+                    ..Default::default()
+                })
+            && self.search.read(cx).value().is_some()
+        {
+            self.results.menu = None;
+            self.search
+                .update(cx, |field, cx| field.focus_search(window, cx));
+            cx.stop_propagation();
+            window.prevent_default();
+            cx.notify();
+            return;
+        }
         if event.keystroke.modifiers.modified() || self.search.read(cx).value().is_none() {
             return;
         }

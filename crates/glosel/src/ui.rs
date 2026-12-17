@@ -1,6 +1,7 @@
 //! 划词弹窗、设置和生词本共享的标题、工具栏和词条排版。
 mod logo;
 mod scrollbar;
+pub(crate) mod search;
 pub(crate) use scrollbar::Scrollbar;
 
 use crate::theme::Palette;
@@ -73,13 +74,16 @@ pub(crate) fn window_footer(p: Palette) -> Div {
 }
 
 pub(crate) fn entry_title(p: Palette, word: bool, original: &str) -> Div {
+    title_style(p, word).child(original.trim().to_owned())
+}
+
+pub(crate) fn title_style(p: Palette, word: bool) -> Div {
     div()
         .w_full()
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(p.text)
         .text_size(rems(if word { 1.5 } else { 1.25 }))
         .line_height(rems(if word { 2. } else { 1.75 }))
-        .child(original.trim().to_owned())
 }
 
 pub(crate) struct ActionHint(pub(crate) Palette, pub(crate) SharedString);

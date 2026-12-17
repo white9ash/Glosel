@@ -75,16 +75,37 @@ impl Popup {
             .when(self.saved.is_some(), |body| {
                 body.gap(px(14.)).line_height(rems(1.625))
             });
+        let hits = self
+            .saved
+            .as_ref()
+            .map_or(&[][..], |s| s.matches.as_slice());
         let cell = |range: Range<usize>| {
-            let highlights = local_selection(&range, &self.selection).map(|selected| {
-                (
-                    selected,
-                    HighlightStyle {
-                        background_color: Some(p.highlight.into()),
-                        ..Default::default()
-                    },
-                )
-            });
+            // 词性和义项各自从零开始排版。选区优先，交给 GPUI 的范围有序且不重叠。
+            let mut highlights = Vec::new();
+            let start = hits.partition_point(|hit| hit.end <= range.start);
+            for hit in hits[start..].iter().take_while(|hit| hit.start < range.end) {
+                if local_selection(hit, &self.selection).is_none()
+                    && let Some(local) = local_selection(&range, hit)
+                {
+                    highlights.push((local, crate::ui::search::hit(p)));
+                }
+            }
+            if let Some(selected) = local_selection(&range, &self.selection) {
+                let style = HighlightStyle {
+                    background_color: Some(
+                        if hits.is_empty() {
+                            p.highlight
+                        } else {
+                            p.accent
+                        }
+                        .into(),
+                    ),
+                    color: (!hits.is_empty()).then(|| p.on_accent.into()),
+                    ..Default::default()
+                };
+                let i = highlights.partition_point(|(r, _)| r.start < selected.start);
+                highlights.insert(i, (selected, style));
+            }
             StyledText::new(text[range].to_owned()).with_highlights(highlights)
         };
         for (tag, meaning) in rows(text.len(), &self.tags) {
