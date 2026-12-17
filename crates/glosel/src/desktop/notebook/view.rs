@@ -525,37 +525,22 @@ impl Notebook {
             })
     }
 
-    fn header(&self, p: Palette, cx: &mut Context<Self>) -> Div {
+    fn header(&self, window: &Window, p: Palette, cx: &mut Context<Self>) -> Div {
         let open = self.results.menu == Some(Menu::Export);
         let (chevron, ink) = if open {
             (icons::UP, p.accent)
         } else {
             (icons::DOWN, p.muted)
         };
-        let title = div()
-            .flex()
-            .items_center()
-            .gap_3()
-            .text_sm()
-            .text_color(p.secondary);
-        let count = if self.results.query.is_empty() && self.results.kind.is_none() {
-            format!("{} 个词条", self.results.page.count)
-        } else {
-            format!("匹配 {} 个词条", self.results.page.count)
-        };
-        let title = ui::brand(title, p, None).when(
-            !self.results.slow
-                && (self.results.error.is_none() || self.results.current().is_some()),
-            |title| {
-                title.child(
-                    div()
-                        .border_l_1()
-                        .border_color(p.divider)
-                        .pl_3()
-                        .child(count),
-                )
-            },
-        );
+        let count = (!self.results.slow
+            && (self.results.error.is_none() || self.results.current().is_some()))
+        .then(|| {
+            if self.results.query.is_empty() && self.results.kind.is_none() {
+                format!("{} 个词条", self.results.page.count)
+            } else {
+                format!("匹配 {} 个词条", self.results.page.count)
+            }
+        });
         let actions = div()
             .flex()
             .items_center()
@@ -606,14 +591,7 @@ impl Notebook {
                     .toolbar(p, "refresh", "刷新")
                     .on_click(cx.listener(|this, _, _, cx| this.load(this.results.page.index, cx))),
             );
-        ui::header(p)
-            .pl(px(20.))
-            .pr(px(12.))
-            .py(px(6.))
-            .bg(p.toolbar)
-            .justify_between()
-            .child(title)
-            .child(actions)
+        titlebar::bar(window, p, count, actions)
     }
 
     fn footer(&self, width: Pixels, p: Palette, cx: &mut Context<Self>) -> Div {
@@ -684,6 +662,7 @@ impl Render for Notebook {
             .text_sm()
             .text_color(p.text)
             .line_height(rems(1.375))
+            .child(self.header(window, p, cx))
             .when_some(
                 cx.try_global::<crate::desktop::perf::Controls>(),
                 |body, controls| {
@@ -721,7 +700,6 @@ impl Render for Notebook {
                     )
                 },
             )
-            .child(self.header(p, cx))
             .when_some(self.results.error.as_ref(), |body, e| {
                 body.child(
                     div()

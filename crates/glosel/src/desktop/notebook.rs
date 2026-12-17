@@ -1,5 +1,6 @@
 //! 可独立打开的生词本。检索和删除都经同一个 SQLite 工作线程执行。
 mod split;
+mod titlebar;
 mod view;
 use super::field::{Field, Submitted};
 use crate::{popup::Popup, ui};
@@ -159,12 +160,16 @@ fn open_window(
     cx.open_window(
         WindowOptions {
             focus: false,
+            titlebar: Some(TitlebarOptions {
+                title: Some("生词本 · Glosel".into()),
+                appears_transparent: cfg!(windows),
+                ..Default::default()
+            }),
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             window_min_size: Some(size(px(640.), px(410.))),
             ..Default::default()
         },
         move |window, cx| {
-            window.set_window_title("生词本 · Glosel");
             window.activate_window();
             let entity = cx.new(|cx| Notebook::new(book, width, cx));
             let focus = entity.read(cx).search.read(cx).focus.clone();
