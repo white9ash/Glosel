@@ -25,6 +25,18 @@ fn preview<'a>(definition: &'a str, query: &str) -> &'a str {
     text.lines().next().unwrap_or_default()
 }
 
+fn delete_button(p: Palette, confirm: bool) -> Stateful<Div> {
+    let label = if confirm {
+        "确认删除"
+    } else {
+        "删除词条"
+    };
+    ui::action_icon(p, "delete", ui::symbol("\u{e74d}"), label)
+        .text_color(p.danger)
+        .hover(move |s| s.bg(p.danger_bg))
+        .child(label)
+}
+
 fn column() -> Div {
     div()
         .w(relative(0.32))
@@ -322,11 +334,6 @@ impl Notebook {
                     ),
             )
             .when(open, |bar| {
-                let label = if confirm {
-                    "确认删除"
-                } else {
-                    "删除词条"
-                };
                 bar.child(deferred(
                     self.menu(p, cx)
                         .w(rems(9.))
@@ -339,12 +346,7 @@ impl Notebook {
                                 },
                             )))
                         })
-                        .child(
-                            ui::action_button(p, "delete", "\u{e74d}", label)
-                                .text_color(p.danger)
-                                .hover(move |s| s.bg(p.danger_bg))
-                                .on_click(remove),
-                        ),
+                        .child(delete_button(p, confirm).on_click(remove)),
                 ))
             })
     }
@@ -583,5 +585,20 @@ impl Render for Notebook {
             })
             .child(self.panel(p, cx))
             .child(self.footer(p, cx))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Palette, WindowAppearance, delete_button};
+    use glosel_core::config::Theme;
+
+    #[test]
+    fn delete_menu_builds_both_steps_without_duplicate_hover_styles() {
+        // GPUI 在调试构建中禁止同一元素重复注册悬停样式。
+        let p = Palette::new(Theme::Light, WindowAppearance::Light);
+        for confirm in [false, true] {
+            let _button = delete_button(p, confirm);
+        }
     }
 }
