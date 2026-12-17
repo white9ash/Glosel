@@ -14,7 +14,7 @@ use glosel_platform::{
 };
 use std::{
     sync::{Arc, Weak},
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 enum Work {
@@ -219,6 +219,31 @@ pub(super) fn worker(
     });
 }
 
+// Word 双击后立即请求焦点容易阻塞。利用图标本身的等待时间，扣掉排队耗时。
+// 每次短暂停留后重新检查取消信号，避免旧预览拖住下一次划词。
+fn wait_for_word_preview(
+    path: Option<&str>,
+    mut elapsed: impl FnMut() -> Duration,
+    mut live: impl FnMut() -> bool,
+    mut pause: impl FnMut(Duration),
+) -> Result<(), SelectionError> {
+    if !path
+        .and_then(|p| p.rsplit(['/', '\\']).next())
+        .is_some_and(|name| name.eq_ignore_ascii_case("WINWORD.EXE"))
+    {
+        return Ok(());
+    }
+    let delay = Duration::from_millis(120);
+    while live() {
+        let remaining = delay.saturating_sub(elapsed());
+        if remaining.is_zero() {
+            return Ok(());
+        }
+        pause(remaining.min(Duration::from_millis(15)));
+    }
+    Err(SelectionError::Changed)
+}
+
 fn process(
     job: &mut Job<Foreground>,
     plan: &LaunchPlan,
@@ -264,11 +289,21 @@ fn process(
                 // 只有 execute 核准应用身份和图标权限后才通知界面。
                 if !verify {
                     prepare(id);
+                    wait_for_word_preview(
+                        identity.as_deref(),
+                        || triggered.elapsed(),
+                        || ticket.strong_count() != 0,
+                        std::thread::sleep,
+                    )?;
+                    if !current() || !target.is_current() {
+                        return Err(SelectionError::Changed);
+                    }
                 }
                 if tracing::enabled!(target: "glosel_perf", tracing::Level::DEBUG) {
+                    let since_trigger_us = triggered.elapsed().as_micros();
                     let (result, timing) = target.measure_preview(current);
                     tracing::debug!(target:"glosel_perf", stage="preview_timing", verify,
-                            since_trigger_us=start.duration_since(triggered).as_micros(),
+                            since_trigger_us,
                             focus_wait_us, ok=result.is_ok(), %timing);
                     return result;
                 }
@@ -558,6 +593,36 @@ mod permissions;
 mod tests {
     use super::*;
     use std::{thread, time::Duration};
+
+    #[test]
+    fn c03_word_preview_wait_counts_queue_time_and_stops_on_cancel() {
+        use std::cell::Cell;
+        let word = Some(r"C:\Office\WINWORD.EXE");
+        let elapsed = Cell::new(Duration::from_millis(83));
+        wait_for_word_preview(
+            word,
+            || elapsed.get(),
+            || true,
+            |d| {
+                assert!(d <= Duration::from_millis(15));
+                elapsed.set(elapsed.get() + d);
+            },
+        )
+        .unwrap();
+        assert_eq!(elapsed.get(), Duration::from_millis(120));
+        for path in [None, Some("mywinword.exe"), Some("chrome.exe")] {
+            wait_for_word_preview(path, || Duration::ZERO, || true, |_| panic!()).unwrap();
+        }
+        wait_for_word_preview(word, || Duration::from_millis(160), || true, |_| panic!()).unwrap();
+        let live = Cell::new(true);
+        let cancelled = wait_for_word_preview(
+            Some("D:/winword.exe"),
+            || Duration::ZERO,
+            || live.get(),
+            |_| live.set(false),
+        );
+        assert!(matches!(cancelled, Err(SelectionError::Changed)));
+    }
 
     fn snapshot(text: &str) -> SelectionSnapshot {
         SelectionSnapshot {

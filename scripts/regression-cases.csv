@@ -128,6 +128,7 @@ C03,预览取消不启动读取,selection::tests::c03_cancelled_preview_never_st
 C03,预建隐藏图标不能显示或恢复过期选区,desktop::work::tests::c03_preparing_hidden_icon_cannot_display_or_revive_a_preview
 C01,选区监听只绑定已确认的外部焦点线程,desktop::listener::tests::c01_selection_watch_requires_a_specific_external_focus_thread
 C03,选区变化只收起对应弹窗,desktop::listener::tests::c03_selection_change_dismisses_only_the_watched_popup_once
+C03,Word 预览扣除排队时间并响应取消,desktop::work::tests::c03_word_preview_wait_counts_queue_time_and_stops_on_cancel
 C03,热键不等待阻塞预览,desktop::work::tests::c03_hotkey_finishes_before_blocked_preview_returns
 A05 C03,阻塞后改选,desktop::work::tests::c03_reselection_discards_blocked_preview_and_verification_before_hotkey
 A04 C04,图标排除和拒绝,desktop::work::permissions::c04_icon_exclusion_and_application_denial_gate_reads_independently
